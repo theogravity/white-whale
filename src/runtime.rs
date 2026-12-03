@@ -1817,6 +1817,14 @@ impl Runtime {
                 .with_context(|| format!("parallel project {name}"))?;
             return Ok(out);
         }
+        let stable = crate::parity::stable_projection(name, self.target_prefill && !self.verification, batch, w.mode);
+        let native_prefill = !self.verification && !stable;
+        if self.parity_layer2() && matches!(name, "layers.2.attn.compressor.wkv.weight" | "layers.2.attn.compressor.wgate.weight" | "layers.2.attn.indexer.wk.weight") {
+            crate::parity::record(serde_json::json!({"kind":"projection", "prompt":self.parity_prompt,
+                "name":name,"batch":batch,"outputs":w.rows,"inputs":w.cols,"device":self.device,
+                "round_output":w.round_output,"mode":w.mode,"native_prefill":native_prefill,"forced_stable":stable,
+                "wide_blas":std::env::var("DS4_PREFILL_BLAS").as_deref()==Ok("1")}));
+        }
         let extra = unsafe {
             ds_dense_growth(
                 self.contexts[&self.device],
@@ -1826,7 +1834,7 @@ impl Runtime {
                 groups.try_into()?,
                 w.mode,
                 w.rows.try_into()?,
-                (!self.verification).into(),
+                native_prefill.into(),
             )
         };
         if extra > 0 {
@@ -1844,7 +1852,7 @@ impl Runtime {
                 groups.try_into()?,
                 w.mode,
                 w.round_output.into(),
-                (!self.verification).into(),
+                native_prefill.into(),
                 mx_tiles,
                 w.rows.try_into()?,
             )

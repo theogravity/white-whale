@@ -1508,7 +1508,11 @@ fn append_source(
         src.keys.len() == pos / ratio * INDEX_BYTES && src.values.len() == pos / ratio * KV_BYTES,
         "discontinuous compressed cache at {pos}"
     );
+    let probe = owner == 2 && pos == 0 && rt.parity_layer2();
     let kv = project(rt, prefix, "compressor.wkv", x, batch, DIM, 1)?;
+    if probe {
+        rt.parity_stage("layer2_compressor_wkv", &kv, batch, Format::F32)?;
+    }
     if ratio == 1 && resident {
         return append_resident(rt, src, prefix, kv, pos, batch, ratio);
     }
@@ -1522,6 +1526,9 @@ fn append_source(
             ensure!(g.len() == batch * DIM, "{k} output shape mismatch");
             g
         };
+        if probe {
+            rt.parity_stage("layer2_compressor_wgate", &gates, batch, Format::F32)?;
+        }
         if ratio == 2 && resident && rt.gpu_pair_pool && decode_device_pairs() && !rt.target_prefill {
             return device_pairs_decode(rt, src, prefix, kv, gates, pos, batch, owner, verify);
         }
@@ -1676,17 +1683,30 @@ fn append_resident(
     n: usize,
     ratio: usize,
 ) -> Result<()> {
+    let probe = rt.parity_layer2() && pos == 0 && prefix == "layers.2.attn";
+    if probe {
+        rt.parity_strided_stage("layer2_pair_pooled", &latent, n, Format::F32, ratio)?;
+    }
     let g = rt.vector_ptr(&format!("{prefix}.compressor.norm.weight"), DIM)?;
     cuda_ok(
         unsafe { ds4_attn_normalize_raw(rt.device, latent.as_mut_ptr(), g, n as i32) },
         "normalizing compressed values",
     )?;
+    if probe {
+        rt.parity_strided_stage("layer2_compressor_norm", &latent, n, Format::F32, ratio)?;
+    }
     let mut keys = project(rt, prefix, "indexer.wk", &latent, n, INDEX_DIM, 1)?;
+    if probe {
+        rt.parity_strided_stage("layer2_indexer_wk", &keys, n, Format::F32, ratio)?;
+    }
     let g = rt.vector_ptr(&format!("{prefix}.indexer.k_norm.weight"), INDEX_DIM)?;
     cuda_ok(
         unsafe { ds4_attn_normalize(rt.device, keys.as_mut_ptr(), g, INDEX_DIM as i32, n as i32) },
         "normalizing compressed index keys",
     )?;
+    if probe {
+        rt.parity_strided_stage("layer2_indexer_norm", &keys, n, Format::F32, ratio)?;
+    }
     let host: Vec<_> = (0..n)
         .map(|i| rotary_freqs((pos / ratio + i) * ratio, true))
         .collect();
@@ -1709,6 +1729,10 @@ fn append_resident(
             "rotating compressed source rows",
         )?;
     }
+    if probe {
+        rt.parity_strided_stage("layer2_compressor_rotary", &latent, n, Format::F32, ratio)?;
+        rt.parity_strided_stage("layer2_indexer_rotary", &keys, n, Format::F32, ratio)?;
+    }
     let values = src.values.prepare_tail(rt, n * KV_BYTES)?;
     let target = src.keys.prepare_tail(rt, n * INDEX_BYTES)?;
     cuda_ok(
@@ -1724,6 +1748,33 @@ fn append_resident(
         },
         "packing compressed source rows",
     )?;
+    if probe {
+        // Each 584-byte value record has 448 E4M3 codes, 64 BF16 rotary values,
+        // seven scale exponents and one padding byte. Index records have 128
+        // E4M3 codes and a little-endian float scale. Compare fields separately.
+        rt.debug_sync_force("layer2 packed source")?;
+        let count = n.min(crate::parity::PREFIX_ROWS / ratio);
+        for (pointer, stride, fields) in [
+            (values, KV_BYTES, &[
+                ("layer2_packed_kv_codes", 0..NOPE, Format::Byte),
+                ("layer2_packed_kv_rotary", NOPE..NOPE+ROPE*2, Format::Bf16),
+                ("layer2_packed_kv_exponents", NOPE+ROPE*2..KV_BYTES-1, Format::Byte),
+            ][..]),
+            (target, INDEX_BYTES, &[
+                ("layer2_packed_index_codes", 0..INDEX_DIM, Format::Byte),
+                ("layer2_packed_index_scale", INDEX_DIM..INDEX_BYTES, Format::F32),
+            ][..]),
+        ] {
+            let mut bytes = vec![0u8; count * stride];
+            cuda_ok(unsafe {
+                ds4_attn_read(rt.device, pointer.cast(), bytes.as_mut_ptr().cast(), bytes.len())
+            }, "reading parity source records")?;
+            for (stage, field, format) in fields {
+                let data = bytes.chunks_exact(stride).flat_map(|r| r[field.clone()].iter().copied()).collect();
+                rt.parity_bytes(stage, rt.device, n, *format, ratio, field.len(), data)?;
+            }
+        }
+    }
     src.values.finish_append(rt.device, n * KV_BYTES);
     src.keys.finish_append(rt.device, n * INDEX_BYTES);
     Ok(())
@@ -1860,6 +1911,11 @@ fn select(
         1,
     )?;
     let w = project(rt, prefix, "indexer.weights_proj", x, n, INDEX_HEADS, 1)?;
+    let probe = layer == 2 && pos == 0 && rt.parity_layer2();
+    if probe {
+        rt.parity_stage("layer2_indexer_query", &q, n, Format::F32)?;
+        rt.parity_stage("layer2_indexer_weights", &w, n, Format::F32)?;
+    }
     cuda_ok(
         unsafe {
             ds4_attn_transform(
@@ -1876,6 +1932,9 @@ fn select(
         },
         "rotating and quantizing index queries",
     )?;
+    if probe {
+        rt.parity_stage("layer2_indexer_query_rot", &q, n, Format::F32)?;
+    }
     let keys = &mut state
         .sources
         .get_mut(&owner)
@@ -2326,10 +2385,10 @@ pub(crate) fn forward_group(
     );
     let prefix = format!("layers.{layer}.attn");
     let _q_range = crate::runtime::phase::range(c"attn_q");
-    let probe = layer == 0 && rt.parity_prompt.is_some();
+    let probe = (layer == 0 && rt.parity_prompt.is_some()) || (layer == 2 && rt.parity_layer2());
     let mut qr = project(rt, &prefix, "wq_a", x, batch, 1280, 1)?;
     if probe {
-        rt.parity_stage("wq_a", &qr, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "wq_a", &qr, batch, Format::F32)?;
     }
     // `DS4_REUSE_QUANT=1`: on prompts the window-key projection follows the
     // query projection directly and reuses its quantized copy of `x` (the two
@@ -2343,7 +2402,7 @@ pub(crate) fn forward_group(
         let mut kv = rt.linear_dev_reuse(&k, x, batch, 1)?;
         ensure!(kv.len() == batch * DIM, "{k} output shape mismatch");
         if probe {
-            rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+            rt.parity_attention_stage(layer, "wkv", &kv, batch, Format::F32)?;
         }
         let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
         cuda_ok(
@@ -2360,7 +2419,7 @@ pub(crate) fn forward_group(
         "normalizing attention query projection",
     )?;
     if probe {
-        rt.parity_stage("q_norm", &qr, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "q_norm", &qr, batch, Format::F32)?;
     }
     #[cfg(feature = "flashinfer-prefill")]
     // With decoders in the same step the peer is busy with their layers;
@@ -2412,7 +2471,7 @@ pub(crate) fn forward_group(
     }
     let mut q = project(rt, &prefix, "wq_b", &qr, batch, HEADS * DIM, 1)?;
     if probe {
-        rt.parity_stage("wq_b", &q, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "wq_b", &q, batch, Format::F32)?;
     }
     let mut kv = if spans.len() == 1 && spans[0].state.replay_window.is_some() {
         None
@@ -2421,7 +2480,7 @@ pub(crate) fn forward_group(
     } else {
         let mut kv = project(rt, &prefix, "wkv", x, batch, DIM, 1)?;
         if probe {
-            rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+            rt.parity_attention_stage(layer, "wkv", &kv, batch, Format::F32)?;
         }
         let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
         cuda_ok(
@@ -2433,7 +2492,7 @@ pub(crate) fn forward_group(
         Some(kv)
     };
     if probe {
-        if let Some(kv) = &kv { rt.parity_stage("kv_norm", kv, batch, Format::F32)?; }
+        if let Some(kv) = &kv { rt.parity_attention_stage(layer, "kv_norm", kv, batch, Format::F32)?; }
     }
     let mut o = rt.buffer(q.len())?;
     let mut start = 0;
@@ -2941,10 +3000,10 @@ fn forward_head_parallel(
     early_kv: Option<Dev>,
 ) -> Result<Dev> {
     let batch = span.rows;
-    let probe = layer == 0 && rt.parity_prompt.is_some();
+    let probe = (layer == 0 && rt.parity_prompt.is_some()) || (layer == 2 && rt.parity_layer2());
     if probe {
-        rt.parity_stage("wq_b_home", &q_home, batch, Format::floats(q_bf16()))?;
-        rt.parity_stage("wq_b_peer", &q_peer, batch, Format::floats(q_bf16()))?;
+        rt.parity_attention_stage(layer, "wq_b_home", &q_home, batch, Format::floats(q_bf16()))?;
+        rt.parity_attention_stage(layer, "wq_b_peer", &q_peer, batch, Format::floats(q_bf16()))?;
     }
     let peer = rt.peer_device();
     let _kv_range = crate::runtime::phase::range(c"attn_kv");
@@ -2953,7 +3012,7 @@ fn forward_head_parallel(
         None => {
             let mut kv = project(rt, prefix, "wkv", x, batch, DIM, 1)?;
             if probe {
-                rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+                rt.parity_attention_stage(layer, "wkv", &kv, batch, Format::F32)?;
             }
             let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
             cuda_ok(
@@ -2964,7 +3023,7 @@ fn forward_head_parallel(
         }
     };
     if probe {
-        rt.parity_stage("kv_norm", &kv, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "kv_norm", &kv, batch, Format::F32)?;
     }
     let half = if o_bf16() {
         (batch * (HEADS / 2) * DIM).div_ceil(2)
@@ -3015,8 +3074,8 @@ fn forward_head_parallel(
         )?;
     }
     if probe && span.error.is_none() {
-        rt.parity_stage("attn_heads_home", &o_home, batch, Format::floats(o_bf16()))?;
-        rt.parity_stage("attn_heads_peer", &o_peer, batch, Format::floats(o_bf16()))?;
+        rt.parity_attention_stage(layer, "attn_heads_home", &o_home, batch, Format::floats(o_bf16()))?;
+        rt.parity_attention_stage(layer, "attn_heads_peer", &o_peer, batch, Format::floats(o_bf16()))?;
     }
     drop((q_home, q_peer, kv));
     drop(core_range);
@@ -3029,8 +3088,8 @@ fn forward_head_parallel(
         .linear_dev_upper_groups_on_peer(&wo_a, &o_peer, batch, 8)?
         .context("head-parallel wo_a upper groups unavailable")?;
     if probe {
-        rt.parity_stage("wo_a_home", &down_home, batch, Format::F32)?;
-        rt.parity_stage("wo_a_peer", &down_peer, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "wo_a_home", &down_home, batch, Format::F32)?;
+        rt.parity_attention_stage(layer, "wo_a_peer", &down_peer, batch, Format::F32)?;
     }
     drop((o_home, o_peer));
     rt.linear_dev_halves(
@@ -3336,9 +3395,9 @@ fn apply_span(
 
         Some(current)
     };
-    if layer == 0 && rt.parity_prompt.is_some() {
+    if (layer == 0 && rt.parity_prompt.is_some()) || (layer == 2 && rt.parity_layer2()) {
         if let Some(packed) = &current {
-            rt.parity_stage("packed_window", packed, batch, Format::Bf16)?;
+            rt.parity_attention_stage(layer, "packed_window", packed, batch, Format::Bf16)?;
         }
     }
     let cur_ptr: *mut f32 = match (&mut current, pre) {
@@ -3413,6 +3472,22 @@ fn apply_span(
         }
     }
 
+    if layer == 2 && pos == 0 && rt.parity_layer2() {
+        let (_, ratio) = group.context("layer2 selection ratio")?;
+        let count = batch.min(crate::parity::PREFIX_ROWS);
+        let mut selected = vec![-1i32; count * width];
+        if width != 0 {
+            rt.debug_sync_force("layer2 selection")?;
+            cuda_ok(unsafe {
+                ds4_attn_read(rt.device, ids.cast(), selected.as_mut_ptr().cast(), size_of_val(selected.as_slice()))
+            }, "reading parity selection")?;
+        }
+        let receipt = crate::parity::selection(&selected, count, width, pos, ratio);
+        crate::parity::record(serde_json::json!({"kind":"selection", "prompt":rt.parity_prompt,
+            "layer":layer, "pos":pos, "ratio":ratio, "physical_rows":batch, "rows":count,
+            "storage_width":width, "valid_counts":receipt.0, "valid_ids_sha256":receipt.1,
+            "unexpected_rows":receipt.2}));
+    }
     let sink = rt.vector_ptr(&format!("{prefix}.attn_sink"), HEADS)?;
     // A retained replay tail starts its own local decoder window. Absolute
     // positions still drive rotary encoding, compressed selection and ring writes.

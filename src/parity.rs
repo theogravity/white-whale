@@ -7,13 +7,33 @@ use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 const PRODUCER: usize = 1648;
 const CONSUMER: usize = 1839;
-const PREFIX_ROWS: usize = 128;
+pub(crate) const PREFIX_ROWS: usize = 128;
 const VOCAB: usize = 129280;
 
 pub(crate) fn trace(prompt: usize) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     matches!(prompt, PRODUCER | CONSUMER)
         && *ON.get_or_init(|| std::env::var("DS4_PARITY_TRACE").as_deref() == Ok("1"))
+}
+
+/// Affects only the existing packed BF16 stable-dot executor on wide target
+/// prefill calls. The native growth estimator and launch must see the same flag.
+pub(crate) fn stable_projection(name: &str, target_prefill: bool, batch: usize, mode: i32) -> bool {
+    if !target_prefill || batch <= 128 || mode != 6 {
+        return false;
+    }
+    static COMPRESSOR: OnceLock<bool> = OnceLock::new();
+    static INDEX: OnceLock<bool> = OnceLock::new();
+    match name {
+        "layers.2.attn.compressor.wkv.weight" | "layers.2.attn.compressor.wgate.weight" => {
+            *COMPRESSOR
+                .get_or_init(|| std::env::var("DS4_PARITY_STABLE_COMPRESSOR").as_deref() == Ok("1"))
+        }
+        "layers.2.attn.indexer.wk.weight" => {
+            *INDEX.get_or_init(|| std::env::var("DS4_PARITY_STABLE_INDEX").as_deref() == Ok("1"))
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn split_config() -> Result<Option<(usize, usize)>> {
@@ -50,6 +70,7 @@ pub(crate) fn horizon(
 pub(crate) enum Format {
     F32,
     Bf16,
+    Byte,
     Routes,
 }
 impl Format {
@@ -64,17 +85,23 @@ impl Format {
         match self {
             Self::F32 => "f32",
             Self::Bf16 => "bf16",
+            Self::Byte => "raw_u8",
             Self::Routes => "u32_id,f32_weight",
         }
     }
     fn bytes(self) -> usize {
-        if self == Self::Bf16 {
+        if self == Self::Byte {
+            1
+        } else if self == Self::Bf16 {
             2
         } else {
             4
         }
     }
     fn value(self, bits: &[u8], index: usize) -> (u32, f32) {
+        if self == Self::Byte {
+            return (bits[0].into(), bits[0].into());
+        }
         if self == Self::Bf16 {
             let raw = u16::from_le_bytes(bits.try_into().unwrap());
             return (raw.into(), half::bf16::from_bits(raw).to_f32());
@@ -99,7 +126,7 @@ struct Sample {
 thread_local! {
     // The engine owns a synchronous model worker. Keep only the first 128
     // rows of each sampled producer stage for a same-boot numerical comparison.
-    static PRODUCER_STAGES: RefCell<HashMap<&'static str, Sample>> = RefCell::default();
+    static PRODUCER_STAGES: RefCell<HashMap<String, Sample>> = RefCell::default();
 }
 
 pub(crate) fn start_chunk(prompt: usize, pos: usize) -> Option<usize> {
@@ -116,8 +143,36 @@ pub(crate) fn record(value: Value) {
     eprintln!("parity {value}");
 }
 
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The first 128 queries of the position-zero stride-two chunk can each see
+/// at most 64 source rows, below the 512-entry top-k limit. Record the actual
+/// valid chronological IDs and verify their placement and mask independently.
+pub(crate) fn selection(
+    ids: &[i32],
+    rows: usize,
+    width: usize,
+    pos: usize,
+    ratio: usize,
+) -> (Vec<usize>, Vec<String>, Vec<usize>) {
+    let mut counts = Vec::with_capacity(rows);
+    let mut hashes = Vec::with_capacity(rows);
+    let mut unexpected = Vec::new();
+    for row in 0..rows {
+        let slots = &ids[row * width..(row + 1) * width];
+        let visible = (pos + row + 1) / ratio;
+        let valid: Vec<_> = slots.iter().copied().filter(|&v| v >= 0).collect();
+        let layout = (0..visible as i32).chain(std::iter::repeat(-1)).take(width);
+        if valid.len() != visible || slots.iter().copied().ne(layout) {
+            unexpected.push(row);
+        }
+        counts.push(valid.len());
+        let bytes: Vec<_> = valid.into_iter().flat_map(i32::to_le_bytes).collect();
+        hashes.push(digest(&bytes));
+    }
+    (counts, hashes, unexpected)
 }
 
 fn difference(a: &Sample, b: &Sample) -> Value {
@@ -152,31 +207,92 @@ fn difference(a: &Sample, b: &Sample) -> Value {
 }
 
 impl Runtime {
-    pub(crate) fn parity_stage(
+    pub(crate) fn parity_layer2(&self) -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        self.parity_prompt.is_some()
+            && *ON.get_or_init(|| std::env::var("DS4_PARITY_LAYER2").as_deref() == Ok("1"))
+    }
+
+    pub(crate) fn parity_attention_stage(
         &self,
-        stage: &'static str,
+        layer: usize,
+        stage: &str,
         tensor: &Dev,
         rows: usize,
         format: Format,
     ) -> Result<()> {
-        let Some(prompt) = self.parity_prompt else {
+        if layer == 2 {
+            self.parity_stage(&format!("layer2_{stage}"), tensor, rows, format)
+        } else {
+            self.parity_stage(stage, tensor, rows, format)
+        }
+    }
+
+    pub(crate) fn parity_stage(
+        &self,
+        stage: &str,
+        tensor: &Dev,
+        rows: usize,
+        format: Format,
+    ) -> Result<()> {
+        self.parity_strided_stage(stage, tensor, rows, format, 1)
+    }
+
+    pub(crate) fn parity_strided_stage(
+        &self,
+        stage: &str,
+        tensor: &Dev,
+        rows: usize,
+        format: Format,
+        input_stride: usize,
+    ) -> Result<()> {
+        if self.parity_prompt.is_none() {
             return Ok(());
-        };
+        }
         ensure!(
             rows > 0 && tensor.len().is_multiple_of(rows),
             "parity stage {stage} has invalid row shape"
         );
-        // A peer transfer can write the owner allocation from a nondefault
-        // stream. Both ranks have submitted the stage by these call sites.
+        // The peer may have written the owner allocation from a transfer stream.
         self.debug_sync_force(stage)?;
-        let count = rows.min(PREFIX_ROWS);
+        let count = rows.min(PREFIX_ROWS / input_stride);
         let slots = tensor.len() / rows;
-        let bytes: Vec<u8> = self
+        let bytes = self
             .to_host_range(tensor, 0, count * slots)?
             .iter()
             .flat_map(|x| x.to_bits().to_le_bytes())
             .collect();
-        let row_bytes = slots * 4;
+        self.parity_bytes(
+            stage,
+            tensor.device(),
+            rows,
+            format,
+            input_stride,
+            slots * 4,
+            bytes,
+        )
+    }
+
+    pub(crate) fn parity_bytes(
+        &self,
+        stage: &str,
+        device: i32,
+        rows: usize,
+        format: Format,
+        input_stride: usize,
+        row_bytes: usize,
+        bytes: Vec<u8>,
+    ) -> Result<()> {
+        let Some(prompt) = self.parity_prompt else {
+            return Ok(());
+        };
+        let count = rows.min(PREFIX_ROWS / input_stride);
+        ensure!(
+            row_bytes > 0
+                && row_bytes.is_multiple_of(format.bytes())
+                && bytes.len() == count * row_bytes,
+            "invalid parity sample {stage}"
+        );
         let sample = Sample {
             format,
             columns: row_bytes / format.bytes(),
@@ -186,13 +302,13 @@ impl Runtime {
             PRODUCER_STAGES.with_borrow(|s| s.get(stage).map(|p| difference(p, &sample)));
         record(json!({
             "kind":"stage", "prompt":prompt, "stage":stage, "physical_rows":rows,
-            "device":tensor.device(), "first_row":0, "rows":count, "columns":sample.columns,
+            "device":device, "input_stride":input_stride, "first_row":0, "rows":count, "columns":sample.columns,
             "dtype":format.name(), "sha256":digest(&sample.bytes),
             "row_sha256":sample.bytes.chunks_exact(row_bytes).map(digest).collect::<Vec<_>>(),
             "vs_producer":comparison
         }));
         if prompt == PRODUCER {
-            PRODUCER_STAGES.with_borrow_mut(|s| s.insert(stage, sample));
+            PRODUCER_STAGES.with_borrow_mut(|s| s.insert(stage.to_owned(), sample));
         }
         Ok(())
     }
@@ -235,6 +351,44 @@ pub(crate) fn logits(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn intervention_only_selects_the_named_wide_bf16_target_projections() {
+        let c = std::env::var("DS4_PARITY_STABLE_COMPRESSOR").as_deref() == Ok("1");
+        let i = std::env::var("DS4_PARITY_STABLE_INDEX").as_deref() == Ok("1");
+        let kv = "layers.2.attn.compressor.wkv.weight";
+        assert_eq!(stable_projection(kv, true, 1600, 6), c);
+        assert_eq!(
+            stable_projection("layers.2.attn.compressor.wgate.weight", true, 1792, 6),
+            c
+        );
+        assert_eq!(
+            stable_projection("layers.2.attn.indexer.wk.weight", true, 800, 6),
+            i
+        );
+        assert!(!stable_projection(kv, false, 1600, 6));
+        assert!(!stable_projection(kv, true, 128, 6));
+        assert!(!stable_projection(kv, true, 1600, 4));
+        assert!(!stable_projection(
+            "layers.8.attn.compressor.wkv.weight",
+            true,
+            1600,
+            6
+        ));
+    }
+
+    #[test]
+    fn compares_causal_selection_independently_of_padding_width() {
+        let short = selection(&[-1, -1, 0, -1, 0, -1, 0, 1], 4, 2, 0, 2);
+        let wide = selection(&[-1, -1, -1, 0, -1, -1, 0, -1, -1, 0, 1, -1], 4, 3, 0, 2);
+        assert_eq!(short, wide);
+        assert_eq!(short.0, [0, 1, 1, 2]);
+        assert!(short.2.is_empty());
+        assert_eq!(
+            selection(&[-1, -1, -1, 0, 2, -1, 1, 0], 4, 2, 0, 2).2,
+            [1, 2, 3]
+        );
+    }
+
     #[test]
     fn synthetic_boundary_expires_after_one_split_and_preserves_earlier_checkpoints() {
         let s = Some((1839, 1600));

@@ -792,9 +792,10 @@ impl Model {
                 None => residual::prepare(&mut self.rt, &stem, "attn", &h, &mut mix, rows)?,
             };
             crate::runtime::phase::add(crate::runtime::phase::HC_ATTN, t);
-            if probe {
-                self.rt.parity_stage("attn_prepare", &x, rows, Format::F32)?;
-                self.rt.parity_stage("attn_mix", &mix, rows, Format::F32)?;
+            let attention_probe = probe || (layer == 2 && self.rt.parity_layer2());
+            if attention_probe {
+                self.rt.parity_attention_stage(layer, "attn_prepare", &x, rows, Format::F32)?;
+                self.rt.parity_attention_stage(layer, "attn_mix", &mix, rows, Format::F32)?;
             }
             if bounded && layer + 1 == attention::FIRST_LOCAL_DECODER {
                 let [s] = &mut *items else {
@@ -831,8 +832,8 @@ impl Model {
                 return Ok(errors.into_iter().map(|e| Err(e.unwrap())).collect());
             }
             let t = crate::runtime::phase::start();
-            if probe {
-                self.rt.parity_stage("attn_output", &y, rows, Format::F32)?;
+            if attention_probe {
+                self.rt.parity_attention_stage(layer, "attn_output", &y, rows, Format::F32)?;
             }
             let mut fused_ffn = None;
             if fuse {
