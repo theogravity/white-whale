@@ -1,6 +1,6 @@
 //! Sequence-local histories meet at row-independent projections and the MoE.
 //! Each attention call only sees rows and KV belonging to its own request.
-use crate::parity::Format;
+use crate::parity::{Format, RowSpan};
 use super::{residual, ForwardItem, Model, Target, DIM};
 use crate::{
     attention,
@@ -197,6 +197,15 @@ impl Model {
             let two = item.rows == 2 * self.chunk && !item.capture_features && self.chunk >= 1024;
             let bounded = self.bounded_replay && self.chunk > 128 && item.rows > 128;
             if two && bounded {
+                // This step has two distinct projection spans. A single step
+                // position would mislabel the second span's rows and ranges.
+                if let Some(step) = self.rt.parity_step.as_mut().filter(|step| step.mapped_rows) {
+                    step.mapped_rows = false;
+                    crate::parity::record(serde_json::json!({
+                        "kind":"mapped_step_skipped", "prompt":step.prompt, "pos":step.pos,
+                        "reason":"two_chunk_pipeline"
+                    }));
+                }
                 let (history, pos, rows) = (item.ids, item.pos, item.rows);
                 let weights = self.rt.weights.clone();
                 let engram = self.engram.clone();
@@ -730,6 +739,10 @@ impl Model {
         let mut h = residual::embed(&mut self.rt, ids)?;
         let mut mix = residual::initial_mix(&mut self.rt, rows)?;
         let parity = self.rt.parity_prompt.is_some();
+        let traced_span = match &*items {
+            [s] if self.rt.parity_row_step().is_some() => Some(RowSpan::plain(s.pos, s.rows)),
+            _ => None,
+        };
         if parity {
             self.rt.parity_stage("embed", &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
             self.rt.parity_stage("initial_mix", &mix, rows, Format::F32)?;
@@ -750,6 +763,7 @@ impl Model {
             }
             let probe = parity && layer == 0;
             let coarse = parity && layer <= 2;
+            let traced = traced_span.filter(|_| layer <= 2);
             let stem = format!("layers.{layer}");
             if layer == 20 {
                 let t = crate::runtime::phase::start();
@@ -770,11 +784,17 @@ impl Model {
                     crate::runtime::phase::add(crate::runtime::phase::ENGRAM_WAIT, t);
                 }
             }
+            if let Some(span) = traced {
+                self.rt.parity_row_stage(layer, "layer_input", &h, span, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+            }
             if let Some(engram) = gathered.take() {
                 let t = crate::runtime::phase::start();
                 engram.apply(&mut self.rt, &mut h)?;
                 if coarse && layer == 1 {
                     self.rt.parity_stage("layer1_engram", &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+                }
+                if let Some(span) = traced {
+                    self.rt.parity_row_stage(layer, "post_engram", &h, span, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
                 }
                 self.rt.debug_sync(&format!("engram layer {layer}"))?;
                 self.rt.trace_act(&format!("engram layer {layer}"), &h)?;
@@ -796,6 +816,9 @@ impl Model {
             if attention_probe {
                 self.rt.parity_attention_stage(layer, "attn_prepare", &x, rows, Format::F32)?;
                 self.rt.parity_attention_stage(layer, "attn_mix", &mix, rows, Format::F32)?;
+            }
+            if let Some(span) = traced {
+                self.rt.parity_row_stage(layer, "attn_input", &x, span, Format::F32)?;
             }
             if bounded && layer + 1 == attention::FIRST_LOCAL_DECODER {
                 let [s] = &mut *items else {
@@ -835,6 +858,9 @@ impl Model {
             if attention_probe {
                 self.rt.parity_attention_stage(layer, "attn_output", &y, rows, Format::F32)?;
             }
+            if let Some(span) = traced {
+                self.rt.parity_row_stage(layer, "attn_output", &y, span, Format::F32)?;
+            }
             let mut fused_ffn = None;
             if fuse {
                 fused_ffn = Some(residual::expand_prepare(
@@ -852,6 +878,9 @@ impl Model {
             if coarse {
                 let stage = ["attn_residual", "layer1_attn_residual", "layer2_attn_residual"][layer];
                 self.rt.parity_stage(stage, &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+            }
+            if let Some(span) = traced {
+                self.rt.parity_row_stage(layer, "attn_residual", &h, span, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
             }
             drop((x, y));
             crate::runtime::phase::add(crate::runtime::phase::EXPAND, t);
@@ -936,6 +965,9 @@ impl Model {
             if coarse {
                 let stage = ["moe_residual", "layer1_moe_residual", "layer2_moe_residual"][layer];
                 self.rt.parity_stage(stage, &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+            }
+            if let Some(span) = traced {
+                self.rt.parity_row_stage(layer, "layer_output", &h, span, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
             }
             self.rt.trace_act(&format!("residual layer {layer}"), &h)?;
         }

@@ -306,12 +306,12 @@ pub(crate) mod phase {
         fn ds_nvtx_pop();
     }
     /// `DS4_NVTX=1`: emit NVTX ranges for the prompt phases (Nsight only).
-    fn nvtx_on() -> bool {
+    pub(super) fn nvtx_on() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| std::env::var("DS4_NVTX").as_deref() == Ok("1"))
     }
     pub(crate) struct Range(bool);
-    pub(crate) fn range(name: &'static std::ffi::CStr) -> Range {
+    pub(crate) fn range(name: &std::ffi::CStr) -> Range {
         if nvtx_on() {
             unsafe { ds_nvtx_push(name.as_ptr()) };
             Range(true)
@@ -855,7 +855,7 @@ pub struct Runtime {
     pub verification: bool,
     pub(crate) target_prefill: bool,
     pub(crate) parity_prompt: Option<usize>,
-    pub(crate) parity_step: Option<(usize, usize)>,
+    pub(crate) parity_step: Option<crate::parity::Step>,
     parity_compressor_pad: bool,
     /// One-shot (`DS4_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
@@ -1782,8 +1782,30 @@ impl Runtime {
         );
         let logical_output = batch.checked_mul(w.rows).context("dense output overflow")?;
         let (physical, row_offset) = crate::parity::projection_geometry(
-            self.parity_compressor_pad, name, self.parity_step, self.target_prefill && !self.verification, batch, w.mode,
+            self.parity_compressor_pad, name, self.parity_step.map(|step| (step.prompt, step.pos)),
+            self.target_prefill && !self.verification, batch, w.mode,
         );
+        let row_probe = self.parity_row_step().and_then(|(prompt, pos)| {
+            crate::parity::row_projection_range(name)
+                .map(|(layer, stage, range)| (prompt, pos, layer, stage, range))
+        });
+        if let Some((_, pos, layer, stage, _)) = row_probe {
+            // The compressor gate consumes the same unchanged input as compressor WKV.
+            let input_stage = match stage {
+                "window_wkv" => Some("window_input"),
+                "compressor_wkv" => Some("compressor_input"),
+                _ => None,
+            };
+            if let Some(input_stage) = input_stage {
+                self.parity_row_stage(
+                    layer,
+                    input_stage,
+                    x,
+                    crate::parity::RowSpan::plain(pos, batch),
+                    crate::parity::Format::F32,
+                )?;
+            }
+        }
         let outputs = w.rows;
         let padded = if physical != batch {
             // The two checkpoint matrices are single-device BF16 [512,5120].
@@ -1841,7 +1863,7 @@ impl Runtime {
         }
         let stable = crate::parity::stable_projection(name, self.target_prefill && !self.verification, batch, w.mode);
         let native_prefill = !self.verification && !stable;
-        if let Some((prompt,pos)) = self.parity_step {
+        if let Some(crate::parity::Step { prompt, pos, .. }) = self.parity_step {
             if crate::parity::trace(prompt) && crate::parity::layer2_enabled() && crate::parity::projection_name(name) {
                 let wide_blas = std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1");
                 let gemm = (wide_blas && native_prefill && physical > 128 && w.mode == 6).then(||
@@ -1869,32 +1891,73 @@ impl Runtime {
         if extra > 0 {
             self.moe_cache.reserve(self.device, extra)?;
         }
-        checked(unsafe {
-            ds_project(
-                self.contexts[&self.device],
-                if full_decode { w.full } else { w.ptr },
-                x.as_ptr(),
-                out.as_mut_ptr(),
-                w.rows.try_into()?,
-                w.cols.try_into()?,
-                physical.try_into()?,
-                groups.try_into()?,
-                w.mode,
-                w.round_output.into(),
-                native_prefill.into(),
-                mx_tiles,
-                w.rows.try_into()?,
-            )
-        })
-        .with_context(|| format!("project {name}"))?;
+        let invocation = row_probe.map(|(prompt, pos, layer, stage, range)| {
+            use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let id = NEXT.fetch_add(1, Relaxed);
+            let label = std::ffi::CString::new(format!("parity_projection_{id}")).unwrap();
+            let wide_blas = std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1");
+            let blas = matches!(w.mode, 0..=2)
+                || (wide_blas && native_prefill && physical > 128 && matches!(w.mode, 5 | 6));
+            let gemm = blas.then(|| serde_json::json!({
+                "lda":w.cols, "ldb":groups*w.cols, "ldc":w.rows,
+                "a_b":if matches!(w.mode, 0 | 5) { "f32" } else { "bf16" },
+                "c":"f32", "transa":"T", "transb":"N"
+            }));
+            crate::parity::record(serde_json::json!({
+                "kind":"mapped_projection", "prompt":prompt, "pos":pos, "layer":layer, "stage":stage,
+                "name":name, "device":self.device, "logical_rows":batch, "end":pos+batch,
+                "physical_offset":row_offset,
+                "m":w.rows/groups, "n":physical, "k":w.cols, "groups":groups,
+                "mode":w.mode, "native_prefill":native_prefill, "forced_stable":stable,
+                "round_output":w.round_output, "wide_blas":wide_blas, "gemm":gemm,
+                "nvtx":phase::nvtx_on(), "nvtx_operation":range.to_str().unwrap(),
+                "nvtx_invocation":label.to_str().unwrap()
+            }));
+            label
+        });
+        {
+            // Both the custom executor and cuBLAS launch from this dispatch.
+            // Keep Rust allocation, padding and diagnostic copies outside this range.
+            let _invocation = invocation.as_deref().map(phase::range);
+            let _operation = row_probe.map(|(_, _, _, _, name)| phase::range(name));
+            checked(unsafe {
+                ds_project(
+                    self.contexts[&self.device],
+                    if full_decode { w.full } else { w.ptr },
+                    x.as_ptr(),
+                    out.as_mut_ptr(),
+                    w.rows.try_into()?,
+                    w.cols.try_into()?,
+                    physical.try_into()?,
+                    groups.try_into()?,
+                    w.mode,
+                    w.round_output.into(),
+                    native_prefill.into(),
+                    mx_tiles,
+                    w.rows.try_into()?,
+                )
+            })
+            .with_context(|| format!("project {name}"))?;
+        }
         if row_offset != 0 {
             // A Dev always starts at its allocation's base. Copy only the
             // continuation rows into their own logical result on the owner.
-            return self.slice(&out, row_offset * outputs, logical_output);
+            out = self.slice(&out, row_offset * outputs, logical_output)?;
+        } else {
+            // Dev::len bounds the caller's view. Allocation::capacity remains
+            // the full physical allocation for reuse/retirement in Dev::drop.
+            out.len = logical_output;
         }
-        // Dev::len bounds the caller's view. Allocation::capacity remains
-        // the full physical allocation for reuse/retirement in Dev::drop.
-        out.len = logical_output;
+        if let Some((_, pos, layer, stage, _)) = row_probe {
+            self.parity_row_stage(
+                layer,
+                stage,
+                &out,
+                crate::parity::RowSpan::plain(pos, batch),
+                crate::parity::Format::F32,
+            )?;
+        }
         Ok(out)
     }
 }

@@ -5,7 +5,7 @@ pub(crate) mod peer_index;
 #[path = "attention_snapshot.rs"]
 mod snapshot;
 
-use crate::parity::Format;
+use crate::parity::{Format, RowSpan};
 use crate::restore_timing::Probe;
 use crate::runtime::{Dev, Runtime};
 use anyhow::{ensure, Context, Result};
@@ -1684,8 +1684,13 @@ fn append_resident(
     ratio: usize,
 ) -> Result<()> {
     let probe = rt.parity_layer2() && pos == 0 && prefix == "layers.2.attn";
+    let traced = prefix == "layers.2.attn" && rt.parity_row_step().is_some();
+    let traced_span = RowSpan { pos, rows: n, stride: ratio };
     if probe {
         rt.parity_strided_stage("layer2_pair_pooled", &latent, n, Format::F32, ratio)?;
+    }
+    if traced {
+        rt.parity_row_stage(2, "pair_pooled", &latent, traced_span, Format::F32)?;
     }
     let g = rt.vector_ptr(&format!("{prefix}.compressor.norm.weight"), DIM)?;
     cuda_ok(
@@ -1695,9 +1700,15 @@ fn append_resident(
     if probe {
         rt.parity_strided_stage("layer2_compressor_norm", &latent, n, Format::F32, ratio)?;
     }
+    if traced {
+        rt.parity_row_stage(2, "compressor_norm", &latent, traced_span, Format::F32)?;
+    }
     let mut keys = project(rt, prefix, "indexer.wk", &latent, n, INDEX_DIM, 1)?;
     if probe {
         rt.parity_strided_stage("layer2_indexer_wk", &keys, n, Format::F32, ratio)?;
+    }
+    if traced {
+        rt.parity_row_stage(2, "indexer_wk", &keys, traced_span, Format::F32)?;
     }
     let g = rt.vector_ptr(&format!("{prefix}.indexer.k_norm.weight"), INDEX_DIM)?;
     cuda_ok(
@@ -1706,6 +1717,9 @@ fn append_resident(
     )?;
     if probe {
         rt.parity_strided_stage("layer2_indexer_norm", &keys, n, Format::F32, ratio)?;
+    }
+    if traced {
+        rt.parity_row_stage(2, "indexer_norm", &keys, traced_span, Format::F32)?;
     }
     let host: Vec<_> = (0..n)
         .map(|i| rotary_freqs((pos / ratio + i) * ratio, true))
@@ -1732,6 +1746,10 @@ fn append_resident(
     if probe {
         rt.parity_strided_stage("layer2_compressor_rotary", &latent, n, Format::F32, ratio)?;
         rt.parity_strided_stage("layer2_indexer_rotary", &keys, n, Format::F32, ratio)?;
+    }
+    if traced {
+        rt.parity_row_stage(2, "compressor_rotary", &latent, traced_span, Format::F32)?;
+        rt.parity_row_stage(2, "indexer_rotary", &keys, traced_span, Format::F32)?;
     }
     let values = src.values.prepare_tail(rt, n * KV_BYTES)?;
     let target = src.keys.prepare_tail(rt, n * INDEX_BYTES)?;
@@ -1772,6 +1790,29 @@ fn append_resident(
             for (stage, field, format) in fields {
                 let data = bytes.chunks_exact(stride).flat_map(|r| r[field.clone()].iter().copied()).collect();
                 rt.parity_bytes(stage, rt.device, n, *format, ratio, field.len(), data)?;
+            }
+        }
+    }
+    if let Some((prompt, chunk_pos)) = rt.parity_row_step().filter(|_| traced) {
+        let mut selected = traced_span.selected().peekable();
+        if selected.peek().is_some() {
+            rt.debug_sync_force("mapped packed source")?;
+            let mut bytes = [0; KV_BYTES];
+            for row in selected {
+                for (stage, pointer, width) in [
+                    ("packed_value_record", values, KV_BYTES),
+                    ("packed_index_record", target, INDEX_BYTES),
+                ] {
+                    let storage = row.storage(width);
+                    cuda_ok(unsafe {
+                        ds4_attn_read(rt.device, pointer.add(storage.start).cast(),
+                            bytes.as_mut_ptr().cast(), storage.len())
+                    }, "reading mapped packed source record")?;
+                    crate::parity::record_row(
+                        prompt, chunk_pos, 2, stage, rt.device, traced_span,
+                        &row, Format::Byte, &bytes[..width],
+                    );
+                }
             }
         }
     }
@@ -2494,6 +2535,11 @@ pub(crate) fn forward_group(
     if probe {
         if let Some(kv) = &kv { rt.parity_attention_stage(layer, "kv_norm", kv, batch, Format::F32)?; }
     }
+    if let ([span], Some(kv)) = (&*spans, &kv) {
+        if layer == 1 {
+            rt.parity_row_stage(layer, "window_norm", kv, RowSpan::plain(span.pos, batch), Format::F32)?;
+        }
+    }
     let mut o = rt.buffer(q.len())?;
     let mut start = 0;
     // Decode: the sessions' attention cores are collected into one grouped
@@ -3025,6 +3071,9 @@ fn forward_head_parallel(
     if probe {
         rt.parity_attention_stage(layer, "kv_norm", &kv, batch, Format::F32)?;
     }
+    if layer == 1 {
+        rt.parity_row_stage(layer, "window_norm", &kv, RowSpan::plain(span.pos, batch), Format::F32)?;
+    }
     let half = if o_bf16() {
         (batch * (HEADS / 2) * DIM).div_ceil(2)
     } else {
@@ -3399,6 +3448,9 @@ fn apply_span(
         if let Some(packed) = &current {
             rt.parity_attention_stage(layer, "packed_window", packed, batch, Format::Bf16)?;
         }
+    }
+    if let Some(packed) = current.as_ref().filter(|_| layer <= 2) {
+        rt.parity_row_stage(layer, "packed_window", packed, RowSpan::plain(pos, batch), Format::Bf16)?;
     }
     let cur_ptr: *mut f32 = match (&mut current, pre) {
         (Some(c), _) => c.as_mut_ptr(),

@@ -5,8 +5,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
+mod rows;
+use rows::Row;
+pub(crate) use rows::RowSpan;
+
 const PRODUCER: usize = 1648;
 const CONSUMER: usize = 1839;
+const LONGER_CONSUMER: usize = 2576;
 pub(crate) const PREFIX_ROWS: usize = 128;
 const VOCAB: usize = 129280;
 
@@ -14,6 +19,35 @@ pub(crate) fn trace(prompt: usize) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     matches!(prompt, PRODUCER | CONSUMER)
         && *ON.get_or_init(|| std::env::var("DS4_PARITY_TRACE").as_deref() == Ok("1"))
+}
+
+/// Independent of the Round 55 trace, which can log numeric values and IDs.
+pub(crate) fn row_trace(prompt: usize) -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    matches!(prompt, PRODUCER | CONSUMER | LONGER_CONSUMER)
+        && *ON.get_or_init(|| std::env::var("DS4_PARITY_ROW_TRACE").as_deref() == Ok("1"))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Step {
+    pub(crate) prompt: usize,
+    pub(crate) pos: usize,
+    pub(crate) mapped_rows: bool,
+}
+
+pub(crate) fn row_projection_range(
+    name: &str,
+) -> Option<(usize, &'static str, &'static std::ffi::CStr)> {
+    Some(match name {
+        "layers.1.attn.wkv.weight" => (1, "window_wkv", c"parity_layer1_window_wkv"),
+        "layers.2.attn.compressor.wkv.weight" => {
+            (2, "compressor_wkv", c"parity_layer2_compressor_wkv")
+        }
+        "layers.2.attn.compressor.wgate.weight" => {
+            (2, "compressor_wgate", c"parity_layer2_compressor_wgate")
+        }
+        _ => return None,
+    })
 }
 
 const COMPRESSOR_ROWS: usize = 1792;
@@ -285,6 +319,54 @@ fn difference(a: &Sample, b: &Sample) -> Value {
 }
 
 impl Runtime {
+    pub(crate) fn parity_row_step(&self) -> Option<(usize, usize)> {
+        self.parity_step
+            .filter(|step| self.target_prefill && !self.verification && step.mapped_rows)
+            .map(|step| (step.prompt, step.pos))
+    }
+
+    pub(crate) fn parity_row_stage(
+        &self,
+        layer: usize,
+        stage: &str,
+        tensor: &Dev,
+        span: RowSpan,
+        format: Format,
+    ) -> Result<()> {
+        let Some((prompt, chunk_pos)) = self.parity_row_step() else {
+            return Ok(());
+        };
+        let mut selected = span.selected().peekable();
+        if selected.peek().is_none() {
+            return Ok(());
+        }
+        let slots = span
+            .row_width(tensor.len())
+            .with_context(|| format!("invalid row trace shape at layer {layer} {stage}"))?;
+        // The peer may have written the owner allocation from a transfer stream.
+        self.debug_sync_force(stage)?;
+        for row in selected {
+            let storage = row.storage(slots);
+            let bytes: Vec<_> = self
+                .to_host_range(tensor, storage.start, storage.len())?
+                .into_iter()
+                .flat_map(|x| x.to_bits().to_le_bytes())
+                .collect();
+            record_row(
+                prompt,
+                chunk_pos,
+                layer,
+                stage,
+                tensor.device(),
+                span,
+                &row,
+                format,
+                &bytes,
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn parity_layer2(&self) -> bool {
         self.parity_prompt.is_some() && layer2_enabled()
     }
@@ -390,6 +472,27 @@ impl Runtime {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_row(
+    prompt: usize,
+    chunk_pos: usize,
+    layer: usize,
+    stage: &str,
+    device: i32,
+    span: RowSpan,
+    row: &Row,
+    format: Format,
+    bytes: &[u8],
+) {
+    record(json!({
+        "kind":"mapped_row", "prompt":prompt, "chunk_pos":chunk_pos, "layer":layer,
+        "stage":stage, "device":device, "span_pos":span.pos, "tensor_rows":span.rows,
+        "record":row.record, "local_row":row.local,
+        "input_start":row.inputs.start, "input_end":row.inputs.end,
+        "dtype":format.name(), "columns":bytes.len()/format.bytes(), "sha256":digest(bytes)
+    }));
+}
+
 /// Read just one vocabulary row at a time. Include all committed consumer
 /// scores up to token 255 (the frozen replies finish at 104/110 tokens).
 pub(crate) fn logits(
@@ -458,6 +561,8 @@ mod tests {
                 (1839, 1792, 47),
                 (1839, 0, 1792),
                 (1800, 0, 1600),
+                (LONGER_CONSUMER, 0, 1600),
+                (LONGER_CONSUMER, 1600, 192),
                 (1648, 1600, 192),
                 (1839, 0, 192),
                 (1839, usize::MAX, 192),

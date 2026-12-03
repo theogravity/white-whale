@@ -1214,7 +1214,8 @@ impl Model {
                 && !last
                 && !session.cache.decoder_restore_pending()
                 && crate::attention::can_defer_decoder(pos + n, horizon, self.chunk));
-        if crate::parity::trace(prompt.len()) {
+        let mapped_rows = crate::parity::row_trace(prompt.len());
+        if crate::parity::trace(prompt.len()) || mapped_rows {
             crate::parity::record(serde_json::json!({"kind":"step","prompt":prompt.len(),
                 "pos":pos,"rows":n,"reused":session.reused,"canonical_next":canonical,
                 "horizon":horizon,"full_path_rows":prompt.len()-session.reused,
@@ -1222,7 +1223,7 @@ impl Model {
                 "skip_decoder":skip_decoder,"observe":observe,"last":last,"interruptible":interruptible,
                 "observe_start":observe.then(|| if replay { pos + n - n.min(128) } else { pos })}));
         }
-        self.rt.parity_step = Some((prompt.len(), pos));
+        self.rt.parity_step = Some(crate::parity::Step { prompt: prompt.len(), pos, mapped_rows });
         self.rt.parity_prompt = crate::parity::start_chunk(prompt.len(), pos);
         let target = self.forward_prefill(
             ForwardItem {
