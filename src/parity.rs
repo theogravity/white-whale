@@ -16,6 +16,75 @@ pub(crate) fn trace(prompt: usize) -> bool {
         && *ON.get_or_init(|| std::env::var("DS4_PARITY_TRACE").as_deref() == Ok("1"))
 }
 
+const COMPRESSOR_ROWS: usize = 1792;
+
+fn compressor_name(name: &str) -> bool {
+    matches!(
+        name,
+        "layers.2.attn.compressor.wkv.weight" | "layers.2.attn.compressor.wgate.weight"
+    )
+}
+
+pub(crate) fn projection_name(name: &str) -> bool {
+    compressor_name(name) || name == "layers.2.attn.indexer.wk.weight"
+}
+
+pub(crate) fn pad_config(packed: bool) -> Result<bool> {
+    let value = std::env::var_os("DS4_PARITY_COMPRESSOR_PAD_ROWS");
+    validate_pad_config(
+        value.as_deref(),
+        packed,
+        std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1"),
+        std::env::var("DS4_PARITY_STABLE_COMPRESSOR").as_deref() == Ok("1"),
+    )
+}
+
+fn validate_pad_config(
+    value: Option<&std::ffi::OsStr>,
+    packed: bool,
+    blas: bool,
+    stable: bool,
+) -> Result<bool> {
+    let Some(value) = value else { return Ok(false) };
+    ensure!(
+        value == "1792",
+        "DS4_PARITY_COMPRESSOR_PAD_ROWS expects 1792 (unset to disable)"
+    );
+    ensure!(
+        packed && blas,
+        "DS4_PARITY_COMPRESSOR_PAD_ROWS requires packed dense weights and DS4_PREFILL_BLAS=1"
+    );
+    ensure!(
+        !stable,
+        "DS4_PARITY_COMPRESSOR_PAD_ROWS conflicts with DS4_PARITY_STABLE_COMPRESSOR=1"
+    );
+    Ok(true)
+}
+
+pub(crate) fn physical_rows(
+    pad: bool,
+    name: &str,
+    target_prefill: bool,
+    rows: usize,
+    mode: i32,
+) -> usize {
+    if pad
+        && target_prefill
+        && (129..COMPRESSOR_ROWS).contains(&rows)
+        && mode == 6
+        && compressor_name(name)
+    {
+        COMPRESSOR_ROWS
+    } else {
+        rows
+    }
+}
+
+pub(crate) fn layer2_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("DS4_PARITY_LAYER2").as_deref() == Ok("1"))
+}
+
 /// Affects only the existing packed BF16 stable-dot executor on wide target
 /// prefill calls. The native growth estimator and launch must see the same flag.
 pub(crate) fn stable_projection(name: &str, target_prefill: bool, batch: usize, mode: i32) -> bool {
@@ -208,9 +277,7 @@ fn difference(a: &Sample, b: &Sample) -> Value {
 
 impl Runtime {
     pub(crate) fn parity_layer2(&self) -> bool {
-        static ON: OnceLock<bool> = OnceLock::new();
-        self.parity_prompt.is_some()
-            && *ON.get_or_init(|| std::env::var("DS4_PARITY_LAYER2").as_deref() == Ok("1"))
+        self.parity_prompt.is_some() && layer2_enabled()
     }
 
     pub(crate) fn parity_attention_stage(
@@ -351,6 +418,51 @@ pub(crate) fn logits(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn padding_confines_cublas_to_the_bounded_named_wide_calls() {
+        let kv = "layers.2.attn.compressor.wkv.weight";
+        let configured = Some(std::ffi::OsStr::new("1792"));
+        assert!(!validate_pad_config(None, false, false, true).unwrap());
+        assert!(validate_pad_config(configured, true, true, false).unwrap());
+        for (packed, blas, stable) in [
+            (false, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            assert!(validate_pad_config(configured, packed, blas, stable).is_err());
+        }
+        for value in ["", "0", "1793", "1048576"] {
+            assert!(
+                validate_pad_config(Some(std::ffi::OsStr::new(value)), true, true, false).is_err()
+            );
+        }
+        for (logical, physical) in [
+            (47, 47),
+            (48, 48),
+            (128, 128),
+            (129, 1792),
+            (192, 1792),
+            (1600, 1792),
+            (1792, 1792),
+            (1793, 1793),
+        ] {
+            assert_eq!(physical_rows(true, kv, true, logical, 6), physical);
+        }
+        assert_eq!(
+            physical_rows(true, "layers.2.attn.compressor.wgate.weight", true, 1600, 6),
+            1792
+        );
+        assert_eq!(physical_rows(false, kv, true, 1600, 6), 1600);
+        assert_eq!(physical_rows(true, kv, false, 1600, 6), 1600);
+        assert_eq!(physical_rows(true, kv, true, 1600, 4), 1600);
+        for name in [
+            "layers.2.attn.indexer.wk.weight",
+            "layers.8.attn.compressor.wkv.weight",
+        ] {
+            assert_eq!(physical_rows(true, name, true, 1600, 6), 1600);
+        }
+    }
+
     #[test]
     fn intervention_only_selects_the_named_wide_bf16_target_projections() {
         let c = std::env::var("DS4_PARITY_STABLE_COMPRESSOR").as_deref() == Ok("1");

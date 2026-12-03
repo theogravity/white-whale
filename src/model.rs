@@ -1222,6 +1222,7 @@ impl Model {
                 "skip_decoder":skip_decoder,"observe":observe,"last":last,"interruptible":interruptible,
                 "observe_start":observe.then(|| if replay { pos + n - n.min(128) } else { pos })}));
         }
+        self.rt.parity_step = crate::parity::trace(prompt.len()).then_some((prompt.len(), pos));
         self.rt.parity_prompt = crate::parity::start_chunk(prompt.len(), pos);
         let target = self.forward_prefill(
             ForwardItem {
@@ -1236,6 +1237,7 @@ impl Model {
             skip_decoder,
         );
         self.rt.parity_prompt = None;
+        self.rt.parity_step = None;
         self.rt.target_prefill = false;
         session.cache.replay_fresh_window = false;
         crate::runtime::phase::report(

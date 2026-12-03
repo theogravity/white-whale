@@ -855,6 +855,8 @@ pub struct Runtime {
     pub verification: bool,
     pub(crate) target_prefill: bool,
     pub(crate) parity_prompt: Option<usize>,
+    pub(crate) parity_step: Option<(usize, usize)>,
+    parity_compressor_pad: bool,
     /// One-shot (`DS4_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
     pub(crate) moe_y_b16: bool,
@@ -958,6 +960,8 @@ impl Runtime {
             verification: false,
             target_prefill: false,
             parity_prompt: None,
+            parity_step: None,
+            parity_compressor_pad: crate::parity::pad_config(packed_dense())?,
             moe_y_b16: false,
             home: match std::env::var("DS4_HOME").as_deref() {
                 Ok("0") => Some(devices[0]),
@@ -1776,8 +1780,28 @@ impl Runtime {
             !matches!(w.mode, 3 | 7) || groups == 1,
             "vocabulary head expects one group"
         );
-        let n = batch.checked_mul(w.rows).context("dense output overflow")?;
-        let mut out = self.buffer(n)?;
+        let logical_output = batch.checked_mul(w.rows).context("dense output overflow")?;
+        let physical = crate::parity::physical_rows(
+            self.parity_compressor_pad, name, self.target_prefill && !self.verification, batch, w.mode,
+        );
+        let outputs = w.rows;
+        let padded = if physical != batch {
+            // The two checkpoint matrices are single-device BF16 [512,5120].
+            // Bound the experiment's buffers even with another weight bundle.
+            ensure!(groups == 1 && w.peer.is_none() && (w.rows,w.cols) == (512,5120), "unexpected compressor shape at {name}");
+            let mut input = self.buffer(physical * 5120)?;
+            self.copy_into(&mut input, 0, x)?;
+            let tail = input.len() - x.len();
+            // Target prefill uses the owner's legacy default stream for the
+            // D2D copy, zeroing, BF16 conversion, and cuBLAS call.
+            checked(unsafe {
+                ds_fill_bytes(self.device, input.as_mut_ptr().add(x.len()).cast(),
+                    tail * size_of::<f32>(), 0)
+            })?;
+            Some(input)
+        } else { None };
+        let x = padded.as_ref().unwrap_or(x);
+        let mut out = self.buffer(physical.checked_mul(outputs).context("physical dense output overflow")?)?;
         let w = &self.matrices[&key];
         let mx_tiles = if w.mode == 7 {
             if self.head_row_tiles && self.verification {
@@ -1819,18 +1843,25 @@ impl Runtime {
         }
         let stable = crate::parity::stable_projection(name, self.target_prefill && !self.verification, batch, w.mode);
         let native_prefill = !self.verification && !stable;
-        if self.parity_layer2() && matches!(name, "layers.2.attn.compressor.wkv.weight" | "layers.2.attn.compressor.wgate.weight" | "layers.2.attn.indexer.wk.weight") {
-            crate::parity::record(serde_json::json!({"kind":"projection", "prompt":self.parity_prompt,
-                "name":name,"batch":batch,"outputs":w.rows,"inputs":w.cols,"device":self.device,
-                "round_output":w.round_output,"mode":w.mode,"native_prefill":native_prefill,"forced_stable":stable,
-                "wide_blas":std::env::var("DS4_PREFILL_BLAS").as_deref()==Ok("1")}));
+        if let Some((prompt,pos)) = self.parity_step {
+            if crate::parity::layer2_enabled() && crate::parity::projection_name(name) {
+                let wide_blas = std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1");
+                let gemm = (wide_blas && native_prefill && physical > 128 && w.mode == 6).then(||
+                    serde_json::json!({"m":w.rows/groups,"n":physical,"k":w.cols,
+                        "lda":w.cols,"ldb":groups*w.cols,"ldc":w.rows,
+                        "a":"bf16","b":"bf16","c":"f32","transa":"T","transb":"N"}));
+                crate::parity::record(serde_json::json!({"kind":"projection", "prompt":prompt,"pos":pos,
+                    "name":name,"batch":batch,"physical_batch":physical,"outputs":w.rows,"inputs":w.cols,"device":self.device,
+                    "round_output":w.round_output,"mode":w.mode,"native_prefill":native_prefill,"forced_stable":stable,
+                    "wide_blas":wide_blas,"gemm":gemm}));
+            }
         }
         let extra = unsafe {
             ds_dense_growth(
                 self.contexts[&self.device],
                 w.rows.try_into()?,
                 w.cols.try_into()?,
-                batch.try_into()?,
+                physical.try_into()?,
                 groups.try_into()?,
                 w.mode,
                 w.rows.try_into()?,
@@ -1848,7 +1879,7 @@ impl Runtime {
                 out.as_mut_ptr(),
                 w.rows.try_into()?,
                 w.cols.try_into()?,
-                batch.try_into()?,
+                physical.try_into()?,
                 groups.try_into()?,
                 w.mode,
                 w.round_output.into(),
@@ -1858,6 +1889,9 @@ impl Runtime {
             )
         })
         .with_context(|| format!("project {name}"))?;
+        // Dev::len bounds the caller's view. Allocation::capacity remains
+        // the full physical allocation for reuse/retirement in Dev::drop.
+        out.len = logical_output;
         Ok(out)
     }
 }
