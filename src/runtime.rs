@@ -449,10 +449,26 @@ fn scratch_recovery_margin(value: Result<String, std::env::VarError>) -> Result<
     }
 }
 
-const LARGE_SCRATCH_BYTES: usize = 256 << 20;
+fn scratch_preflight_min_bytes(
+    enabled: bool,
+    value: Result<String, std::env::VarError>,
+) -> Result<Option<usize>> {
+    let mib = match value {
+        Ok(raw) => raw
+            .parse::<std::num::NonZeroUsize>()
+            .context("DS4_SCRATCH_PREFLIGHT_MIN_MIB must be a positive integer")?
+            .get(),
+        Err(std::env::VarError::NotPresent) => 256,
+        Err(e) => return Err(e).context("invalid DS4_SCRATCH_PREFLIGHT_MIN_MIB"),
+    };
+    let bytes = mib
+        .checked_mul(1 << 20)
+        .context("DS4_SCRATCH_PREFLIGHT_MIN_MIB overflows bytes")?;
+    Ok(enabled.then_some(bytes))
+}
 
-fn needs_scratch_preflight(enabled: bool, bytes: usize, pooled: bool) -> bool {
-    enabled && bytes >= LARGE_SCRATCH_BYTES && !pooled
+fn needs_scratch_preflight(min_bytes: Option<usize>, bytes: usize, pooled: bool) -> bool {
+    !pooled && min_bytes.is_some_and(|min| bytes >= min)
 }
 
 fn scratch_recovery_target(bytes: usize, margin: usize) -> Result<usize> {
@@ -464,6 +480,11 @@ pub(crate) enum ScratchAttempt {
     Initial,
     Reservation,
     Physical,
+}
+
+fn trace_scratch_attempt(enabled: bool, bytes: usize, attempt: ScratchAttempt) -> bool {
+    // Keep initial allocation samples comparable across preflight thresholds.
+    enabled && (attempt != ScratchAttempt::Initial || bytes >= (64 << 20))
 }
 
 pub(crate) fn allocate_plain_scratch(optimistic: bool, mut attempt: impl FnMut(ScratchAttempt) -> Result<i32>) -> Result<()> {
@@ -879,7 +900,7 @@ pub struct Runtime {
     pools: HashMap<i32, Arc<Mutex<Pool>>>,
     scratch_margin: usize,
     scratch_trace: bool,
-    scratch_preflight: bool,
+    scratch_preflight_min_bytes: Option<usize>,
     vectors: HashMap<String, Dev>,
     matrices: HashMap<String, Matrix>,
     // Head-parallel prefill: upper output rows of grouped matrices on the peer.
@@ -906,7 +927,10 @@ impl Runtime {
         crate::moe::tp2_prefill_enabled()?;
         let scratch_margin = scratch_recovery_margin(std::env::var("DS4_SCRATCH_RECOVERY_MARGIN_MIB"))?;
         let scratch_trace = crate::moe::switch("DS4_SCRATCH_RECOVERY_TRACE", false)?;
-        let scratch_preflight = crate::moe::switch("DS4_SCRATCH_PREFLIGHT", false)?;
+        let scratch_preflight_min_bytes = scratch_preflight_min_bytes(
+            crate::moe::switch("DS4_SCRATCH_PREFLIGHT", false)?,
+            std::env::var("DS4_SCRATCH_PREFLIGHT_MIN_MIB"),
+        )?;
         let mut weights = Weights::open(path)?;
         match std::env::var("DS4_DRAFTER").as_deref() {
             Ok("code") => weights.overlay_mtp(&path.join("drafter-code-k7"))?,
@@ -983,7 +1007,7 @@ impl Runtime {
             pools,
             scratch_margin,
             scratch_trace,
-            scratch_preflight,
+            scratch_preflight_min_bytes,
             vectors: HashMap::new(),
             matrices: HashMap::new(),
             upper_rows: HashMap::new(),
@@ -1158,7 +1182,7 @@ impl Runtime {
 
     fn new_plain_scratch(&mut self, len: usize, capacity: usize, bytes: usize, raw: &mut *mut f32, optimistic: bool, preflight: bool) -> Result<()> {
         allocate_plain_scratch(optimistic && !preflight, |attempt| {
-            let trace = self.scratch_trace && (attempt != ScratchAttempt::Initial || bytes >= LARGE_SCRATCH_BYTES);
+            let trace = trace_scratch_attempt(self.scratch_trace, bytes, attempt);
             if preflight {
                 let target = scratch_recovery_target(bytes, self.scratch_margin)?;
                 self.moe_cache.preflight_plain_scratch(self.device, &self.pools[&self.device],
@@ -1223,7 +1247,7 @@ impl Runtime {
             let bytes = capacity.checked_mul(size_of::<f32>()).context("scratch buffer size overflow")?;
             let optimistic = reserve_on_fail();
             let pooled = async_transients();
-            let preflight = needs_scratch_preflight(self.scratch_preflight, bytes, pooled);
+            let preflight = needs_scratch_preflight(self.scratch_preflight_min_bytes, bytes, pooled);
             if !optimistic && !preflight {
                 self.moe_cache.reserve_transient(self.device, bytes)?;
             }
@@ -2237,13 +2261,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scratch_preflight_minimum_requires_positive_mib_that_fit_in_bytes() {
+        use std::env::VarError;
+        let mib = 1 << 20;
+        assert_eq!(scratch_preflight_min_bytes(true, Err(VarError::NotPresent)).unwrap(), Some(256 * mib));
+        assert_eq!(scratch_preflight_min_bytes(true, Ok("1".into())).unwrap(), Some(mib));
+        assert_eq!(scratch_preflight_min_bytes(false, Ok("64".into())).unwrap(), None);
+        for raw in ["", "0", "-1", "1.5", "2GiB"] {
+            assert!(scratch_preflight_min_bytes(true, Ok(raw.into())).is_err());
+        }
+        let max_mib = usize::MAX / mib;
+        assert_eq!(scratch_preflight_min_bytes(true, Ok(max_mib.to_string())).unwrap(), Some(max_mib * mib));
+        assert!(scratch_preflight_min_bytes(true, Ok((max_mib + 1).to_string())).is_err());
+    }
+
+    #[test]
     fn scratch_preflight_gate_uses_rounded_capacity_and_skips_async_or_disabled() {
-        assert!(!needs_scratch_preflight(true, LARGE_SCRATCH_BYTES - 1, false));
-        assert!(needs_scratch_preflight(true, LARGE_SCRATCH_BYTES, false));
-        assert!(!needs_scratch_preflight(false, LARGE_SCRATCH_BYTES, false));
-        assert!(!needs_scratch_preflight(true, LARGE_SCRATCH_BYTES * 2, true));
-        let len = LARGE_SCRATCH_BYTES / size_of::<f32>() - 1;
-        assert!(needs_scratch_preflight(true, class_capacity(len) * size_of::<f32>(), false));
+        let min = scratch_preflight_min_bytes(true, Ok("64".into())).unwrap();
+        let bytes = 64 << 20;
+        assert!(!needs_scratch_preflight(min, bytes - 1, false));
+        assert!(needs_scratch_preflight(min, bytes, false));
+        assert!(needs_scratch_preflight(min, bytes + 1, false));
+        assert!(!needs_scratch_preflight(None, bytes, false));
+        assert!(!needs_scratch_preflight(min, bytes * 2, true));
+        let len = bytes / size_of::<f32>() - 1;
+        assert!(!needs_scratch_preflight(min, len * size_of::<f32>(), false));
+        assert!(needs_scratch_preflight(min, class_capacity(len) * size_of::<f32>(), false));
+    }
+
+    #[test]
+    fn scratch_trace_samples_initial_allocations_from_64_mib_and_retries_at_any_size() {
+        use ScratchAttempt::*;
+        let bytes = 64 << 20;
+        assert!(!trace_scratch_attempt(true, bytes - 1, Initial));
+        assert!(trace_scratch_attempt(true, bytes, Initial));
+        assert!(trace_scratch_attempt(true, 256 << 20, Initial));
+        assert!(trace_scratch_attempt(true, 4, Reservation));
+        assert!(trace_scratch_attempt(true, 4, Physical));
+        for attempt in [Initial, Reservation, Physical] {
+            assert!(!trace_scratch_attempt(false, bytes, attempt));
+        }
     }
 
     #[test]
