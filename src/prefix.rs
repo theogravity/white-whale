@@ -14,7 +14,7 @@ use std::{
     io::{Read, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 type Key = [u8; 32];
@@ -30,6 +30,25 @@ pub(crate) struct PrefixRestore {
     pub(crate) timing: Option<Host>,
     pub(crate) draft: Option<(Tier, Bytes)>,
 }
+
+struct DraftRead {
+    bytes: Bytes,
+    disk_file: Option<File>,
+}
+
+impl DraftRead {
+    fn accept(self) -> (Tier, Bytes) {
+        let tier = if let Some(file) = self.disk_file {
+            // Mark the open inode only when both sides of the restore are selected.
+            let _ = file.set_modified(SystemTime::now());
+            Tier::Disk
+        } else {
+            Tier::Ram
+        };
+        (tier, self.bytes)
+    }
+}
+
 /// Keep KV prefix keys on the same block boundary used by the vLLM profile,
 /// independent of the engine's physical prefill batch size.
 pub const PREFIX_BLOCK_TOKENS: usize = 64;
@@ -268,21 +287,29 @@ impl PrefixCache {
         span: usize,
     ) -> Result<Option<(Tier, Bytes)>> {
         let key = self.draft_key(tokens, pos, span)?;
-        Ok(self.peek_draft(&key, pos))
+        Ok(self.peek_draft(&key, pos).map(DraftRead::accept))
     }
 
     // Hold the sidecar before a discovered disk target can evict it from RAM.
     // An incomplete candidate must not displace a usable shorter checkpoint.
-    fn peek_draft(&self, key: &Key, pos: usize) -> Option<(Tier, Bytes)> {
+    fn peek_draft(&self, key: &Key, pos: usize) -> Option<DraftRead> {
         if let Some((_, data)) = self.ram.iter().find(|e| e.0 == *key) {
-            return Some((Tier::Ram, data.clone()));
+            return Some(DraftRead {
+                bytes: data.clone(),
+                disk_file: None,
+            });
         }
         if let Some(path) = self.file(key).filter(|p| p.exists()) {
-            match self.read_blob(&path, key, 2 * MIB).and_then(|data| {
-                crate::draft_attention::validate_snapshot(pos, &data)?;
-                Ok(data)
-            }) {
-                Ok(data) => return Some((Tier::Disk, Bytes::from(data))),
+            match self
+                .read_blob(&path, key, 2 * MIB)
+                .and_then(|(file, data)| {
+                    crate::draft_attention::validate_snapshot(pos, &data)?;
+                    Ok(DraftRead {
+                        bytes: Bytes::from(data),
+                        disk_file: Some(file),
+                    })
+                }) {
+                Ok(image) => return Some(image),
                 Err(e) => {
                     eprintln!("unreadable draft cache file: {e:#}");
                     self.discard(&path, key, 2 * MIB, |b| {
@@ -415,7 +442,7 @@ impl PrefixCache {
         }
         Ok(())
     }
-    fn read_blob(&self, path: &Path, key: &Key, max_payload: usize) -> Result<Vec<u8>> {
+    fn read_blob(&self, path: &Path, key: &Key, max_payload: usize) -> Result<(File, Vec<u8>)> {
         let mut f = File::open(path)?;
         let total: usize = f.metadata()?.len().try_into()?;
         // The checkpoint uses fewer than 2 KiB of compressed KV per token,
@@ -436,16 +463,14 @@ impl PrefixCache {
             Sha256::digest(&data)[..] == header[40..],
             "damaged KV payload"
         );
-        // Preserve recently restored prefixes when trimming the disk store.
-        let _ = f.set_modified(SystemTime::now());
-        Ok(data)
+        Ok((f, data))
     }
     fn discard(&self, path: &Path, key: &Key, max_payload: usize, valid: impl Fn(&[u8]) -> bool) {
         if let Some(dir) = &self.dir {
             if let Ok(_lock) = Self::lock_dir(dir) {
                 if !self
                     .read_blob(path, key, max_payload)
-                    .is_ok_and(|b| valid(&b))
+                    .is_ok_and(|(_, bytes)| valid(&bytes))
                 {
                     let _ = fs::remove_file(path);
                 }
@@ -515,13 +540,14 @@ impl PrefixCache {
             return Ok(Some((Tier::Ram, state)));
         }
         if let Some(path) = self.file(&key).filter(|path| path.exists()) {
-            let read = self
-                .read_blob(&path, &key, 6 * MIB + 2048 * pos)
-                .and_then(|data| {
-                    let data = Bytes::from(data);
-                    let state = Self::decode_target(&data, pos, Tier::Disk, timing)?;
-                    Ok((state, data))
-                });
+            let read =
+                self.read_blob(&path, &key, 6 * MIB + 2048 * pos)
+                    .and_then(|(file, data)| {
+                        let data = Bytes::from(data);
+                        let state = Self::decode_target(&data, pos, Tier::Disk, timing)?;
+                        let _ = file.set_modified(SystemTime::now());
+                        Ok((state, data))
+                    });
             match read {
                 Ok((state, data)) => {
                     self.remember(key, data);
@@ -550,6 +576,7 @@ impl PrefixCache {
             return Ok(None);
         }
         let mut timing = Host::start("prefix");
+        let mut draft_before_target = Duration::ZERO;
         for (pos, key) in self
             .lookup_keys(tokens, canonical, span, foreground)?
             .into_iter()
@@ -558,14 +585,17 @@ impl PrefixCache {
             let extra = canonical.binary_search(&pos).is_err();
             let sidecar_key = needs_draft.then(|| self.sidecar_key(&key));
             let mut sidecar = None;
-            let mut draft_elapsed = std::time::Duration::ZERO;
             if let Some(dk) = sidecar_key.as_ref().filter(|_| extra) {
-                (sidecar, draft_elapsed) = timed(timing.is_some(), || self.peek_draft(dk, pos));
-                if !sidecar.as_ref().is_some_and(|(_, bytes)| {
-                    crate::draft_attention::validate_snapshot(pos, bytes).is_ok()
-                }) {
+                let (candidate, elapsed) = timed(timing.is_some(), || {
+                    self.peek_draft(dk, pos).filter(|image| {
+                        crate::draft_attention::validate_snapshot(pos, &image.bytes).is_ok()
+                    })
+                });
+                draft_before_target += elapsed;
+                if candidate.is_none() {
                     continue;
                 }
+                sidecar = candidate;
             }
             let (tier, state) = match self.read_target(pos, key, &mut timing) {
                 Ok(Some(restored)) => restored,
@@ -577,20 +607,21 @@ impl PrefixCache {
                 Err(error) => return Err(error),
             };
             if let Some(dk) = sidecar_key {
+                let mut draft_after_target = Duration::ZERO;
                 if !extra {
-                    (sidecar, draft_elapsed) =
+                    (sidecar, draft_after_target) =
                         timed(timing.is_some(), || self.peek_draft(&dk, pos));
                 }
-                if let Some((_, data)) = &sidecar {
+                if let Some(image) = &sidecar {
                     if let Some(i) = self.ram.iter().position(|e| e.0 == dk) {
                         let entry = self.ram.remove(i).unwrap();
                         self.ram.push_back(entry);
                     } else {
-                        self.remember(dk, data.clone());
+                        self.remember(dk, image.bytes.clone());
                     }
                 }
                 if let Some(profile) = &mut timing {
-                    profile.prefix_draft_read(draft_elapsed, extra);
+                    profile.prefix_draft_reads(draft_before_target, draft_after_target);
                 }
             }
             eprintln!(
@@ -604,7 +635,7 @@ impl PrefixCache {
                 pos,
                 state,
                 timing,
-                draft: sidecar,
+                draft: sidecar.map(DraftRead::accept),
             }));
         }
         Ok(None)
@@ -834,7 +865,21 @@ mod tests {
         let draft_path = cache.file(&cache.sidecar_key(&key)).unwrap();
 
         fs::remove_file(&target_path)?;
+        File::open(&draft_path)?.set_modified(SystemTime::UNIX_EPOCH)?;
         assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
+        assert_eq!(
+            fs::metadata(&draft_path)?.modified()?,
+            SystemTime::UNIX_EPOCH
+        );
+        // A concurrent replacement may pass discard's locked revalidation.
+        // Rechecking it must neither unlink it nor extend its lifetime.
+        cache.discard(&draft_path, &cache.sidecar_key(&key), 2 * MIB, |bytes| {
+            crate::draft_attention::validate_snapshot(3, bytes).is_ok()
+        });
+        assert_eq!(
+            fs::metadata(&draft_path)?.modified()?,
+            SystemTime::UNIX_EPOCH
+        );
         store_fixture(&mut cache, &ids, 3, true, false)?;
         fs::write(&draft_path, b"truncated")?;
         assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
@@ -848,6 +893,8 @@ mod tests {
 
         let mut restarted = discovery_cache(Some(dir.path()));
         assert_eq!(restore(&mut restarted)?.unwrap().pos, 1);
+        File::open(&draft_path)?.set_modified(SystemTime::UNIX_EPOCH)?;
+        File::open(&target_path)?.set_modified(SystemTime::UNIX_EPOCH)?;
         assert_eq!(
             restarted
                 .restore_at(&ids, &[3], 128, true, true)?
@@ -855,6 +902,8 @@ mod tests {
                 .pos,
             3
         );
+        assert!(fs::metadata(&draft_path)?.modified()? > SystemTime::UNIX_EPOCH);
+        assert!(fs::metadata(&target_path)?.modified()? > SystemTime::UNIX_EPOCH);
         // The discovered disk target will evict the only (RAM) copy of its
         // draft. The validated sidecar must survive until device restoration.
         cache.ram_limit = AttentionState::snapshot_bytes(3)?;

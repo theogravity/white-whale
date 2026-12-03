@@ -118,11 +118,9 @@ impl Host {
         self.record.target_deserialize_ms = ms(duration);
     }
 
-    pub(crate) fn prefix_draft_read(&mut self, duration: Duration, before_target: bool) {
-        self.record.draft_lookup_read_ms = ms(duration);
-        if before_target {
-            self.record.target_lookup_read_ms -= ms(duration);
-        }
+    pub(crate) fn prefix_draft_reads(&mut self, before_target: Duration, after_target: Duration) {
+        self.record.draft_lookup_read_ms = ms(before_target + after_target);
+        self.record.target_lookup_read_ms -= ms(before_target);
     }
 
     pub(crate) fn draft_restore(
@@ -243,7 +241,7 @@ mod tests {
         let mut host = Host::new("prefix");
         host.backing_read(Tier::Disk);
         host.decoded(100, Duration::from_millis(3));
-        host.prefix_draft_read(Duration::from_millis(4), false);
+        host.prefix_draft_reads(Duration::ZERO, Duration::from_millis(4));
         host.draft_restore(Tier::Ram, 5, Duration::from_millis(6), true);
         let probe = host.probe(97);
         probe.expect(2, 32);
@@ -263,6 +261,17 @@ mod tests {
         assert_eq!(v["target_upload_bytes"], 35);
         assert_eq!(v["devices"]["1"]["install_ms"], 2.);
         assert_eq!(v["target_gpu_install_ms"], 3.);
+    }
+
+    #[test]
+    fn rejected_draft_probes_and_the_canonical_sidecar_count_toward_draft_lookup() {
+        let mut host = Host::new("prefix");
+        // The interval through target backing_read includes two stale sidecar probes.
+        host.record.target_lookup_read_ms = 15.;
+        let probes = Duration::from_millis(2) + Duration::from_millis(3);
+        host.prefix_draft_reads(probes, Duration::from_millis(4));
+        assert_eq!(host.record.target_lookup_read_ms, 10.);
+        assert_eq!(host.record.draft_lookup_read_ms, 9.);
     }
 
     #[test]
