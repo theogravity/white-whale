@@ -854,6 +854,7 @@ pub struct Runtime {
     pub(crate) attention_scratch: crate::attention::Workspace,
     pub verification: bool,
     pub(crate) target_prefill: bool,
+    pub(crate) parity_prompt: Option<usize>,
     /// One-shot (`DS4_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
     pub(crate) moe_y_b16: bool,
@@ -956,6 +957,7 @@ impl Runtime {
             attention_scratch: Default::default(),
             verification: false,
             target_prefill: false,
+            parity_prompt: None,
             moe_y_b16: false,
             home: match std::env::var("DS4_HOME").as_deref() {
                 Ok("0") => Some(devices[0]),

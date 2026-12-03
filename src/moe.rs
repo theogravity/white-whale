@@ -1,5 +1,6 @@
 //! DeepSeek V4.1 Flash text MoE. Weights stay mmap-backed on the host until an
 //! expert is actually selected. Each GPU independently selects reusable slots.
+use crate::parity::Format;
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::{
@@ -2201,7 +2202,7 @@ fn wide_stage() -> bool {
 /// `DS4_FULL_TAIL_ROWS` (default 8192): prompts with fewer new tokens run
 /// their expert layers on full-format slots (see `set_prompt_full_path`).
 /// 0 disables the full-slot prompt path.
-fn full_tail_rows() -> usize {
+pub(crate) fn full_tail_rows() -> usize {
     static ROWS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *ROWS.get_or_init(|| {
         std::env::var("DS4_FULL_TAIL_ROWS")
@@ -4588,8 +4589,20 @@ fn shared(rt: &mut Runtime, base: &str, x: &Dev, batch: usize) -> Result<Dev> {
         gate.len() == batch * INTER && gate.len() == up.len(),
         "shared expert shape mismatch"
     );
+    let probe = rt.parity_prompt.is_some() && base == "layers.0.ffn";
+    if probe {
+        rt.parity_stage("shared_w1", &gate, batch, Format::F32)?;
+        rt.parity_stage("shared_w3", &up, batch, Format::F32)?;
+    }
     cuda(unsafe { ds_moe_shared_swiglu(gate.as_mut_ptr(), up.as_ptr(), gate.len()) })?;
-    rt.linear_dev(&format!("{base}.shared_experts.w2.weight"), &gate, batch, 1)
+    if probe {
+        rt.parity_stage("shared_swiglu", &gate, batch, Format::F32)?;
+    }
+    let out = rt.linear_dev(&format!("{base}.shared_experts.w2.weight"), &gate, batch, 1)?;
+    if probe {
+        rt.parity_stage("shared_w2", &out, batch, Format::F32)?;
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Copy)]
@@ -5583,6 +5596,10 @@ fn forward<const E: usize, const K: usize>(
             None,
         ),
     };
+    let probe = layer == Layer::Backbone(0) && rt.parity_prompt.is_some();
+    if probe {
+        rt.parity_stage("router_logits", &logits, batch, Format::F32)?;
+    }
     if gpu_dispatch()
         && !rt.target_prefill
         && !tp2
@@ -5662,6 +5679,9 @@ fn forward<const E: usize, const K: usize>(
                 packed
             }
         };
+        if probe {
+            rt.parity_stage("router_packed", &packed, batch, Format::Routes)?;
+        }
         if device_prompt {
             let work = peer_work
                 .take()

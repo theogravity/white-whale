@@ -5,6 +5,7 @@ pub(crate) mod peer_index;
 #[path = "attention_snapshot.rs"]
 mod snapshot;
 
+use crate::parity::Format;
 use crate::restore_timing::Probe;
 use crate::runtime::{Dev, Runtime};
 use anyhow::{ensure, Context, Result};
@@ -2325,7 +2326,11 @@ pub(crate) fn forward_group(
     );
     let prefix = format!("layers.{layer}.attn");
     let _q_range = crate::runtime::phase::range(c"attn_q");
+    let probe = layer == 0 && rt.parity_prompt.is_some();
     let mut qr = project(rt, &prefix, "wq_a", x, batch, 1280, 1)?;
+    if probe {
+        rt.parity_stage("wq_a", &qr, batch, Format::F32)?;
+    }
     // `DS4_REUSE_QUANT=1`: on prompts the window-key projection follows the
     // query projection directly and reuses its quantized copy of `x` (the two
     // are independent; the wq_b projection in between used to overwrite it).
@@ -2337,6 +2342,9 @@ pub(crate) fn forward_group(
         let k = format!("{prefix}.wkv.weight");
         let mut kv = rt.linear_dev_reuse(&k, x, batch, 1)?;
         ensure!(kv.len() == batch * DIM, "{k} output shape mismatch");
+        if probe {
+            rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+        }
         let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
         cuda_ok(
             unsafe { ds4_attn_normalize(rt.device, kv.as_mut_ptr(), gamma, DIM as i32, batch as i32) },
@@ -2351,6 +2359,9 @@ pub(crate) fn forward_group(
         unsafe { ds4_attn_normalize(rt.device, qr.as_mut_ptr(), gamma, 1280, batch as i32) },
         "normalizing attention query projection",
     )?;
+    if probe {
+        rt.parity_stage("q_norm", &qr, batch, Format::F32)?;
+    }
     #[cfg(feature = "flashinfer-prefill")]
     // With decoders in the same step the peer is busy with their layers;
     // splitting the heads then only adds contention.
@@ -2400,12 +2411,18 @@ pub(crate) fn forward_group(
         }
     }
     let mut q = project(rt, &prefix, "wq_b", &qr, batch, HEADS * DIM, 1)?;
+    if probe {
+        rt.parity_stage("wq_b", &q, batch, Format::F32)?;
+    }
     let mut kv = if spans.len() == 1 && spans[0].state.replay_window.is_some() {
         None
     } else if let Some(kv) = early_kv.take() {
         Some(kv)
     } else {
         let mut kv = project(rt, &prefix, "wkv", x, batch, DIM, 1)?;
+        if probe {
+            rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+        }
         let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
         cuda_ok(
             unsafe {
@@ -2415,6 +2432,9 @@ pub(crate) fn forward_group(
         )?;
         Some(kv)
     };
+    if probe {
+        if let Some(kv) = &kv { rt.parity_stage("kv_norm", kv, batch, Format::F32)?; }
+    }
     let mut o = rt.buffer(q.len())?;
     let mut start = 0;
     // Decode: the sessions' attention cores are collected into one grouped
@@ -2921,12 +2941,20 @@ fn forward_head_parallel(
     early_kv: Option<Dev>,
 ) -> Result<Dev> {
     let batch = span.rows;
+    let probe = layer == 0 && rt.parity_prompt.is_some();
+    if probe {
+        rt.parity_stage("wq_b_home", &q_home, batch, Format::floats(q_bf16()))?;
+        rt.parity_stage("wq_b_peer", &q_peer, batch, Format::floats(q_bf16()))?;
+    }
     let peer = rt.peer_device();
     let _kv_range = crate::runtime::phase::range(c"attn_kv");
     let mut kv = match early_kv {
         Some(kv) => kv,
         None => {
             let mut kv = project(rt, prefix, "wkv", x, batch, DIM, 1)?;
+            if probe {
+                rt.parity_stage("wkv", &kv, batch, Format::F32)?;
+            }
             let gamma = rt.vector_ptr(&format!("{prefix}.kv_norm.weight"), DIM)?;
             cuda_ok(
                 unsafe { ds4_attn_normalize(rt.device, kv.as_mut_ptr(), gamma, DIM as i32, batch as i32) },
@@ -2935,6 +2963,9 @@ fn forward_head_parallel(
             kv
         }
     };
+    if probe {
+        rt.parity_stage("kv_norm", &kv, batch, Format::F32)?;
+    }
     let half = if o_bf16() {
         (batch * (HEADS / 2) * DIM).div_ceil(2)
     } else {
@@ -2983,6 +3014,10 @@ fn forward_head_parallel(
             "clearing failed peer attention rows",
         )?;
     }
+    if probe && span.error.is_none() {
+        rt.parity_stage("attn_heads_home", &o_home, batch, Format::floats(o_bf16()))?;
+        rt.parity_stage("attn_heads_peer", &o_peer, batch, Format::floats(o_bf16()))?;
+    }
     drop((q_home, q_peer, kv));
     drop(core_range);
     let _out_range = crate::runtime::phase::range(c"attn_out");
@@ -2993,6 +3028,10 @@ fn forward_head_parallel(
     let down_peer = rt
         .linear_dev_upper_groups_on_peer(&wo_a, &o_peer, batch, 8)?
         .context("head-parallel wo_a upper groups unavailable")?;
+    if probe {
+        rt.parity_stage("wo_a_home", &down_home, batch, Format::F32)?;
+        rt.parity_stage("wo_a_peer", &down_peer, batch, Format::F32)?;
+    }
     drop((o_home, o_peer));
     rt.linear_dev_halves(
         &format!("{prefix}.wo_b.weight"),
@@ -3297,6 +3336,11 @@ fn apply_span(
 
         Some(current)
     };
+    if layer == 0 && rt.parity_prompt.is_some() {
+        if let Some(packed) = &current {
+            rt.parity_stage("packed_window", packed, batch, Format::Bf16)?;
+        }
+    }
     let cur_ptr: *mut f32 = match (&mut current, pre) {
         (Some(c), _) => c.as_mut_ptr(),
         (None, Some(p)) => p,

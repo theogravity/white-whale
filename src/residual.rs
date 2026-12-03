@@ -1,3 +1,4 @@
+use crate::parity::Format;
 use super::DIM;
 use crate::runtime::{Dev, Runtime};
 use anyhow::{bail, ensure, Result};
@@ -353,6 +354,9 @@ pub(crate) fn prepare(
     batch: usize,
 ) -> Result<Dev> {
     let projection = projection(rt, stem, branch, h, batch)?;
+    if rt.parity_prompt.is_some() && stem == "layers.0" && branch == "attn" {
+        rt.parity_stage("hc_attn_projection", &projection, batch, Format::F32)?;
+    }
     let b16 = is_b16(h, batch);
     ensure!(
         projection.len() == batch * CONTROLS

@@ -6,6 +6,7 @@ mod draft_attention;
 mod engram;
 mod model;
 mod moe;
+mod parity;
 mod prefix;
 mod restore_timing;
 mod runtime;

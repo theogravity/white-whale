@@ -1,5 +1,6 @@
 //! Sequence-local histories meet at row-independent projections and the MoE.
 //! Each attention call only sees rows and KV belonging to its own request.
+use crate::parity::Format;
 use super::{residual, ForwardItem, Model, Target, DIM};
 use crate::{
     attention,
@@ -728,6 +729,11 @@ impl Model {
         let t = crate::runtime::phase::start();
         let mut h = residual::embed(&mut self.rt, ids)?;
         let mut mix = residual::initial_mix(&mut self.rt, rows)?;
+        let parity = self.rt.parity_prompt.is_some();
+        if parity {
+            self.rt.parity_stage("embed", &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+            self.rt.parity_stage("initial_mix", &mix, rows, Format::F32)?;
+        }
         crate::runtime::phase::add(crate::runtime::phase::EMBED, t);
         let mut gathered: Option<EngramRows> = None;
         // Fused residual path: the previous layer's expand already prepared
@@ -742,6 +748,8 @@ impl Model {
                 }
                 break;
             }
+            let probe = parity && layer == 0;
+            let coarse = parity && layer <= 2;
             let stem = format!("layers.{layer}");
             if layer == 20 {
                 let t = crate::runtime::phase::start();
@@ -765,6 +773,9 @@ impl Model {
             if let Some(engram) = gathered.take() {
                 let t = crate::runtime::phase::start();
                 engram.apply(&mut self.rt, &mut h)?;
+                if coarse && layer == 1 {
+                    self.rt.parity_stage("layer1_engram", &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+                }
                 self.rt.debug_sync(&format!("engram layer {layer}"))?;
                 self.rt.trace_act(&format!("engram layer {layer}"), &h)?;
                 crate::runtime::phase::add(crate::runtime::phase::ENGRAM_APPLY, t);
@@ -781,6 +792,10 @@ impl Model {
                 None => residual::prepare(&mut self.rt, &stem, "attn", &h, &mut mix, rows)?,
             };
             crate::runtime::phase::add(crate::runtime::phase::HC_ATTN, t);
+            if probe {
+                self.rt.parity_stage("attn_prepare", &x, rows, Format::F32)?;
+                self.rt.parity_stage("attn_mix", &mix, rows, Format::F32)?;
+            }
             if bounded && layer + 1 == attention::FIRST_LOCAL_DECODER {
                 let [s] = &mut *items else {
                     anyhow::bail!("source-only replay expects one prefill");
@@ -816,6 +831,9 @@ impl Model {
                 return Ok(errors.into_iter().map(|e| Err(e.unwrap())).collect());
             }
             let t = crate::runtime::phase::start();
+            if probe {
+                self.rt.parity_stage("attn_output", &y, rows, Format::F32)?;
+            }
             let mut fused_ffn = None;
             if fuse {
                 fused_ffn = Some(residual::expand_prepare(
@@ -829,6 +847,10 @@ impl Model {
                 )?);
             } else {
                 residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
+            }
+            if coarse {
+                let stage = ["attn_residual", "layer1_attn_residual", "layer2_attn_residual"][layer];
+                self.rt.parity_stage(stage, &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
             }
             drop((x, y));
             crate::runtime::phase::add(crate::runtime::phase::EXPAND, t);
@@ -852,6 +874,10 @@ impl Model {
                 None => residual::prepare(&mut self.rt, &stem, "ffn", &h, &mut mix, rows)?,
             };
             crate::runtime::phase::add(crate::runtime::phase::RESIDUAL, t);
+            if probe {
+                self.rt.parity_stage("ffn_prepare", &x, rows, Format::F32)?;
+                self.rt.parity_stage("ffn_mix", &mix, rows, Format::F32)?;
+            }
             let next = layer + 1;
             let next_breaks = next == attention::FIRST_LOCAL_DECODER && skip_decoder && !bounded;
             let fuse_next = fuse
@@ -885,6 +911,10 @@ impl Model {
                 .debug_sync(&format!("moe layer {layer} rows {rows}"))?;
             self.rt.trace_act(&format!("moe layer {layer}"), &y)?;
             let t = crate::runtime::phase::start();
+            if probe {
+                if defer { moe::flush_deferred_finish(&self.rt)?; }
+                self.rt.parity_stage("moe_output", &y, rows, Format::floats(y.len() * 2 == rows * DIM))?;
+            }
             if fuse_next {
                 prepared = Some(residual::expand_prepare(
                     &mut self.rt,
@@ -902,6 +932,10 @@ impl Model {
                 residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
             }
             crate::runtime::phase::add(crate::runtime::phase::EXPAND, t);
+            if coarse {
+                let stage = ["moe_residual", "layer1_moe_residual", "layer2_moe_residual"][layer];
+                self.rt.parity_stage(stage, &h, rows, Format::floats(h.len() * 2 == rows * 4 * DIM))?;
+            }
             self.rt.trace_act(&format!("residual layer {layer}"), &h)?;
         }
         let tail_timer = crate::runtime::phase::start();

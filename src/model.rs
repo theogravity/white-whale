@@ -386,6 +386,10 @@ impl Session {
     }
 
     fn emit(&mut self, mut tokens: Vec<u32>, next: u32) -> Step {
+        if crate::parity::trace(self.prompt_len) {
+            crate::parity::record(serde_json::json!({"kind":"emit", "prompt":self.prompt_len,
+                "start":self.emitted, "accepted":&tokens, "next":next, "eos":next==1}));
+        }
         self.emitted += tokens.len() + 1;
         let eos = next == 1;
         self.finished = eos || self.emitted == self.limit;
@@ -446,6 +450,7 @@ pub struct Model {
     gpu_fault: Option<String>,
     idle_tool_prefill: Option<IdleToolPrefill>,
     idle_tool_limit: usize,
+    parity_split: Option<(usize, usize)>,
     prefix: PrefixCache,
     spec_k: usize,
     lookup: prompt_lookup::Config,
@@ -521,6 +526,7 @@ impl Model {
             homes_assigned: 0,
             gpu_fault: None,
             idle_tool_prefill: None,
+            parity_split: crate::parity::split_config()?,
             idle_tool_limit: idle_tool_limit.min(max_ctx),
             prefix: PrefixCache::new(pack, chunk, max_ctx)?,
             spec_k: spec_k()?,
@@ -1155,17 +1161,21 @@ impl Model {
         let pos = session.pos;
         let prompt = &session.ids[..session.prompt_len];
         if session.points.get(session.next_point) == Some(&pos) {
+            if crate::parity::trace(prompt.len()) {
+                crate::parity::record(serde_json::json!({
+                    "kind":"store_call", "prompt":prompt.len(), "pos":pos, "ram_only":interruptible
+                }));
+            }
             self.rt.debug_sync("before prefix store")?;
             self.store_prefill(session, interruptible)?;
             self.rt.debug_sync(&format!("prefix store at {pos}"))?;
             session.next_point += 1;
         }
-        let horizon = session
-            .points
-            .get(session.next_point)
-            .copied()
-            .unwrap_or(prompt.len());
-        let point = session.points.get(session.next_point).copied();
+        let canonical = session.points.get(session.next_point).copied();
+        let horizon = crate::parity::horizon(
+            self.parity_split, prompt.len(), pos, canonical.unwrap_or(prompt.len()),
+        );
+        let point = Some(horizon);
         let mut n = prefill_rows(pos, prompt.len(), self.chunk, point);
         let replay = self.bounded_replay && self.chunk > 128;
         // Two chunks per step (`DS4_PIPELINE_PREFILL`) when the pair is a plain
@@ -1204,6 +1214,15 @@ impl Model {
                 && !last
                 && !session.cache.decoder_restore_pending()
                 && crate::attention::can_defer_decoder(pos + n, horizon, self.chunk));
+        if crate::parity::trace(prompt.len()) {
+            crate::parity::record(serde_json::json!({"kind":"step","prompt":prompt.len(),
+                "pos":pos,"rows":n,"reused":session.reused,"canonical_next":canonical,
+                "horizon":horizon,"full_path_rows":prompt.len()-session.reused,
+                "full_path":prompt.len()-session.reused < crate::moe::full_tail_rows(),
+                "skip_decoder":skip_decoder,"observe":observe,"last":last,"interruptible":interruptible,
+                "observe_start":observe.then(|| if replay { pos + n - n.min(128) } else { pos })}));
+        }
+        self.rt.parity_prompt = crate::parity::start_chunk(prompt.len(), pos);
         let target = self.forward_prefill(
             ForwardItem {
                 home: session.home,
@@ -1216,6 +1235,7 @@ impl Model {
             },
             skip_decoder,
         );
+        self.rt.parity_prompt = None;
         self.rt.target_prefill = false;
         session.cache.replay_fresh_window = false;
         crate::runtime::phase::report(
@@ -1241,6 +1261,9 @@ impl Model {
             return Ok(Step::default());
         }
         let token = session.scores(&mut self.rt, &target, 1)?.sample(0)?;
+        if crate::parity::trace(session.prompt_len) {
+            crate::parity::logits(&self.rt, session.prompt_len, 0, 1, target.logits.as_ref().unwrap())?;
+        }
         eprintln!(
             "prefill tokens={} reused={} seconds={:.3}",
             session.prompt_len,
@@ -1406,6 +1429,10 @@ impl Model {
             }
         }
         let committed = accepted + 1;
+        if crate::parity::trace(session.prompt_len) {
+            crate::parity::logits(&self.rt, session.prompt_len, session.emitted, committed,
+                target.logits.as_ref().context("missing verified parity logits")?)?;
+        }
         if plan.rows > 1 {
             session.cache.finish_verify(committed)?;
         }
