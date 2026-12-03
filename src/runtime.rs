@@ -1781,8 +1781,8 @@ impl Runtime {
             "vocabulary head expects one group"
         );
         let logical_output = batch.checked_mul(w.rows).context("dense output overflow")?;
-        let physical = crate::parity::physical_rows(
-            self.parity_compressor_pad, name, self.target_prefill && !self.verification, batch, w.mode,
+        let (physical, row_offset) = crate::parity::projection_geometry(
+            self.parity_compressor_pad, name, self.parity_step, self.target_prefill && !self.verification, batch, w.mode,
         );
         let outputs = w.rows;
         let padded = if physical != batch {
@@ -1790,14 +1790,12 @@ impl Runtime {
             // Bound the experiment's buffers even with another weight bundle.
             ensure!(groups == 1 && w.peer.is_none() && (w.rows,w.cols) == (512,5120), "unexpected compressor shape at {name}");
             let mut input = self.buffer(physical * 5120)?;
-            self.copy_into(&mut input, 0, x)?;
-            let tail = input.len() - x.len();
             // Target prefill uses the owner's legacy default stream for the
-            // D2D copy, zeroing, BF16 conversion, and cuBLAS call.
+            // zero fill, D2D copy, BF16 conversion, and subsequent cuBLAS call.
             checked(unsafe {
-                ds_fill_bytes(self.device, input.as_mut_ptr().add(x.len()).cast(),
-                    tail * size_of::<f32>(), 0)
+                ds_fill_bytes(self.device, input.as_mut_ptr().cast(), input.len() * size_of::<f32>(), 0)
             })?;
+            self.copy_into(&mut input, row_offset * 5120, x)?;
             Some(input)
         } else { None };
         let x = padded.as_ref().unwrap_or(x);
@@ -1844,14 +1842,14 @@ impl Runtime {
         let stable = crate::parity::stable_projection(name, self.target_prefill && !self.verification, batch, w.mode);
         let native_prefill = !self.verification && !stable;
         if let Some((prompt,pos)) = self.parity_step {
-            if crate::parity::layer2_enabled() && crate::parity::projection_name(name) {
+            if crate::parity::trace(prompt) && crate::parity::layer2_enabled() && crate::parity::projection_name(name) {
                 let wide_blas = std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1");
                 let gemm = (wide_blas && native_prefill && physical > 128 && w.mode == 6).then(||
                     serde_json::json!({"m":w.rows/groups,"n":physical,"k":w.cols,
                         "lda":w.cols,"ldb":groups*w.cols,"ldc":w.rows,
                         "a":"bf16","b":"bf16","c":"f32","transa":"T","transb":"N"}));
                 crate::parity::record(serde_json::json!({"kind":"projection", "prompt":prompt,"pos":pos,
-                    "name":name,"batch":batch,"physical_batch":physical,"outputs":w.rows,"inputs":w.cols,"device":self.device,
+                    "name":name,"batch":batch,"physical_batch":physical,"row_offset":row_offset,"outputs":w.rows,"inputs":w.cols,"device":self.device,
                     "round_output":w.round_output,"mode":w.mode,"native_prefill":native_prefill,"forced_stable":stable,
                     "wide_blas":wide_blas,"gemm":gemm}));
             }
@@ -1889,6 +1887,11 @@ impl Runtime {
             )
         })
         .with_context(|| format!("project {name}"))?;
+        if row_offset != 0 {
+            // A Dev always starts at its allocation's base. Copy only the
+            // continuation rows into their own logical result on the owner.
+            return self.slice(&out, row_offset * outputs, logical_output);
+        }
         // Dev::len bounds the caller's view. Allocation::capacity remains
         // the full physical allocation for reuse/retirement in Dev::drop.
         out.len = logical_output;

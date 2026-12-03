@@ -61,23 +61,32 @@ fn validate_pad_config(
     Ok(true)
 }
 
-pub(crate) fn physical_rows(
+/// Physical (row count, row offset) in the frozen cold consumer's first
+/// projection. All other prompts/chunks keep their ordinary geometry.
+pub(crate) fn projection_geometry(
     pad: bool,
     name: &str,
+    step: Option<(usize, usize)>,
     target_prefill: bool,
     rows: usize,
     mode: i32,
-) -> usize {
-    if pad
-        && target_prefill
-        && (129..COMPRESSOR_ROWS).contains(&rows)
-        && mode == 6
-        && compressor_name(name)
-    {
-        COMPRESSOR_ROWS
-    } else {
-        rows
+) -> (usize, usize) {
+    if pad && target_prefill && mode == 6 && compressor_name(name) {
+        if let Some((prompt, pos)) = step {
+            let selected = matches!(
+                (prompt, pos, rows),
+                (PRODUCER | CONSUMER, 0, 1600) | (CONSUMER, 1600, 192)
+            );
+            if selected
+                && pos
+                    .checked_add(rows)
+                    .is_some_and(|end| end <= COMPRESSOR_ROWS)
+            {
+                return (COMPRESSOR_ROWS, pos);
+            }
+        }
     }
+    (rows, 0)
 }
 
 pub(crate) fn layer2_enabled() -> bool {
@@ -436,30 +445,44 @@ mod tests {
                 validate_pad_config(Some(std::ffi::OsStr::new(value)), true, true, false).is_err()
             );
         }
-        for (logical, physical) in [
-            (47, 47),
-            (48, 48),
-            (128, 128),
-            (129, 1792),
-            (192, 1792),
-            (1600, 1792),
-            (1792, 1792),
-            (1793, 1793),
-        ] {
-            assert_eq!(physical_rows(true, kv, true, logical, 6), physical);
+        let case = |name, prompt, pos, rows| {
+            projection_geometry(true, name, Some((prompt, pos)), true, rows, 6)
+        };
+        let gate = "layers.2.attn.compressor.wgate.weight";
+        for name in [kv, gate] {
+            assert_eq!(case(name, 1648, 0, 1600), (1792, 0));
+            assert_eq!(case(name, 1839, 0, 1600), (1792, 0));
+            assert_eq!(case(name, 1839, 1600, 192), (1792, 1600));
+            for (prompt, pos, rows) in [
+                (1648, 1600, 48),
+                (1839, 1792, 47),
+                (1839, 0, 1792),
+                (1800, 0, 1600),
+                (1648, 1600, 192),
+                (1839, 0, 192),
+                (1839, usize::MAX, 192),
+                (1839, 1, 1600),
+                (1839, 0, 128),
+                (1839, 0, 1793),
+            ] {
+                assert_eq!(case(name, prompt, pos, rows), (rows, 0));
+            }
+        }
+        for (pad, enabled, mode) in [(false, true, 6), (true, false, 6), (true, true, 4)] {
+            assert_eq!(
+                projection_geometry(pad, kv, Some((1648, 0)), enabled, 1600, mode),
+                (1600, 0)
+            );
         }
         assert_eq!(
-            physical_rows(true, "layers.2.attn.compressor.wgate.weight", true, 1600, 6),
-            1792
+            projection_geometry(true, kv, None, true, 1600, 6),
+            (1600, 0)
         );
-        assert_eq!(physical_rows(false, kv, true, 1600, 6), 1600);
-        assert_eq!(physical_rows(true, kv, false, 1600, 6), 1600);
-        assert_eq!(physical_rows(true, kv, true, 1600, 4), 1600);
         for name in [
             "layers.2.attn.indexer.wk.weight",
             "layers.8.attn.compressor.wkv.weight",
         ] {
-            assert_eq!(physical_rows(true, name, true, 1600, 6), 1600);
+            assert_eq!(case(name, 1648, 0, 1600), (1600, 0));
         }
     }
 
