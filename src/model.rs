@@ -2,7 +2,7 @@ use crate::{
     attention::AttentionState,
     draft::{self, DraftInput, DraftState},
     engram::Engram,
-    prefix::{PrefixCache, PREFIX_BLOCK_TOKENS},
+    prefix::{PrefixCache, PrefixRestore, PREFIX_BLOCK_TOKENS},
     restore_timing::{timed, Host},
     runtime::{Dev, Runtime},
     swap::{SwapHandle, SwapStore},
@@ -676,6 +676,16 @@ impl Model {
         limit: usize,
         temperature: f32,
     ) -> Result<Session> {
+        self.start_request_with_prefix(ids, limit, temperature, true)
+    }
+
+    fn start_request_with_prefix(
+        &mut self,
+        ids: Vec<u32>,
+        limit: usize,
+        temperature: f32,
+        foreground: bool,
+    ) -> Result<Session> {
         ensure!(
             self.gpu_fault.is_none(),
             "CUDA runtime is unavailable after a prior cache snapshot/restore failure: {}",
@@ -696,38 +706,47 @@ impl Model {
         let home = self.rt.home_for(self.homes_assigned);
         self.homes_assigned += 1;
         self.rt.set_home(home);
-        let (pos, mut cache, mut timing) = (!points.is_empty())
-            .then(|| cached(self.prefix.restore_at(&ids, &points, span), "restore").flatten())
+        let needs_draft = self.spec_k > 0 && limit > 2;
+        let PrefixRestore {
+            pos,
+            state: mut cache,
+            mut timing,
+            draft: sidecar,
+        } = (!points.is_empty())
+            .then(|| {
+                cached(
+                    self.prefix
+                        .restore_at(&ids, &points, span, foreground, needs_draft),
+                    "restore",
+                )
+                .flatten()
+            })
             .flatten()
             .unwrap_or_default();
-        let mut draft = (self.spec_k > 0 && limit > 2).then(DraftState::new);
-        if pos > 0 && draft.is_some() {
-            let (sidecar, read_time) =
-                timed(timing.is_some(), || self.prefix.read_draft(&ids, pos, span));
+        let mut draft = needs_draft.then(DraftState::new);
+        if let Some((tier, bytes)) = sidecar {
+            let (restored, elapsed) = timed(timing.is_some(), || {
+                DraftState::restore(&mut self.rt, pos, &bytes)
+            });
             if let Some(profile) = &mut timing {
-                profile.draft_read(read_time);
+                profile.draft_restore(tier, bytes.len(), elapsed, restored.is_ok());
             }
-            if let Some((tier, bytes)) = cached(sidecar, "DSpark restore").flatten() {
-                let (restored, elapsed) = timed(timing.is_some(), || {
-                    DraftState::restore(&mut self.rt, pos, &bytes)
-                });
-                if let Some(profile) = &mut timing {
-                    profile.draft_restore(tier, bytes.len(), elapsed, restored.is_ok());
+            match restored {
+                Ok(state) => {
+                    eprintln!("prefix DSpark tokens={pos}");
+                    draft = Some(state);
                 }
-                match restored {
-                    Ok(state) => {
-                        eprintln!("prefix DSpark tokens={pos}");
-                        draft = Some(state);
-                    }
-                    Err(error) => {
-                        let message = format!("{error:#}");
-                        self.gpu_fault = Some(message.clone());
-                        return Err(error).context(format!(
-                            "restoring cached DSpark state at {pos} tokens; engine marked unavailable"
-                        ));
-                    }
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    self.gpu_fault = Some(message.clone());
+                    return Err(error).context(format!(
+                        "restoring cached DSpark state at {pos} tokens; engine marked unavailable"
+                    ));
                 }
             }
+        }
+        if foreground && !self.warming {
+            Host::log_prefix_admission(prompt_len, pos, timing.as_ref());
         }
         let next_point = points.partition_point(|&at| at <= pos);
         let lookup = prompt_lookup::PromptLookup::new(&ids, self.lookup.clone());
@@ -800,7 +819,7 @@ impl Model {
             IdleToolPrefill::Pending(ids, _) => {
                 // Reserve three output positions to enable the normal drafter.
                 // No token is sampled: stop at the last full input checkpoint.
-                let mut w = self.start_request(ids, 3, 0.)?;
+                let mut w = self.start_request_with_prefix(ids, 3, 0., false)?;
                 if !w.is_prefill() {
                     return Ok(0);
                 }

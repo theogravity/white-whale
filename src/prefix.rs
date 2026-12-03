@@ -21,6 +21,15 @@ type Key = [u8; 32];
 const MAGIC: &[u8; 8] = b"DS4KV004";
 const HEADER: usize = 8 + 32 + 32;
 const MIB: usize = 1 << 20;
+const RECENT_FOREGROUND_KEYS: usize = 64;
+
+#[derive(Default)]
+pub(crate) struct PrefixRestore {
+    pub(crate) pos: usize,
+    pub(crate) state: AttentionState,
+    pub(crate) timing: Option<Host>,
+    pub(crate) draft: Option<(Tier, Bytes)>,
+}
 /// Keep KV prefix keys on the same block boundary used by the vLLM profile,
 /// independent of the engine's physical prefill batch size.
 pub const PREFIX_BLOCK_TOKENS: usize = 64;
@@ -121,6 +130,8 @@ pub struct PrefixCache {
     dir: Option<PathBuf>,
     ram: VecDeque<(Key, Bytes)>,
     ram_bytes: usize,
+    /// Hints only. Foreground stores can still be in flight or evicted.
+    recent: Option<VecDeque<(usize, Key)>>,
     /// Disk persists in flight (`save` hashes and writes off the serving
     /// thread; the GPUs idled ~0.6 s per store point while it ran inline).
     persists: Vec<std::thread::JoinHandle<()>>,
@@ -184,6 +195,11 @@ impl PrefixCache {
             dir,
             ram: VecDeque::new(),
             ram_bytes: 0,
+            recent: match std::env::var("DS4_PREFIX_DISCOVERY").as_deref() {
+                Ok("1") => Some(VecDeque::new()),
+                Ok("0") | Err(std::env::VarError::NotPresent) => None,
+                _ => anyhow::bail!("DS4_PREFIX_DISCOVERY must be 0 or 1"),
+            },
             persists: Vec::new(),
         };
         if let Some(dir) = &out.dir {
@@ -236,45 +252,46 @@ impl PrefixCache {
             "invalid drafter cache boundary"
         );
         let base = self.keys_at(tokens, &[pos], span)?[0].1;
+        Ok(self.sidecar_key(&base))
+    }
+    fn sidecar_key(&self, base: &Key) -> Key {
         let mut h = Sha256::new();
         h.update(self.draft_identity);
         h.update(base);
-        Ok(h.finalize().into())
+        h.finalize().into()
     }
-    pub fn read_draft(
+    #[cfg(test)]
+    fn read_draft(
         &mut self,
         tokens: &[u32],
         pos: usize,
         span: usize,
-    ) -> Result<Option<(Tier, Vec<u8>)>> {
-        if !self.enabled() {
-            return Ok(None);
-        }
+    ) -> Result<Option<(Tier, Bytes)>> {
         let key = self.draft_key(tokens, pos, span)?;
-        if let Some(i) = self.ram.iter().position(|e| e.0 == key) {
-            let entry = self.ram.remove(i).unwrap();
-            let data = entry.1.to_vec();
-            self.ram.push_back(entry);
-            return Ok(Some((Tier::Ram, data)));
+        Ok(self.peek_draft(&key, pos))
+    }
+
+    // Hold the sidecar before a discovered disk target can evict it from RAM.
+    // An incomplete candidate must not displace a usable shorter checkpoint.
+    fn peek_draft(&self, key: &Key, pos: usize) -> Option<(Tier, Bytes)> {
+        if let Some((_, data)) = self.ram.iter().find(|e| e.0 == *key) {
+            return Some((Tier::Ram, data.clone()));
         }
-        if let Some(path) = self.file(&key).filter(|p| p.exists()) {
-            match self.read_blob(&path, &key, 2 * MIB).and_then(|data| {
+        if let Some(path) = self.file(key).filter(|p| p.exists()) {
+            match self.read_blob(&path, key, 2 * MIB).and_then(|data| {
                 crate::draft_attention::validate_snapshot(pos, &data)?;
                 Ok(data)
             }) {
-                Ok(data) => {
-                    self.remember(key, data.clone().into());
-                    return Ok(Some((Tier::Disk, data)));
-                }
+                Ok(data) => return Some((Tier::Disk, Bytes::from(data))),
                 Err(e) => {
                     eprintln!("unreadable draft cache file: {e:#}");
-                    self.discard(&path, &key, 2 * MIB, |b| {
+                    self.discard(&path, key, 2 * MIB, |b| {
                         crate::draft_attention::validate_snapshot(pos, b).is_ok()
                     });
                 }
             }
         }
-        Ok(None)
+        None
     }
     pub fn write_draft(
         &mut self,
@@ -452,60 +469,156 @@ impl PrefixCache {
         }
         state
     }
-    pub fn restore(
+    #[cfg(test)]
+    fn restore(
         &mut self,
         tokens: &[u32],
         max_pos: usize,
         span: usize,
     ) -> Result<Option<(usize, AttentionState, Option<Host>)>> {
         let positions: Vec<_> = (self.chunk..=max_pos).step_by(self.chunk).collect();
-        self.restore_at(tokens, &positions, span)
+        Ok(self
+            .restore_at(tokens, &positions, span, false, false)?
+            .map(|hit| (hit.pos, hit.state, hit.timing)))
     }
-    pub fn restore_at(
-        &mut self,
+
+    fn lookup_keys(
+        &self,
         tokens: &[u32],
-        positions: &[usize],
+        canonical: &[usize],
         span: usize,
-    ) -> Result<Option<(usize, AttentionState, Option<Host>)>> {
-        if self.ram_limit == 0 && self.dir.is_none() {
-            return Ok(None);
+        foreground: bool,
+    ) -> Result<Vec<(usize, Key)>> {
+        let Some(recent) = self.recent.as_ref().filter(|r| foreground && !r.is_empty()) else {
+            return self.keys_at(tokens, canonical, span);
+        };
+        let last = canonical.last().copied().unwrap_or(0);
+        let mut points = canonical.to_vec();
+        points.extend(recent.iter().map(|&(pos, _)| pos).filter(|&p| p <= last));
+        points.sort_unstable();
+        points.dedup();
+        let mut keys = self.keys_at(tokens, &points, span)?;
+        keys.retain(|entry| canonical.binary_search(&entry.0).is_ok() || recent.contains(entry));
+        Ok(keys)
+    }
+
+    fn read_target(
+        &mut self,
+        pos: usize,
+        key: Key,
+        timing: &mut Option<Host>,
+    ) -> Result<Option<(Tier, AttentionState)>> {
+        if let Some(i) = self.ram.iter().position(|(k, _)| k == &key) {
+            let state = Self::decode_target(&self.ram[i].1, pos, Tier::Ram, timing)?;
+            let entry = self.ram.remove(i).unwrap();
+            self.ram.push_back(entry);
+            return Ok(Some((Tier::Ram, state)));
         }
-        let mut timing = Host::start("prefix");
-        for (pos, key) in self.keys_at(tokens, positions, span)?.into_iter().rev() {
-            if let Some(i) = self.ram.iter().position(|(k, _)| k == &key) {
-                let entry = self.ram.remove(i).unwrap();
-                let state = Self::decode_target(&entry.1, pos, Tier::Ram, &mut timing)?;
-                self.ram.push_back(entry);
-                eprintln!("prefix tier=ram tokens={pos}");
-                return Ok(Some((pos, state, timing)));
-            }
-            if let Some(path) = self.file(&key) {
-                if !path.exists() {
-                    continue;
+        if let Some(path) = self.file(&key).filter(|path| path.exists()) {
+            let read = self
+                .read_blob(&path, &key, 6 * MIB + 2048 * pos)
+                .and_then(|data| {
+                    let data = Bytes::from(data);
+                    let state = Self::decode_target(&data, pos, Tier::Disk, timing)?;
+                    Ok((state, data))
+                });
+            match read {
+                Ok((state, data)) => {
+                    self.remember(key, data);
+                    return Ok(Some((Tier::Disk, state)));
                 }
-                let read = self
-                    .read_blob(&path, &key, 6 * MIB + 2048 * pos)
-                    .and_then(|data| {
-                        let data = Bytes::from(data);
-                        let state = Self::decode_target(&data, pos, Tier::Disk, &mut timing)?;
-                        Ok((state, data))
+                Err(e) => {
+                    eprintln!("discarding unreadable prefix at {pos} tokens: {e:#}");
+                    self.discard(&path, &key, 6 * MIB + 2048 * pos, |b| {
+                        AttentionState::decode_snapshot(b, pos).is_ok()
                     });
-                match read {
-                    Ok((state, data)) => {
-                        self.remember(key, data);
-                        eprintln!("prefix tier=disk tokens={pos}");
-                        return Ok(Some((pos, state, timing)));
-                    }
-                    Err(e) => {
-                        eprintln!("discarding unreadable prefix at {pos} tokens: {e:#}");
-                        self.discard(&path, &key, 6 * MIB + 2048 * pos, |b| {
-                            AttentionState::decode_snapshot(b, pos).is_ok()
-                        });
-                    }
                 }
             }
         }
         Ok(None)
+    }
+
+    pub(crate) fn restore_at(
+        &mut self,
+        tokens: &[u32],
+        canonical: &[usize],
+        span: usize,
+        foreground: bool,
+        needs_draft: bool,
+    ) -> Result<Option<PrefixRestore>> {
+        if !self.enabled() {
+            return Ok(None);
+        }
+        let mut timing = Host::start("prefix");
+        for (pos, key) in self
+            .lookup_keys(tokens, canonical, span, foreground)?
+            .into_iter()
+            .rev()
+        {
+            let extra = canonical.binary_search(&pos).is_err();
+            let sidecar_key = needs_draft.then(|| self.sidecar_key(&key));
+            let mut sidecar = None;
+            let mut draft_elapsed = std::time::Duration::ZERO;
+            if let Some(dk) = sidecar_key.as_ref().filter(|_| extra) {
+                (sidecar, draft_elapsed) = timed(timing.is_some(), || self.peek_draft(dk, pos));
+                if !sidecar.as_ref().is_some_and(|(_, bytes)| {
+                    crate::draft_attention::validate_snapshot(pos, bytes).is_ok()
+                }) {
+                    continue;
+                }
+            }
+            let (tier, state) = match self.read_target(pos, key, &mut timing) {
+                Ok(Some(restored)) => restored,
+                Ok(None) => continue,
+                Err(error) if extra => {
+                    eprintln!("skipping unreadable discovered prefix at {pos} tokens: {error:#}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if let Some(dk) = sidecar_key {
+                if !extra {
+                    (sidecar, draft_elapsed) =
+                        timed(timing.is_some(), || self.peek_draft(&dk, pos));
+                }
+                if let Some((_, data)) = &sidecar {
+                    if let Some(i) = self.ram.iter().position(|e| e.0 == dk) {
+                        let entry = self.ram.remove(i).unwrap();
+                        self.ram.push_back(entry);
+                    } else {
+                        self.remember(dk, data.clone());
+                    }
+                }
+                if let Some(profile) = &mut timing {
+                    profile.prefix_draft_read(draft_elapsed, extra);
+                }
+            }
+            eprintln!(
+                "prefix tier={} tokens={pos}",
+                match tier {
+                    Tier::Ram => "ram",
+                    Tier::Disk => "disk",
+                }
+            );
+            return Ok(Some(PrefixRestore {
+                pos,
+                state,
+                timing,
+                draft: sidecar,
+            }));
+        }
+        Ok(None)
+    }
+
+    fn note_foreground_store(&mut self, pos: usize, key: Key) {
+        if let Some(recent) = &mut self.recent {
+            if let Some(i) = recent.iter().position(|&entry| entry == (pos, key)) {
+                recent.remove(i);
+            } else if recent.len() == RECENT_FOREGROUND_KEYS {
+                recent.pop_front();
+            }
+            recent.push_back((pos, key));
+        }
     }
     pub fn store(
         &mut self,
@@ -529,10 +642,15 @@ impl PrefixCache {
                 // is appended to the same bounded LRU immediately afterwards.
                 let entry = self.ram.remove(i).unwrap();
                 self.ram.push_back(entry);
+            } else {
+                self.note_foreground_store(pos, key);
             }
             return Ok(());
         }
         self.save(key, state.encode_snapshot(pos)?, ram_only);
+        if !ram_only {
+            self.note_foreground_store(pos, key);
+        }
         Ok(())
     }
     fn save(&mut self, key: Key, data: Vec<u8>, ram_only: bool) {
@@ -609,6 +727,173 @@ mod tests {
         Ok(())
     }
 
+    fn discovery_cache(dir: Option<&Path>) -> PrefixCache {
+        PrefixCache {
+            identity: Sha256::new(),
+            draft_identity: [7; 32],
+            chunk: 1,
+            capacity: 512,
+            ram_limit: if dir.is_some() { 0 } else { 8 * MIB },
+            disk_limit: 8 * MIB,
+            dir: dir.map(Path::to_owned),
+            ram: VecDeque::new(),
+            ram_bytes: 0,
+            recent: Some(VecDeque::new()),
+            persists: Vec::new(),
+        }
+    }
+
+    fn target_image(pos: usize) -> Result<Vec<u8>> {
+        let mut data = vec![0; AttentionState::snapshot_bytes(pos)?];
+        data[..8].copy_from_slice(b"DS4ATT01");
+        data[8..16].copy_from_slice(&(pos as u64).to_le_bytes());
+        Ok(data)
+    }
+
+    fn draft_image(pos: usize) -> Vec<u8> {
+        let mut data = vec![0; crate::draft_attention::snapshot_bytes(pos)];
+        data[..8].copy_from_slice(b"DS4DRF01");
+        data[8..16].copy_from_slice(&(pos as u64).to_le_bytes());
+        data
+    }
+
+    fn store_fixture(
+        cache: &mut PrefixCache,
+        tokens: &[u32],
+        pos: usize,
+        draft: bool,
+        idle: bool,
+    ) -> Result<()> {
+        let state = AttentionState::decode_snapshot(&target_image(pos)?, pos)?;
+        cache.store(tokens, pos, 128, &state, idle)?;
+        if draft {
+            cache.write_draft(tokens, pos, 128, &draft_image(pos), idle)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_selects_longest_exact_foreground_pair_and_preserves_canonical_fallback(
+    ) -> Result<()> {
+        let mut cache = discovery_cache(None);
+        let ids: Vec<_> = (0..140).collect();
+        let canonical = [1, 5];
+        store_fixture(&mut cache, &ids, 1, false, false)?;
+        store_fixture(&mut cache, &ids, 2, true, false)?;
+        store_fixture(&mut cache, &ids, 3, false, false)?;
+        store_fixture(&mut cache, &ids, 4, true, true)?;
+
+        let mut branch = ids.clone();
+        branch[3] = 700;
+        let restore = |c: &mut PrefixCache, tokens: &[u32], foreground, needs_draft| {
+            c.restore_at(tokens, &canonical, 128, foreground, needs_draft)
+        };
+        let paired = restore(&mut cache, &branch, true, true)?.unwrap();
+        assert_eq!(paired.pos, 2);
+        assert_eq!(paired.state.encode_snapshot(2)?, target_image(2)?);
+        let (tier, data) = paired.draft.unwrap();
+        assert!(matches!(tier, Tier::Ram));
+        assert_eq!(data.as_ref(), draft_image(2));
+        assert_eq!(restore(&mut cache, &ids, true, false)?.unwrap().pos, 3);
+        assert_eq!(restore(&mut cache, &ids, false, true)?.unwrap().pos, 1);
+        assert_eq!(cache.best_present(&ids, &canonical, 128)?, 1);
+
+        // A canonical target keeps its original target-only fallback.
+        let canonical_target = cache
+            .restore_at(&ids, &[1, 3, 5], 128, true, true)?
+            .unwrap();
+        assert_eq!(canonical_target.pos, 3);
+        assert!(canonical_target.draft.is_none());
+        branch[1] = 701;
+        assert_eq!(restore(&mut cache, &branch, true, true)?.unwrap().pos, 1);
+        assert!(cache
+            .restore_at(&ids, &canonical, 64, true, true)?
+            .is_none());
+        cache.draft_identity = [8; 32];
+        assert_eq!(restore(&mut cache, &ids, true, true)?.unwrap().pos, 1);
+        cache.draft_identity = [7; 32];
+        cache.recent = None;
+        assert_eq!(restore(&mut cache, &ids, true, true)?.unwrap().pos, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_rechecks_disk_pair_and_keeps_canonical_files_after_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut cache = discovery_cache(Some(dir.path()));
+        let ids: Vec<_> = (0..140).collect();
+        let restore = |c: &mut PrefixCache| c.restore_at(&ids, &[1, 5], 128, true, true);
+        for pos in 1..=3 {
+            store_fixture(&mut cache, &ids, pos, true, false)?;
+        }
+        let hit = restore(&mut cache)?.unwrap();
+        assert_eq!(hit.pos, 3);
+        assert!(matches!(hit.draft.unwrap().0, Tier::Disk));
+        let key = cache.keys_at(&ids, &[3], 128)?[0].1;
+        let target_path = cache.file(&key).unwrap();
+        let draft_path = cache.file(&cache.sidecar_key(&key)).unwrap();
+
+        fs::remove_file(&target_path)?;
+        assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
+        store_fixture(&mut cache, &ids, 3, true, false)?;
+        fs::write(&draft_path, b"truncated")?;
+        assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
+        assert!(!draft_path.exists());
+        assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
+        store_fixture(&mut cache, &ids, 3, true, false)?;
+        fs::write(&target_path, b"truncated")?;
+        assert_eq!(restore(&mut cache)?.unwrap().pos, 2);
+        assert!(!target_path.exists());
+        store_fixture(&mut cache, &ids, 3, true, false)?;
+
+        let mut restarted = discovery_cache(Some(dir.path()));
+        assert_eq!(restore(&mut restarted)?.unwrap().pos, 1);
+        assert_eq!(
+            restarted
+                .restore_at(&ids, &[3], 128, true, true)?
+                .unwrap()
+                .pos,
+            3
+        );
+        // The discovered disk target will evict the only (RAM) copy of its
+        // draft. The validated sidecar must survive until device restoration.
+        cache.ram_limit = AttentionState::snapshot_bytes(3)?;
+        cache.write_draft(&ids, 3, 128, &draft_image(3), false)?;
+        fs::remove_file(draft_path)?;
+        let mixed = restore(&mut cache)?.unwrap();
+        assert_eq!(mixed.pos, 3);
+        assert!(matches!(mixed.draft.unwrap().0, Tier::Ram));
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_bounds_extra_keys_before_accessing_the_backing_store() -> Result<()> {
+        let mut cache = discovery_cache(None);
+        let tokens: Vec<_> = (0..140).collect();
+        let count = RECENT_FOREGROUND_KEYS + 2;
+        let all = cache.keys(&tokens, count, 128)?;
+        for &(pos, key) in &all {
+            cache.note_foreground_store(pos, key);
+        }
+        cache.note_foreground_store(all[2].0, all[2].1);
+        let recent = cache.recent.as_ref().unwrap();
+        assert_eq!(recent.len(), RECENT_FOREGROUND_KEYS);
+        assert_eq!(recent.front(), Some(&all[3]));
+        assert_eq!(recent.back(), Some(&all[2]));
+        let canonical = [1, count];
+        let candidates = cache.lookup_keys(&tokens, &canonical, 128, true)?;
+        assert_eq!(candidates.len(), RECENT_FOREGROUND_KEYS + 1);
+        assert_eq!(&candidates[1..], &all[2..]);
+        let mut independent = tokens.clone();
+        independent[0] += 1;
+        assert_eq!(
+            cache.lookup_keys(&independent, &canonical, 128, true)?,
+            cache.keys_at(&independent, &canonical, 128)?
+        );
+        assert_eq!(cache.lookup_keys(&tokens, &[1], 128, true)?, vec![all[0]]);
+        Ok(())
+    }
+
     #[test]
     fn disk_lru_corruption_and_cross_branch_restore() -> Result<()> {
         let d = tempfile::tempdir()?;
@@ -622,6 +907,7 @@ mod tests {
             dir: Some(d.path().into()),
             ram: VecDeque::new(),
             ram_bytes: 0,
+            recent: None,
             persists: Vec::new(),
         };
         let mut cache = make();
@@ -701,6 +987,7 @@ mod tests {
             dir: None,
             ram: VecDeque::new(),
             ram_bytes: 0,
+            recent: None,
             persists: Vec::new(),
         };
         let tokens: Vec<_> = (0..1024).map(|n| n as u32).collect();
@@ -729,6 +1016,7 @@ mod tests {
             dir: Some(dir.path().into()),
             ram: VecDeque::new(),
             ram_bytes: 0,
+            recent: None,
             persists: Vec::new(),
         };
         let mut cache = make();

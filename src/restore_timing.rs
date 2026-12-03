@@ -68,11 +68,31 @@ fn ms(d: Duration) -> f64 {
 }
 
 impl Host {
-    pub(crate) fn start(kind: &'static str) -> Option<Self> {
+    fn enabled() -> bool {
         static ENABLED: OnceLock<bool> = OnceLock::new();
-        ENABLED
-            .get_or_init(|| std::env::var_os("DS4_TIMING_RESTORES").is_some_and(|v| v == "1"))
-            .then(|| Self::new(kind))
+        *ENABLED.get_or_init(|| std::env::var_os("DS4_TIMING_RESTORES").is_some_and(|v| v == "1"))
+    }
+
+    pub(crate) fn start(kind: &'static str) -> Option<Self> {
+        Self::enabled().then(|| Self::new(kind))
+    }
+
+    // Device uploads are lazy and may never finish. Emit host-tier receipts
+    // for every foreground admission, including a cache miss.
+    pub(crate) fn log_prefix_admission(prompt_tokens: usize, position: usize, host: Option<&Self>) {
+        if Self::enabled() {
+            let record = host.map(|h| &h.record);
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "event": "prefix_lookup", "prompt_tokens": prompt_tokens, "position": position,
+                    "tier": record.and_then(|r| r.tier),
+                    "target_image_bytes": record.map_or(0, |r| r.target_image_bytes),
+                    "draft_tier": record.and_then(|r| r.draft_tier),
+                    "draft_image_bytes": record.map_or(0, |r| r.draft_image_bytes),
+                })
+            );
+        }
     }
 
     fn new(kind: &'static str) -> Self {
@@ -98,8 +118,11 @@ impl Host {
         self.record.target_deserialize_ms = ms(duration);
     }
 
-    pub(crate) fn draft_read(&mut self, duration: Duration) {
+    pub(crate) fn prefix_draft_read(&mut self, duration: Duration, before_target: bool) {
         self.record.draft_lookup_read_ms = ms(duration);
+        if before_target {
+            self.record.target_lookup_read_ms -= ms(duration);
+        }
     }
 
     pub(crate) fn draft_restore(
@@ -220,7 +243,7 @@ mod tests {
         let mut host = Host::new("prefix");
         host.backing_read(Tier::Disk);
         host.decoded(100, Duration::from_millis(3));
-        host.draft_read(Duration::from_millis(4));
+        host.prefix_draft_read(Duration::from_millis(4), false);
         host.draft_restore(Tier::Ram, 5, Duration::from_millis(6), true);
         let probe = host.probe(97);
         probe.expect(2, 32);
