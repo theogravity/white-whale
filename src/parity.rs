@@ -5,7 +5,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
+mod gemm;
 mod rows;
+pub(crate) use gemm::DenseDispatch;
 use rows::Row;
 pub(crate) use rows::RowSpan;
 

@@ -1897,20 +1897,33 @@ impl Runtime {
             let id = NEXT.fetch_add(1, Relaxed);
             let label = std::ffi::CString::new(format!("parity_projection_{id}")).unwrap();
             let wide_blas = std::env::var("DS4_PREFILL_BLAS").as_deref() == Ok("1");
-            let blas = matches!(w.mode, 0..=2)
-                || (wide_blas && native_prefill && physical > 128 && matches!(w.mode, 5 | 6));
-            let gemm = blas.then(|| serde_json::json!({
-                "lda":w.cols, "ldb":groups*w.cols, "ldc":w.rows,
-                "a_b":if matches!(w.mode, 0 | 5) { "f32" } else { "bf16" },
-                "c":"f32", "transa":"T", "transb":"N"
+            let wide_lt = std::env::var("DS4_PREFILL_LT").as_deref() == Ok("1");
+            let dispatch = crate::parity::DenseDispatch {
+                outputs: w.rows,
+                inputs: w.cols,
+                tokens: physical,
+                groups,
+                mode: w.mode,
+                prefill: native_prefill,
+                wide_blas,
+                wide_lt,
+            };
+            let gemm = dispatch.gemm().map(|gemm| serde_json::json!({
+                "api":gemm.api, "m":gemm.m, "n":gemm.n, "k":gemm.k,
+                "lda":gemm.lda, "ldb":gemm.ldb, "ldc":gemm.ldc,
+                "a_b":gemm.a_b, "scale":gemm.scale,
+                "c":"f32", "compute":"f32", "transa":"T", "transb":"N"
             }));
+            // Top-level m/n/k are ds_project's dispatch dimensions. The
+            // nested GEMM descriptor records the BLAS API's actual geometry.
             crate::parity::record(serde_json::json!({
                 "kind":"mapped_projection", "prompt":prompt, "pos":pos, "layer":layer, "stage":stage,
                 "name":name, "device":self.device, "logical_rows":batch, "end":pos+batch,
                 "physical_offset":row_offset,
                 "m":w.rows/groups, "n":physical, "k":w.cols, "groups":groups,
                 "mode":w.mode, "native_prefill":native_prefill, "forced_stable":stable,
-                "round_output":w.round_output, "wide_blas":wide_blas, "gemm":gemm,
+                "round_output":w.round_output, "wide_blas":wide_blas, "wide_lt":wide_lt,
+                "gemm":gemm,
                 "nvtx":phase::nvtx_on(), "nvtx_operation":range.to_str().unwrap(),
                 "nvtx_invocation":label.to_str().unwrap()
             }));
