@@ -466,6 +466,7 @@ struct Metrics {
     scheduled_prefill_steps: u64,
     scheduled_decode_steps: u64,
     bounded_mixed_steps: u64,
+    coalesced_short_tail_steps: u64,
     deferred_prefill_steps: u64,
     multi_sequence_steps: u64,
     multi_decode_steps: u64,
@@ -1058,6 +1059,7 @@ mod tests {
             live: 1,
             quantum: 1,
             mixed_prefill_turns: false,
+            mixed_prefill_short_tails: false,
         };
         // A request already in the queue and a request that arrives mid-chunk
         // must be admitted before the next idle model step.
@@ -1142,6 +1144,7 @@ mod tests {
                 live: 12,
                 quantum: 32,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1171,17 +1174,33 @@ mod tests {
     fn mixed_turns_preserve_replies_and_count_only_dispatched_sessions() {
         let (tok, token) = tokenizer();
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        for bounded in [false, true] {
+        for (bounded, short_tails, peer_prompt) in [
+            (false, false, 1154),
+            (false, true, 1154),
+            (true, false, 1154),
+            (true, true, 1154),
+            (true, true, 1024), // the mock still reports prefill at zero remaining
+            (true, true, 1023), // the reported position exceeds the prompt length
+        ] {
+            let expect_coalesced = bounded && short_tails && peer_prompt == 1154;
             let (tx, rx) = mpsc::channel(6);
-            let (first, reply) = job(0, 12);
+            let (mut first, reply) = job(0, 12);
+            first.input.ids.resize(1027, 0);
             tx.try_send(first).unwrap_or_else(|_| panic!());
             let (arrivals, replies): (Vec<_>, Vec<_>) = [1, 2, 3, 99]
                 .into_iter()
-                .map(|id| job(id, id as usize))
+                .map(|id| {
+                    let (mut request, answer) = job(id, id as usize);
+                    // The mock commits one row per tick after restoring 1024.
+                    // With a 1154-row prompt the peers cross 129→128 separately.
+                    request.input.ids.resize(peer_prompt, id);
+                    (request, answer)
+                })
                 .unzip();
             let mut engine = TestEngine {
                 output_token: token,
                 prefill_ticks: 2,
+                reused: 1024,
                 arrival_after: 2,
                 arrivals: Some((tx, arrivals)),
                 ..Default::default()
@@ -1196,6 +1215,7 @@ mod tests {
                     live: 5,
                     quantum: 32,
                     mixed_prefill_turns: bounded,
+                    mixed_prefill_short_tails: short_tails,
                 },
                 &metrics,
                 runtime.handle(),
@@ -1209,6 +1229,7 @@ mod tests {
             assert_eq!(m.batch_steps as usize, engine.calls.len());
             assert_eq!(m.scheduled_prefill_steps, 13); // Includes the failed submission.
             assert_eq!(m.scheduled_decode_steps, 14);
+            assert_eq!(m.coalesced_short_tail_steps, u64::from(expect_coalesced));
             if bounded {
                 assert_eq!(
                     &engine.calls[3..10],
@@ -1222,6 +1243,12 @@ mod tests {
                         vec![0, 3],
                     ]
                 );
+                let next = if expect_coalesced {
+                    vec![0, 1, 2, 3]
+                } else {
+                    vec![0, 1]
+                };
+                assert_eq!(engine.calls[10], next);
                 assert!(
                     m.bounded_mixed_steps > 0 && m.deferred_prefill_steps > m.bounded_mixed_steps
                 );
@@ -1267,6 +1294,7 @@ mod tests {
                 live: 2,
                 quantum: 32,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1314,6 +1342,7 @@ mod tests {
                 live: 6,
                 quantum: 3,
                 mixed_prefill_turns: true,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1362,6 +1391,7 @@ mod tests {
                 live: 12,
                 quantum: 32,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1412,6 +1442,7 @@ mod tests {
                 live: 12,
                 quantum: 3,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1475,6 +1506,7 @@ mod tests {
                 live: 5,
                 quantum: 2,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1518,6 +1550,7 @@ mod tests {
                 live: 4,
                 quantum: 1,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),
@@ -1563,6 +1596,7 @@ mod tests {
                 live: 4,
                 quantum: 1,
                 mixed_prefill_turns: false,
+                mixed_prefill_short_tails: false,
             },
             &metrics,
             runtime.handle(),

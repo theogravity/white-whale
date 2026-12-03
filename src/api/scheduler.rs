@@ -6,18 +6,25 @@ pub(super) struct Limits {
     pub live: usize,
     pub quantum: usize,
     pub mixed_prefill_turns: bool,
+    pub mixed_prefill_short_tails: bool,
 }
 impl Limits {
     pub(super) fn configured() -> Result<Self> {
-        fn setting(name: &str, default: usize) -> Result<usize> {
-            match std::env::var(name) {
+        Self::from_env(|key| std::env::var(key))
+    }
+
+    fn from_env(
+        get: impl Fn(&str) -> std::result::Result<String, std::env::VarError>,
+    ) -> Result<Self> {
+        let setting = |name: &str, default: usize| -> Result<usize> {
+            match get(name) {
                 Ok(s) => s
                     .parse()
                     .with_context(|| format!("{name} must be an integer")),
                 Err(std::env::VarError::NotPresent) => Ok(default),
                 Err(e) => Err(e.into()),
             }
-        }
+        };
         let resident = setting("DS4_MAX_SEQS", MAX_SEQS)?;
         let live = setting("DS4_MAX_LIVE_SEQS", 32)?;
         let quantum = setting("DS4_SWAP_QUANTUM_STEPS", 32)?;
@@ -30,16 +37,19 @@ impl Limits {
             "DS4_MAX_LIVE_SEQS must be between DS4_MAX_SEQS and 64"
         );
         ensure!(quantum > 0, "DS4_SWAP_QUANTUM_STEPS must be positive");
-        let mixed_prefill_turns = match std::env::var("DS4_MIXED_PREFILL_TURNS").as_deref() {
-            Ok("1") => true,
-            Ok("0") | Err(std::env::VarError::NotPresent) => false,
-            _ => anyhow::bail!("DS4_MIXED_PREFILL_TURNS must be 0 or 1"),
+        let flag = |name: &str| -> Result<bool> {
+            match get(name).as_deref() {
+                Ok("1") => Ok(true),
+                Ok("0") | Err(std::env::VarError::NotPresent) => Ok(false),
+                _ => anyhow::bail!("{name} must be 0 or 1"),
+            }
         };
         Ok(Self {
             resident,
             live,
             quantum,
-            mixed_prefill_turns,
+            mixed_prefill_turns: flag("DS4_MIXED_PREFILL_TURNS")?,
+            mixed_prefill_short_tails: flag("DS4_MIXED_PREFILL_SHORT_TAILS")?,
         })
     }
 }
@@ -226,19 +236,29 @@ impl Rotation {
 // Each bit identifies a resident slot, including across holes and backpressure.
 struct PrefillTurns {
     bounded: bool,
+    coalesce_short_tails: bool,
     next_slot: usize,
 }
 
 impl PrefillTurns {
-    fn select(&mut self, ready: u64, prefills: u64, decoders: u64) -> u64 {
+    fn select(
+        &mut self,
+        ready: u64,
+        prefills: u64,
+        decoders: u64,
+        short_tails: u64,
+    ) -> (u64, bool) {
         if !self.bounded || decoders == 0 || prefills.count_ones() < 2 {
-            return ready;
+            return (ready, false);
+        }
+        if self.coalesce_short_tails && prefills == short_tails {
+            return (ready, true);
         }
         let remaining = prefills & (u64::MAX << self.next_slot);
         let eligible = if remaining == 0 { prefills } else { remaining };
         let slot = eligible.trailing_zeros() as usize;
         self.next_slot = (slot + 1) % MAX_SEQS;
-        (ready & !prefills) | (1 << slot)
+        ((ready & !prefills) | (1 << slot), false)
     }
 }
 
@@ -252,6 +272,10 @@ fn record<E: BatchEngine>(
     let mut ready = 0;
     let mut prefills = 0;
     let mut decoders = 0;
+    let mut short_tails = 0;
+    let check_tails = turn
+        .as_ref()
+        .is_some_and(|t| t.bounded && t.coalesce_short_tails);
     sample.active = 0;
     sample.prefilling = 0;
     sample.processed_tokens = 0;
@@ -260,12 +284,18 @@ fn record<E: BatchEngine>(
         sample.active += 1;
         let prefill = E::prefill(&a.session);
         sample.prefilling += usize::from(prefill);
-        sample.processed_tokens += E::processed(&a.session);
+        let processed = E::processed(&a.session);
+        sample.processed_tokens += processed;
         if turn.is_some() && a.ready {
             let bit = 1u64 << i;
             ready |= bit;
             if prefill {
                 prefills |= bit;
+                // Output retains the original prompt length. The committed target position
+                // includes restored KV and advances after each normal prefill step.
+                if check_tails && matches!(a.output.prompt.checked_sub(processed), Some(1..=128)) {
+                    short_tails |= bit;
+                }
             } else if E::decoding(&a.session) {
                 decoders |= bit;
             }
@@ -284,7 +314,7 @@ fn record<E: BatchEngine>(
     sample.peak_active = sample.peak_active.max(sample.active);
     sample.peak_processed_tokens = sample.peak_processed_tokens.max(sample.processed_tokens);
     let Some(turn) = turn else { return 0 };
-    let selected = turn.select(ready, prefills, decoders);
+    let (selected, coalesced) = turn.select(ready, prefills, decoders, short_tails);
     if selected != 0 {
         let runnable = selected.count_ones() as usize;
         // The original batch counters include terminal replies in the non-prefill
@@ -292,6 +322,7 @@ fn record<E: BatchEngine>(
         let decode_rows = (selected & !prefills).count_ones() as usize;
         sample.scheduled_prefill_steps += u64::from((selected & prefills).count_ones());
         sample.scheduled_decode_steps += u64::from(decoders.count_ones());
+        sample.coalesced_short_tail_steps += u64::from(coalesced);
         sample.bounded_mixed_steps += u64::from(selected != ready);
         sample.deferred_prefill_steps += u64::from((ready ^ selected).count_ones());
         sample.batch_steps += 1;
@@ -315,6 +346,7 @@ pub(super) fn schedule<E: BatchEngine>(
     let mut waiting = VecDeque::new();
     let mut prefill_turns = PrefillTurns {
         bounded: limits.mixed_prefill_turns,
+        coalesce_short_tails: limits.mixed_prefill_short_tails,
         next_slot: 0,
     };
     let mut rotation = Rotation {
@@ -463,22 +495,82 @@ mod turn_tests {
     use super::*;
 
     #[test]
+    fn scheduler_flags_default_off_and_accept_only_zero_or_one() {
+        use std::env::VarError::NotPresent;
+        let read = |turns: Option<&str>, tails: Option<&str>| {
+            Limits::from_env(|name| {
+                match name {
+                    "DS4_MIXED_PREFILL_TURNS" => turns,
+                    "DS4_MIXED_PREFILL_SHORT_TAILS" => tails,
+                    _ => None,
+                }
+                .map(str::to_owned)
+                .ok_or(NotPresent)
+            })
+        };
+        for turns in [None, Some("0"), Some("1")] {
+            for tails in [None, Some("0"), Some("1")] {
+                let limits = read(turns, tails).unwrap();
+                assert_eq!(limits.mixed_prefill_turns, turns == Some("1"));
+                assert_eq!(limits.mixed_prefill_short_tails, tails == Some("1"));
+            }
+        }
+        assert!(read(Some("yes"), None).is_err());
+        assert!(read(None, Some("2")).is_err());
+    }
+
+    #[test]
     fn holes_backpressure_and_terminal_slots_preserve_round_robin_order() {
         let mut turns = PrefillTurns {
             bounded: true,
+            coalesce_short_tails: false,
             next_slot: 0,
         };
         // Idle and single-prefill fast paths preserve the cursor, as do ready prefills
         // with a stalled decoder or a terminal (e.g. zero-output) result to deliver.
         for (ready, prefills, decoders) in [(0, 0, 0), (3, 1, 2), (6, 6, 0), (7, 6, 0)] {
-            assert_eq!(turns.select(ready, prefills, decoders), ready);
+            assert_eq!(
+                turns.select(ready, prefills, decoders, prefills),
+                (ready, false)
+            );
             assert_eq!(turns.next_slot, 0);
         }
         // Slots 0 and 4 decode; slot 2 has a terminal reply. Slot 3 starts stalled.
-        assert_eq!(turns.select(0b110111, 0b100010, 0b010001), 0b010111);
+        assert_eq!(
+            turns.select(0b110111, 0b100010, 0b010001, 0b100010),
+            (0b010111, false)
+        );
         // Refilled lower slot 1 waits behind newly runnable slot 3 and slot 5.
-        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b011101);
-        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b110101);
-        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b010111);
+        assert_eq!(
+            turns.select(0b111111, 0b101010, 0b010001, 0b101010),
+            (0b011101, false)
+        );
+        assert_eq!(
+            turns.select(0b111111, 0b101010, 0b010001, 0b101010),
+            (0b110101, false)
+        );
+        assert_eq!(
+            turns.select(0b111111, 0b101010, 0b010001, 0b101010),
+            (0b010111, false)
+        );
+    }
+
+    #[test]
+    fn short_tails_coalesce_only_a_complete_set_of_ready_prefills() {
+        let mut turns = PrefillTurns {
+            bounded: true,
+            coalesce_short_tails: true,
+            next_slot: 3,
+        };
+        // Slot 0 decodes, 1 and 5 prefill, 2 is terminal, 3 is empty, 4 stalls.
+        let ready = 0b100111;
+        let prefills = 0b100010;
+        assert_eq!(turns.select(ready, prefills, 1, prefills), (ready, true));
+        assert_eq!(turns.next_slot, 3);
+        assert_eq!(turns.select(ready, prefills, 0, prefills), (ready, false));
+        assert_eq!(turns.select(0b000111, 2, 1, 2), (0b000111, false));
+        // One long or unknown remainder leaves the normal round-robin cursor in charge.
+        assert_eq!(turns.select(ready, prefills, 1, 2), (0b100101, false));
+        assert_eq!(turns.select(ready, prefills, 1, 0), (0b000111, false));
     }
 }
