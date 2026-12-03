@@ -463,6 +463,10 @@ struct Metrics {
     decoding: usize,
     peak_active: usize,
     batch_steps: u64,
+    scheduled_prefill_steps: u64,
+    scheduled_decode_steps: u64,
+    bounded_mixed_steps: u64,
+    deferred_prefill_steps: u64,
     multi_sequence_steps: u64,
     multi_decode_steps: u64,
     peak_batch_size: usize,
@@ -883,6 +887,7 @@ mod tests {
     struct TestSession {
         id: u32,
         rounds: usize,
+        loaded_at_round: usize,
         limit: usize,
         prefill_ticks: usize,
         saved: Option<crate::swap::SwapHandle>,
@@ -891,7 +896,8 @@ mod tests {
     #[derive(Default)]
     struct TestEngine {
         calls: Vec<Vec<u32>>,
-        // Inject requests after the first quantum of an existing request.
+        // Zero injects on the first model call.
+        arrival_after: usize,
         arrivals: Option<(mpsc::Sender<Job>, Vec<Job>)>,
         stalled: Option<mpsc::Receiver<Result<Event, Infallible>>>,
         output_token: u32,
@@ -902,6 +908,7 @@ mod tests {
         large_state: Option<u32>,
         cancel_on_suspend: Option<(u32, oneshot::Receiver<Result<Value>>)>,
         restored: Vec<u32>,
+        suspended_after_steps: Vec<usize>,
         idle_arrival: Option<(mpsc::Sender<Job>, Job)>,
         grace_barrier: Mutex<Option<Arc<std::sync::Barrier>>>,
         idle_calls: usize,
@@ -914,6 +921,7 @@ mod tests {
             Ok(TestSession {
                 id: ids[0],
                 rounds: 0,
+                loaded_at_round: 0,
                 limit,
                 prefill_ticks: self.prefill_ticks,
                 saved: None,
@@ -936,7 +944,10 @@ mod tests {
             Ok(0)
         }
         fn prefill(s: &TestSession) -> bool {
-            s.rounds <= s.prefill_ticks
+            s.limit != 0 && s.rounds <= s.prefill_ticks
+        }
+        fn decoding(s: &TestSession) -> bool {
+            s.limit != 0 && !Self::prefill(s) && s.rounds < s.limit + s.prefill_ticks
         }
         fn processed(s: &TestSession) -> usize {
             s.rounds + s.reused
@@ -952,6 +963,8 @@ mod tests {
                 bytes.resize(1024, 0);
             }
             s.saved = Some(store.put(bytes)?);
+            self.suspended_after_steps
+                .push(s.rounds - s.loaded_at_round);
             s.rounds = 0;
             if self
                 .cancel_on_suspend
@@ -967,14 +980,17 @@ mod tests {
             ensure!(self.fail_resume != Some(s.id), "unreadable test snapshot");
             let image = s.saved.take().unwrap().read()?;
             s.rounds = usize::from_le_bytes(image.as_ref().try_into()?);
+            s.loaded_at_round = s.rounds;
             Ok(())
         }
         fn step(&mut self, sessions: &mut [&mut TestSession]) -> Vec<Result<Step>> {
             self.calls.push(sessions.iter().map(|s| s.id).collect());
-            if let Some((tx, arrivals)) = self.arrivals.take() {
-                for job in arrivals {
-                    tx.try_send(job)
-                        .unwrap_or_else(|_| panic!("test queue full"));
+            if self.calls.len() > self.arrival_after {
+                if let Some((tx, arrivals)) = self.arrivals.take() {
+                    for job in arrivals {
+                        tx.try_send(job)
+                            .unwrap_or_else(|_| panic!("test queue full"));
+                    }
                 }
             }
             if self.calls.len() == 4 {
@@ -985,6 +1001,12 @@ mod tests {
                 .map(|s| {
                     assert!(s.saved.is_none());
                     ensure!(s.id != 99, "bad session");
+                    if s.limit == 0 {
+                        return Ok(Step {
+                            finished: true,
+                            ..Step::default()
+                        });
+                    }
                     s.rounds += 1;
                     Ok(Step {
                         tokens: if s.rounds > s.prefill_ticks {
@@ -1035,6 +1057,7 @@ mod tests {
             resident: 1,
             live: 1,
             quantum: 1,
+            mixed_prefill_turns: false,
         };
         // A request already in the queue and a request that arrives mid-chunk
         // must be admitted before the next idle model step.
@@ -1118,6 +1141,7 @@ mod tests {
                 resident: MAX_SEQS,
                 live: 12,
                 quantum: 32,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),
@@ -1143,6 +1167,172 @@ mod tests {
         assert_eq!((m.peak_active, m.peak_batch_size), (6, 6));
         assert!(m.multi_decode_steps > 0);
     }
+    #[test]
+    fn mixed_turns_preserve_replies_and_count_only_dispatched_sessions() {
+        let (tok, token) = tokenizer();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        for bounded in [false, true] {
+            let (tx, rx) = mpsc::channel(6);
+            let (first, reply) = job(0, 12);
+            tx.try_send(first).unwrap_or_else(|_| panic!());
+            let (arrivals, replies): (Vec<_>, Vec<_>) = [1, 2, 3, 99]
+                .into_iter()
+                .map(|id| job(id, id as usize))
+                .unzip();
+            let mut engine = TestEngine {
+                output_token: token,
+                prefill_ticks: 2,
+                arrival_after: 2,
+                arrivals: Some((tx, arrivals)),
+                ..Default::default()
+            };
+            let metrics = Mutex::new(Metrics::default());
+            schedule(
+                &mut engine,
+                &tok,
+                rx,
+                Limits {
+                    resident: 5,
+                    live: 5,
+                    quantum: 32,
+                    mixed_prefill_turns: bounded,
+                },
+                &metrics,
+                runtime.handle(),
+            );
+            let m = metrics.into_inner().unwrap();
+            assert_eq!(m.peak_active, 5);
+            assert_eq!(
+                m.peak_batch_size,
+                engine.calls.iter().map(Vec::len).max().unwrap()
+            );
+            assert_eq!(m.batch_steps as usize, engine.calls.len());
+            assert_eq!(m.scheduled_prefill_steps, 13); // Includes the failed submission.
+            assert_eq!(m.scheduled_decode_steps, 14);
+            if bounded {
+                assert_eq!(
+                    &engine.calls[3..10],
+                    &[
+                        vec![0, 1],
+                        vec![0, 2],
+                        vec![0, 3],
+                        vec![0, 99],
+                        vec![0, 1],
+                        vec![0, 2],
+                        vec![0, 3],
+                    ]
+                );
+                assert!(
+                    m.bounded_mixed_steps > 0 && m.deferred_prefill_steps > m.bounded_mixed_steps
+                );
+            } else {
+                assert_eq!(engine.calls[3], [0, 1, 2, 3, 99]);
+                assert_eq!((m.bounded_mixed_steps, m.deferred_prefill_steps), (0, 0));
+            }
+            assert_eq!(
+                reply.blocking_recv().unwrap().unwrap()["usage"]["completion_tokens"],
+                12
+            );
+            for (id, reply) in [1, 2, 3, 99].into_iter().zip(replies) {
+                let reply = reply.blocking_recv().unwrap();
+                if id == 99 {
+                    assert!(reply.unwrap_err().to_string().contains("bad session"));
+                } else {
+                    assert_eq!(reply.unwrap()["usage"]["completion_tokens"], id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zero_token_reply_preserves_legacy_batch_metrics_and_does_no_decode_work() {
+        let (tok, token) = tokenizer();
+        let (tx, rx) = mpsc::channel(2);
+        let (first, reply) = job(0, 4);
+        tx.try_send(first).unwrap_or_else(|_| panic!());
+        let (terminal, zero_reply) = job(1, 0);
+        let mut engine = TestEngine {
+            output_token: token,
+            arrivals: Some((tx, vec![terminal])),
+            ..Default::default()
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let metrics = Mutex::new(Metrics::default());
+        schedule(
+            &mut engine,
+            &tok,
+            rx,
+            Limits {
+                resident: 2,
+                live: 2,
+                quantum: 32,
+                mixed_prefill_turns: false,
+            },
+            &metrics,
+            runtime.handle(),
+        );
+        assert_eq!(engine.calls[1], [0, 1]);
+        assert_eq!(
+            reply.blocking_recv().unwrap().unwrap()["usage"]["completion_tokens"],
+            4
+        );
+        assert_eq!(
+            zero_reply.blocking_recv().unwrap().unwrap()["usage"]["completion_tokens"],
+            0
+        );
+        let m = metrics.into_inner().unwrap();
+        assert_eq!((m.peak_decode_batch, m.multi_decode_steps), (2, 1));
+        assert_eq!(
+            (m.scheduled_decode_steps, m.scheduled_prefill_steps),
+            (3, 1)
+        );
+    }
+
+    #[test]
+    fn skipped_prefills_keep_their_swap_quantum() {
+        let (tok, token) = tokenizer();
+        let (tx, rx) = mpsc::channel(6);
+        let (first, reply) = job(0, 18);
+        tx.try_send(first).unwrap_or_else(|_| panic!());
+        let (arrivals, replies): (Vec<_>, Vec<_>) = (1..6).map(|id| job(id, 8)).unzip();
+        let mut engine = TestEngine {
+            output_token: token,
+            prefill_ticks: 4,
+            arrival_after: 4,
+            arrivals: Some((tx, arrivals)),
+            store: Some(SwapStore::new(1024, 0, None).unwrap()),
+            ..Default::default()
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let metrics = Mutex::new(Metrics::default());
+        schedule(
+            &mut engine,
+            &tok,
+            rx,
+            Limits {
+                resident: 4,
+                live: 6,
+                quantum: 3,
+                mixed_prefill_turns: true,
+            },
+            &metrics,
+            runtime.handle(),
+        );
+        assert_eq!(
+            reply.blocking_recv().unwrap().unwrap()["usage"]["completion_tokens"],
+            18
+        );
+        for reply in replies {
+            assert_eq!(
+                reply.blocking_recv().unwrap().unwrap()["usage"]["completion_tokens"],
+                8
+            );
+        }
+        let m = metrics.into_inner().unwrap();
+        assert!(m.deferred_prefill_steps > 0 && m.rotations > 0);
+        assert!(engine.suspended_after_steps.iter().all(|&steps| steps >= 3));
+    }
+
     #[test]
     fn slow_stream_pauses_only_its_own_session() {
         let (tok, token) = tokenizer();
@@ -1171,6 +1361,7 @@ mod tests {
                 resident: 2,
                 live: 12,
                 quantum: 32,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),
@@ -1220,6 +1411,7 @@ mod tests {
                 resident: 6,
                 live: 12,
                 quantum: 3,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),
@@ -1282,6 +1474,7 @@ mod tests {
                 resident: 2,
                 live: 5,
                 quantum: 2,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),
@@ -1324,6 +1517,7 @@ mod tests {
                 resident: 2,
                 live: 4,
                 quantum: 1,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),
@@ -1368,6 +1562,7 @@ mod tests {
                 resident: 2,
                 live: 4,
                 quantum: 1,
+                mixed_prefill_turns: false,
             },
             &metrics,
             runtime.handle(),

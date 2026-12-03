@@ -341,6 +341,10 @@ impl Session {
         !self.finished && self.pos < self.prompt_len
     }
 
+    pub(crate) fn is_decoding(&self) -> bool {
+        !self.is_suspended() && !self.finished && self.pos >= self.prompt_len
+    }
+
     fn emit(&mut self, mut tokens: Vec<u32>, next: u32) -> Step {
         self.emitted += tokens.len() + 1;
         let eos = next == 1;
@@ -853,17 +857,10 @@ impl Model {
                 .collect();
         }
         let mut results: Vec<_> = (0..sessions.len()).map(|_| None).collect();
-        let single_client = sessions
-            .iter()
-            .filter(|s| !s.is_suspended() && !s.finished && !s.is_prefill())
-            .take(2)
-            .count()
-            == 1;
-        self.rt.moe_cache.set_decoders_active(
-            sessions
-                .iter()
-                .any(|s| !s.is_suspended() && !s.finished && !s.is_prefill()),
-        );
+        let single_client = sessions.iter().filter(|s| s.is_decoding()).take(2).count() == 1;
+        self.rt
+            .moe_cache
+            .set_decoders_active(sessions.iter().any(|s| s.is_decoding()));
         #[cfg(feature = "recipe-prefill")]
         if rank_drop()
             && !sessions

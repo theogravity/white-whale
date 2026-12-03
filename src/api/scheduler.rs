@@ -5,6 +5,7 @@ pub(super) struct Limits {
     pub resident: usize,
     pub live: usize,
     pub quantum: usize,
+    pub mixed_prefill_turns: bool,
 }
 impl Limits {
     pub(super) fn configured() -> Result<Self> {
@@ -29,10 +30,16 @@ impl Limits {
             "DS4_MAX_LIVE_SEQS must be between DS4_MAX_SEQS and 64"
         );
         ensure!(quantum > 0, "DS4_SWAP_QUANTUM_STEPS must be positive");
+        let mixed_prefill_turns = match std::env::var("DS4_MIXED_PREFILL_TURNS").as_deref() {
+            Ok("1") => true,
+            Ok("0") | Err(std::env::VarError::NotPresent) => false,
+            _ => anyhow::bail!("DS4_MIXED_PREFILL_TURNS must be 0 or 1"),
+        };
         Ok(Self {
             resident,
             live,
             quantum,
+            mixed_prefill_turns,
         })
     }
 }
@@ -48,6 +55,7 @@ pub(super) trait BatchEngine {
         Ok(0)
     }
     fn prefill(session: &Self::Session) -> bool;
+    fn decoding(session: &Self::Session) -> bool;
     fn processed(session: &Self::Session) -> usize;
     fn step(&mut self, sessions: &mut [&mut Self::Session]) -> Vec<Result<Step>>;
     fn suspend(&mut self, session: &mut Self::Session) -> Result<()>;
@@ -74,6 +82,9 @@ impl BatchEngine for ServingModel {
     }
     fn prefill(session: &Session) -> bool {
         session.is_prefill()
+    }
+    fn decoding(session: &Session) -> bool {
+        session.is_decoding()
     }
     fn processed(session: &Session) -> usize {
         session.processed_tokens()
@@ -212,26 +223,52 @@ impl Rotation {
     }
 }
 
+// Each bit identifies a resident slot, including across holes and backpressure.
+struct PrefillTurns {
+    bounded: bool,
+    next_slot: usize,
+}
+
+impl PrefillTurns {
+    fn select(&mut self, ready: u64, prefills: u64, decoders: u64) -> u64 {
+        if !self.bounded || decoders == 0 || prefills.count_ones() < 2 {
+            return ready;
+        }
+        let remaining = prefills & (u64::MAX << self.next_slot);
+        let eligible = if remaining == 0 { prefills } else { remaining };
+        let slot = eligible.trailing_zeros() as usize;
+        self.next_slot = (slot + 1) % MAX_SEQS;
+        (ready & !prefills) | (1 << slot)
+    }
+}
+
 fn record<E: BatchEngine>(
     metrics: &Mutex<Metrics>,
     slots: &[Option<Box<Active<'_, E::Session>>>],
     waiting: &VecDeque<Waiting<'_, E::Session>>,
-    batch: bool,
-) {
+    turn: Option<&mut PrefillTurns>,
+) -> u64 {
     let mut sample = metrics.lock().unwrap();
-    let mut runnable = 0;
-    let mut decode_rows = 0;
+    let mut ready = 0;
+    let mut prefills = 0;
+    let mut decoders = 0;
     sample.active = 0;
     sample.prefilling = 0;
     sample.processed_tokens = 0;
-    for a in slots.iter().flatten() {
+    for (i, slot) in slots.iter().enumerate() {
+        let Some(a) = slot else { continue };
         sample.active += 1;
         let prefill = E::prefill(&a.session);
         sample.prefilling += usize::from(prefill);
         sample.processed_tokens += E::processed(&a.session);
-        if a.ready {
-            runnable += 1;
-            decode_rows += usize::from(!prefill);
+        if turn.is_some() && a.ready {
+            let bit = 1u64 << i;
+            ready |= bit;
+            if prefill {
+                prefills |= bit;
+            } else if E::decoding(&a.session) {
+                decoders |= bit;
+            }
         }
     }
     sample.resident = sample.active;
@@ -246,13 +283,24 @@ fn record<E: BatchEngine>(
     sample.decoding = sample.active - sample.prefilling;
     sample.peak_active = sample.peak_active.max(sample.active);
     sample.peak_processed_tokens = sample.peak_processed_tokens.max(sample.processed_tokens);
-    if batch && runnable > 0 {
+    let Some(turn) = turn else { return 0 };
+    let selected = turn.select(ready, prefills, decoders);
+    if selected != 0 {
+        let runnable = selected.count_ones() as usize;
+        // The original batch counters include terminal replies in the non-prefill
+        // lanes. Only a live decoder can trigger a bounded turn or do decode work.
+        let decode_rows = (selected & !prefills).count_ones() as usize;
+        sample.scheduled_prefill_steps += u64::from((selected & prefills).count_ones());
+        sample.scheduled_decode_steps += u64::from(decoders.count_ones());
+        sample.bounded_mixed_steps += u64::from(selected != ready);
+        sample.deferred_prefill_steps += u64::from((ready ^ selected).count_ones());
         sample.batch_steps += 1;
         sample.multi_sequence_steps += u64::from(runnable > 1);
         sample.multi_decode_steps += u64::from(decode_rows > 1);
         sample.peak_batch_size = sample.peak_batch_size.max(runnable);
         sample.peak_decode_batch = sample.peak_decode_batch.max(decode_rows);
     }
+    selected
 }
 pub(super) fn schedule<E: BatchEngine>(
     engine: &mut E,
@@ -265,6 +313,10 @@ pub(super) fn schedule<E: BatchEngine>(
     let mut slots: Vec<Option<Box<Active<'_, E::Session>>>> =
         (0..limits.resident).map(|_| None).collect();
     let mut waiting = VecDeque::new();
+    let mut prefill_turns = PrefillTurns {
+        bounded: limits.mixed_prefill_turns,
+        next_slot: 0,
+    };
     let mut rotation = Rotation {
         cursor: 0,
         cooldown: 0,
@@ -281,7 +333,7 @@ pub(super) fn schedule<E: BatchEngine>(
         });
         let active = slots.iter().flatten().count();
         if active == 0 && waiting.is_empty() {
-            record::<E>(metrics, &slots, &waiting, false);
+            record::<E>(metrics, &slots, &waiting, None);
             let job = match jobs.try_recv() {
                 Ok(job) => job,
                 Err(mpsc::error::TryRecvError::Disconnected) => break,
@@ -358,12 +410,12 @@ pub(super) fn schedule<E: BatchEngine>(
                 },
             };
         }
-        record::<E>(metrics, &slots, &waiting, true);
+        let selected = record::<E>(metrics, &slots, &waiting, Some(&mut prefill_turns));
         let mut states: Vec<_> = slots
             .iter_mut()
-            .flatten()
-            .filter(|a| a.ready)
-            .map(|a| &mut a.session)
+            .enumerate()
+            .filter(|(i, _)| selected & (1 << i) != 0)
+            .map(|(_, slot)| &mut slot.as_mut().unwrap().session)
             .collect();
         if states.is_empty() {
             if slots.iter().any(Option::is_some) || !waiting.is_empty() {
@@ -374,15 +426,15 @@ pub(super) fn schedule<E: BatchEngine>(
         let outcomes = engine.step(&mut states);
         let expected = states.len();
         // Include the newly committed target KV before removing any finished row.
-        record::<E>(metrics, &slots, &waiting, false);
+        record::<E>(metrics, &slots, &waiting, None);
         rotation.cooldown = rotation.cooldown.saturating_sub(1);
         let cardinality_ok = outcomes.len() == expected;
         let mut outcomes = outcomes.into_iter();
-        for slot in &mut slots {
-            let Some(a) = slot else { continue };
-            if !a.ready {
+        for (i, slot) in slots.iter_mut().enumerate() {
+            if selected & (1 << i) == 0 {
                 continue;
             }
+            let a = slot.as_mut().unwrap();
             a.slice_steps = a.slice_steps.saturating_add(1);
             let result = if cardinality_ok {
                 outcomes.next().unwrap().and_then(|step| a.consume(step))
@@ -403,5 +455,30 @@ pub(super) fn schedule<E: BatchEngine>(
                 engine.finished_tool(a.session);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn holes_backpressure_and_terminal_slots_preserve_round_robin_order() {
+        let mut turns = PrefillTurns {
+            bounded: true,
+            next_slot: 0,
+        };
+        // Idle and single-prefill fast paths preserve the cursor, as do ready prefills
+        // with a stalled decoder or a terminal (e.g. zero-output) result to deliver.
+        for (ready, prefills, decoders) in [(0, 0, 0), (3, 1, 2), (6, 6, 0), (7, 6, 0)] {
+            assert_eq!(turns.select(ready, prefills, decoders), ready);
+            assert_eq!(turns.next_slot, 0);
+        }
+        // Slots 0 and 4 decode; slot 2 has a terminal reply. Slot 3 starts stalled.
+        assert_eq!(turns.select(0b110111, 0b100010, 0b010001), 0b010111);
+        // Refilled lower slot 1 waits behind newly runnable slot 3 and slot 5.
+        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b011101);
+        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b110101);
+        assert_eq!(turns.select(0b111111, 0b101010, 0b010001), 0b010111);
     }
 }
