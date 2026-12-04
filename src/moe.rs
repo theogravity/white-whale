@@ -13,6 +13,8 @@ use crate::{
     weights::Weights,
 };
 
+mod scratch_preflight;
+
 const HIDDEN: usize = 5120;
 const INTER: usize = 2304;
 const EXPERTS: usize = 384;
@@ -540,6 +542,16 @@ impl Pressure {
     }
 }
 
+fn drained_physical_free(device: i32, execution_devices: &[i32]) -> Result<usize> {
+    let mut free = 0;
+    let rc = unsafe {
+        ds_slot_pool_release(device, execution_devices.as_ptr(), execution_devices.len().try_into()?, &mut free)
+    };
+    if rc < 0 { cuda(-rc)?; }
+    ensure!(rc == 1, "unexpected CUDA pressure drain status {rc}");
+    Ok(free)
+}
+
 // A concurrent return must not keep a pressure pass cycling through the
 // Rust pools ahead of its bounded expert-slot eviction budget.
 fn reclaim_once<T>(source: &mut Option<T>, reclaim: impl FnOnce(T) -> Result<usize>) -> Result<usize> {
@@ -838,7 +850,7 @@ pub(crate) fn encoder_preload_layers(
 #[cfg(feature = "recipe-prefill")]
 pub(crate) use tp2::preload_encoder;
 
-fn switch(name: &str, default: bool) -> Result<bool> {
+pub(crate) fn switch(name: &str, default: bool) -> Result<bool> {
     match std::env::var(name).as_deref() {
         Err(std::env::VarError::NotPresent) => Ok(default),
         Ok("0") => Ok(false),
@@ -1204,18 +1216,7 @@ impl DeviceCache {
             // after each batch. The initial slot count bounds the whole pass.
             let mut remaining = self.slots.len();
             loop {
-                let mut free = 0;
-                let rc = unsafe {
-                    ds_slot_pool_release(
-                        self.device,
-                        self.execution_devices.as_ptr(),
-                        self.execution_devices.len() as i32,
-                        &mut free,
-                    )
-                };
-                if rc < 0 {
-                    return cuda(-rc);
-                }
+                let free = drained_physical_free(self.device, &self.execution_devices)?;
                 final_free = free;
                 let target = pressure.target(bytes, *first_free.get_or_insert(free));
                 if free >= target {
@@ -1437,14 +1438,15 @@ impl DeviceCache {
 
     fn remove_victim(&mut self, victim: (u64, u64, Key)) -> Result<(usize, usize)> {
         let key = victim.2;
+        let slot = self.slots.get(&key).context("missing LRU slot")?.0;
         self.mirror_slot(key, 0)?;
+        self.slots.remove(&key);
         self.eviction_order.remove(&victim);
         let bytes = key.2.bytes();
         self.resident_bytes -= bytes;
         if key.2 != SlotFormat::Full {
             self.rank_bytes = self.rank_bytes.saturating_sub(bytes);
         }
-        let slot = self.slots.remove(&key).context("missing LRU slot")?.0;
         Ok((slot, bytes))
     }
 

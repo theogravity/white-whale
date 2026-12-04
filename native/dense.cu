@@ -393,6 +393,28 @@ extern "C" int ds_fill_bytes(int device, void *ptr, size_t bytes, int value) {
   CUDA(cudaMemsetAsync(ptr, value, bytes, ds_stream()));
   return 0;
 }
+static int plain_f32_status(int device, size_t n, cudaError_t rc) {
+  if (rc != cudaSuccess) {
+    // An out-of-memory restore can release its request and keep serving peers.
+    if (rc == cudaErrorMemoryAllocation && cudaPeekAtLastError() == rc)
+      cudaGetLastError();
+    size_t free_b = 0, total_b = 0;
+    cudaMemGetInfo(&free_b, &total_b);
+    cudaGetLastError();
+    snprintf(error_message, sizeof(error_message), "cudaMalloc(%zu bytes): %s (device %d, %zu MiB free)",
+             n * sizeof(float), cudaGetErrorString(rc), device, free_b >> 20);
+    return int(rc);
+  }
+  return 0;
+}
+
+// The caller of this entry point has checked physical headroom. Hand any
+// malloc refusal back to it so every retry gets a fresh physical measurement.
+extern "C" int ds_alloc_plain_f32_once(int device, float **out, size_t n) {
+  CUDA(cudaSetDevice(device));
+  ds_free_collect(device, 0);
+  return plain_f32_status(device, n, cudaMalloc(out, n * sizeof(float)));
+}
 extern "C" int ds_alloc_f32(int device, float **out, size_t n) {
   CUDA(cudaSetDevice(device));
   if (ds_async_transients()) {
@@ -433,18 +455,7 @@ extern "C" int ds_alloc_f32(int device, float **out, size_t n) {
     ds_free_collect(device, 1);
     rc = cudaMalloc(out, n * sizeof(float));
   }
-  if (rc != cudaSuccess) {
-    // An out-of-memory restore can release its request and keep serving peers.
-    if (rc == cudaErrorMemoryAllocation && cudaPeekAtLastError() == rc)
-      cudaGetLastError();
-    size_t free_b = 0, total_b = 0;
-    cudaMemGetInfo(&free_b, &total_b);
-    cudaGetLastError();
-    snprintf(error_message, sizeof(error_message), "cudaMalloc(%zu bytes): %s (device %d, %zu MiB free)",
-             n * sizeof(float), cudaGetErrorString(rc), device, free_b >> 20);
-    return int(rc);
-  }
-  return 0;
+  return plain_f32_status(device, n, rc);
 }
 // `DS4_PINNED_H2D` (default 1): small host-to-device uploads go through a
 // per-device pinned ring and a stream-ordered copy instead of a synchronous

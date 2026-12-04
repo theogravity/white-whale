@@ -64,6 +64,7 @@ extern "C" {
         mode: c_int,
     ) -> c_int;
     fn ds_alloc_f32(dev: c_int, out: *mut *mut f32, len: usize) -> c_int;
+    fn ds_alloc_plain_f32_once(dev: c_int, out: *mut *mut f32, len: usize) -> c_int;
     fn ds_fill_bytes(dev: c_int, ptr: *mut c_void, bytes: usize, value: c_int) -> c_int;
     fn ds_copy_f32(dev: c_int, dst: *mut f32, src: *const f32, len: usize, to_host: c_int)
         -> c_int;
@@ -438,6 +439,62 @@ fn transient_pool_limit(value: Result<String, std::env::VarError>) -> Result<usi
         .context("transient pool byte limit overflow")?
         / size_of::<f32>())
 }
+
+#[derive(Clone, Copy)]
+struct ScratchPreflight {
+    min_bytes: usize,
+    reserve_bytes: usize,
+    trace: bool,
+}
+
+impl ScratchPreflight {
+    fn from_env() -> Result<Option<Self>> {
+        if !crate::moe::switch("DS4_SCRATCH_PREFLIGHT", false)? {
+            return Ok(None);
+        }
+        let mib = |name: &str, default: usize| -> Result<usize> {
+            let value = match std::env::var(name) {
+                Ok(raw) => raw.parse::<usize>().with_context(|| format!("{name} must be a nonnegative integer"))?,
+                Err(std::env::VarError::NotPresent) => default,
+                Err(e) => return Err(e).with_context(|| format!("invalid {name}")),
+            };
+            value.checked_mul(1 << 20).with_context(|| format!("{name} overflows bytes"))
+        };
+        let min_bytes = mib("DS4_SCRATCH_PREFLIGHT_MIN_MIB", 64)?;
+        ensure!(min_bytes > 0, "DS4_SCRATCH_PREFLIGHT_MIN_MIB must be positive");
+        Ok(Some(Self {
+            min_bytes,
+            reserve_bytes: mib("DS4_SCRATCH_RECOVERY_MARGIN_MIB", 512)?,
+            trace: crate::moe::switch("DS4_SCRATCH_RECOVERY_TRACE", false)?,
+        }))
+    }
+
+    fn target(self, bytes: usize, pooled: bool) -> Result<Option<usize>> {
+        if pooled || bytes < self.min_bytes {
+            return Ok(None);
+        }
+        bytes.checked_add(self.reserve_bytes).map(Some)
+            .context("scratch size plus DS4_SCRATCH_RECOVERY_MARGIN_MIB overflows bytes")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScratchAttempt {
+    Initial,
+    Physical,
+}
+
+pub(crate) fn allocate_plain_scratch(mut attempt: impl FnMut(ScratchAttempt) -> Result<i32>) -> Result<()> {
+    let status = attempt(ScratchAttempt::Initial)?;
+    // Native code returns 2 for an actual malloc refusal. A pressure or
+    // device error must propagate without issuing another allocation.
+    if status == 2 {
+        checked(attempt(ScratchAttempt::Physical)?)
+    } else {
+        checked(status)
+    }
+}
+
 impl Pool {
     /// Free every idle allocation (keeps the peer index cache).
     pub(crate) fn trim(&mut self) -> usize {
@@ -480,6 +537,22 @@ impl Pool {
         }
         reclaimed
     }
+    /// The caller holds this pool's lock across the all-device drain and removal.
+    /// Prefer a single fitting buffer, otherwise release the largest one available.
+    pub(crate) fn reclaim_drained_plain(&mut self, missing: usize, free: impl FnOnce(*mut c_void) -> Result<()>) -> Result<Option<usize>> {
+        let needed = missing.div_ceil(size_of::<f32>());
+        let Some((index, _)) = self.idle.iter().enumerate().min_by_key(|(_, a)| {
+            if a.capacity >= needed { (false, a.capacity) } else { (true, usize::MAX - a.capacity) }
+        }) else { return Ok(None) };
+        let mut allocation = self.idle.swap_remove(index);
+        self.elements -= allocation.capacity;
+        let bytes = allocation.capacity * size_of::<f32>();
+        // A CUDA error may follow a submitted free. Never return this pointer
+        // to the pool or let its destructor issue a second free.
+        free(std::mem::replace(&mut allocation.ptr, ptr::null_mut()).cast())?;
+        Ok(Some(bytes))
+    }
+
     // A real OOM justifies waiting for a retired allocation and accepting a
     // larger size class. Keep the mutex across the reader fence and removal.
     fn reuse_after_oom(&mut self, len: usize, wait: impl FnOnce() -> Result<()>) -> Result<Option<Allocation>> {
@@ -804,6 +877,7 @@ pub struct Runtime {
     parallel: Option<parallel_dense::ParallelDense>,
     pub(crate) devices: [i32; 2],
     pools: HashMap<i32, Arc<Mutex<Pool>>>,
+    scratch_preflight: Option<ScratchPreflight>,
     vectors: HashMap<String, Dev>,
     matrices: HashMap<String, Matrix>,
     // Head-parallel prefill: upper output rows of grouped matrices on the peer.
@@ -828,6 +902,7 @@ impl Runtime {
         );
         crate::moe::recipe_prefill_enabled()?;
         crate::moe::tp2_prefill_enabled()?;
+        let scratch_preflight = ScratchPreflight::from_env()?;
         let mut weights = Weights::open(path)?;
         match std::env::var("DS4_DRAFTER").as_deref() {
             Ok("code") => weights.overlay_mtp(&path.join("drafter-code-k7"))?,
@@ -902,6 +977,7 @@ impl Runtime {
             packed: packed_dense(),
             parallel: None,
             pools,
+            scratch_preflight,
             vectors: HashMap::new(),
             matrices: HashMap::new(),
             upper_rows: HashMap::new(),
@@ -1059,6 +1135,55 @@ impl Runtime {
         }
         freed
     }
+
+    fn new_scratch(&mut self, len: usize, capacity: usize, pool: &Mutex<Pool>) -> Result<Allocation> {
+        let mut raw = ptr::null_mut();
+        let bytes = capacity.checked_mul(size_of::<f32>()).context("scratch buffer size overflow")?;
+        if let Some(policy) = self.scratch_preflight {
+            if let Some(target) = policy.target(bytes, async_transients())? {
+                allocate_plain_scratch(|attempt| {
+                    self.moe_cache.preflight_plain_scratch(self.device, pool, bytes, target, attempt, policy.trace)?;
+                    Ok(unsafe { ds_alloc_plain_f32_once(self.device, &mut raw, capacity) })
+                })?;
+                return Ok(Allocation { generation: 0, device: self.device, ptr: raw, capacity });
+            }
+        }
+        let optimistic = reserve_on_fail();
+        if !optimistic {
+            self.moe_cache.reserve_transient(self.device, bytes)?;
+        }
+        let mut status = unsafe { ds_alloc_f32(self.device, &mut raw, capacity) };
+        let mut recovered = None;
+        if status == 2 && async_transients() {
+            let mut pool = pool.lock().unwrap_or_else(|e| e.into_inner());
+            let idle = pool.elements * size_of::<f32>();
+            recovered = pool.reuse_after_oom(len, || {
+                ScratchFence::wait(self.device)
+            })?;
+            if let Some(a) = &recovered {
+                static REUSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let n = REUSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if n.is_power_of_two() {
+                    eprintln!("scratch OOM reuse_count={n} device={} requested_bytes={bytes} idle_bytes={idle} reused_bytes={}",
+                        self.device, a.capacity * size_of::<f32>());
+                }
+            } else {
+                let initial = unsafe { CStr::from_ptr(ds_dense_error()) }.to_string_lossy().into_owned();
+                let released = pool.trim_scratch_checked()?;
+                drop(pool);
+                eprintln!("scratch recovery: {initial}; idle_bytes={idle} released_bytes={released}");
+            }
+        } else if status == 2 && optimistic {
+            self.moe_cache.reserve_transient(self.device, bytes)?;
+            status = unsafe { ds_alloc_f32(self.device, &mut raw, capacity) };
+        }
+        if let Some(allocation) = recovered {
+            return Ok(allocation);
+        }
+        finish_transient_allocation(&mut self.moe_cache, self.device, capacity, &mut raw, status, "pooled-scratch")?;
+        Ok(Allocation { generation: 0, device: self.device, ptr: raw, capacity })
+    }
+
     pub fn buffer(&mut self, len: usize) -> Result<Dev> {
         fn buffer_fill() -> Option<c_int> {
             static FILL: std::sync::OnceLock<Option<c_int>> = std::sync::OnceLock::new();
@@ -1088,43 +1213,7 @@ impl Runtime {
                 len
             };
             alloc_trace(capacity);
-            let mut raw = ptr::null_mut();
-            let bytes = capacity * size_of::<f32>();
-            let optimistic = reserve_on_fail();
-            if !optimistic {
-                self.moe_cache.reserve_transient(self.device, bytes)?;
-            }
-            let mut status = unsafe { ds_alloc_f32(self.device, &mut raw, capacity) };
-            let mut recovered = None;
-            if status == 2 && async_transients() {
-                let mut pool = pool.lock().unwrap_or_else(|e| e.into_inner());
-                let idle = pool.elements * size_of::<f32>();
-                recovered = pool.reuse_after_oom(len, || {
-                    ScratchFence::wait(self.device)
-                })?;
-                if let Some(a) = &recovered {
-                    static REUSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                    let n = REUSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                    if n.is_power_of_two() {
-                        eprintln!("scratch OOM reuse_count={n} device={} requested_bytes={bytes} idle_bytes={idle} reused_bytes={}",
-                            self.device, a.capacity * size_of::<f32>());
-                    }
-                } else {
-                    let initial = unsafe { CStr::from_ptr(ds_dense_error()) }.to_string_lossy().into_owned();
-                    let released = pool.trim_scratch_checked()?;
-                    drop(pool);
-                    eprintln!("scratch recovery: {initial}; idle_bytes={idle} released_bytes={released}");
-                }
-            } else if status == 2 && optimistic {
-                self.moe_cache.reserve_transient(self.device, bytes)?;
-                status = unsafe { ds_alloc_f32(self.device, &mut raw, capacity) };
-            }
-            if let Some(allocation) = recovered {
-                allocation
-            } else {
-                finish_transient_allocation(&mut self.moe_cache, self.device, capacity, &mut raw, status, "pooled-scratch")?;
-                Allocation { generation: 0, device: self.device, ptr: raw, capacity }
-            }
+            self.new_scratch(len, capacity, &pool)?
         };
         // `DS4_BUFFER_FILL=zero|nan` (diagnostic): overwrite every handed-out
         // transient so results cannot depend on stale pool contents.
@@ -2105,6 +2194,34 @@ impl Drop for Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_preflight_checks_new_plain_capacity_including_size_class_rounding() {
+        let mib = 1 << 20;
+        let policy = ScratchPreflight { min_bytes: 64 * mib, reserve_bytes: 512 * mib, trace: false };
+        assert_eq!(policy.target(64 * mib - 1, false).unwrap(), None);
+        assert_eq!(policy.target(64 * mib, false).unwrap(), Some(576 * mib));
+        assert_eq!(policy.target(358 * mib, false).unwrap(), Some(870 * mib));
+        assert_eq!(policy.target(358 * mib, true).unwrap(), None);
+        assert!(policy.target(usize::MAX, false).is_err());
+        let len = 64 * mib / size_of::<f32>() - 1;
+        assert_eq!(policy.target(class_capacity(len) * size_of::<f32>(), false).unwrap(), Some(576 * mib));
+    }
+
+    #[test]
+    fn scratch_preflight_reclaims_a_fitting_idle_buffer_and_does_not_retry_a_failed_free() {
+        let mut pool = Pool::default();
+        for capacity in [20, 40, 10] {
+            pool.idle.push(Allocation { device: 0, generation: 0, ptr: ptr::null_mut(), capacity });
+            pool.elements += capacity;
+        }
+        assert_eq!(pool.reclaim_drained_plain(41, |_| Ok(())).unwrap(), Some(80));
+        assert_eq!(pool.elements, 50);
+        assert!(pool.reclaim_drained_plain(200, |_| anyhow::bail!("failed free")).is_err());
+        assert_eq!((pool.elements, pool.idle.len(), pool.idle[0].capacity), (10, 1, 10));
+        assert_eq!(pool.reclaim_drained_plain(200, |_| Ok(())).unwrap(), Some(40));
+        assert_eq!(pool.reclaim_drained_plain(200, |_| panic!("no pointer to free")).unwrap(), None);
+    }
 
     #[test]
     fn validates_transient_limit_in_bytes() {
