@@ -966,6 +966,7 @@ impl Drop for PendingSlot {
 unsafe impl Send for DeviceCache {}
 
 struct DeviceCache {
+    kernel_scratch_preflight: Option<crate::runtime::ScratchPreflight>,
     execution_devices: Vec<i32>,
     idle_pool: Option<IdlePool>,
     device: i32,
@@ -1091,6 +1092,7 @@ impl DeviceCache {
         };
         let recipe_prefill = recipe_prefill_enabled()?;
         Ok(Self {
+            kernel_scratch_preflight: crate::runtime::ScratchPreflight::from_env("DS4_KERNEL_SCRATCH_PREFLIGHT")?,
             execution_devices: vec![device],
             idle_pool: None,
             recipe_prefill,
@@ -1335,9 +1337,7 @@ impl DeviceCache {
             self.scratch_bytes = 0;
         }
         let mut raw = ptr::null_mut();
-        self.allocation("kernel-scratch", bytes, group_start, || unsafe {
-            cudaMalloc(&mut raw, bytes)
-        })?;
+        self.allocate_kernel_scratch(bytes, group_start, || unsafe { cudaMalloc(&mut raw, bytes) })?;
         self.scratch = raw as usize;
         self.scratch_bytes = bytes;
         Ok(())

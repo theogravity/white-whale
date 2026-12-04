@@ -441,15 +441,15 @@ fn transient_pool_limit(value: Result<String, std::env::VarError>) -> Result<usi
 }
 
 #[derive(Clone, Copy)]
-struct ScratchPreflight {
+pub(crate) struct ScratchPreflight {
     min_bytes: usize,
     reserve_bytes: usize,
-    trace: bool,
+    pub(crate) trace: bool,
 }
 
 impl ScratchPreflight {
-    fn from_env() -> Result<Option<Self>> {
-        if !crate::moe::switch("DS4_SCRATCH_PREFLIGHT", false)? {
+    pub(crate) fn from_env(switch: &str) -> Result<Option<Self>> {
+        if !crate::moe::switch(switch, false)? {
             return Ok(None);
         }
         let mib = |name: &str, default: usize| -> Result<usize> {
@@ -469,7 +469,7 @@ impl ScratchPreflight {
         }))
     }
 
-    fn target(self, bytes: usize, pooled: bool) -> Result<Option<usize>> {
+    pub(crate) fn target(self, bytes: usize, pooled: bool) -> Result<Option<usize>> {
         if pooled || bytes < self.min_bytes {
             return Ok(None);
         }
@@ -902,7 +902,7 @@ impl Runtime {
         );
         crate::moe::recipe_prefill_enabled()?;
         crate::moe::tp2_prefill_enabled()?;
-        let scratch_preflight = ScratchPreflight::from_env()?;
+        let scratch_preflight = ScratchPreflight::from_env("DS4_SCRATCH_PREFLIGHT")?;
         let mut weights = Weights::open(path)?;
         match std::env::var("DS4_DRAFTER").as_deref() {
             Ok("code") => weights.overlay_mtp(&path.join("drafter-code-k7"))?,
