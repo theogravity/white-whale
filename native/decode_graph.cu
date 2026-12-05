@@ -10,21 +10,57 @@
 // the graph; the caller then runs the segment eagerly. Replays launch into the
 // legacy stream, so they are ordered with the surrounding eager work exactly
 // like the kernels they replace.
+//
+// Strict mode (`DS4_DECODE_GRAPH_STRICT`, default 1): the capture stream is a
+// *blocking* stream, so a launch that bypasses `ds_stream()` and goes to the
+// legacy stream while recording fails with cudaErrorStreamCaptureImplicit and
+// invalidates the capture, instead of running once at capture time and being
+// silently missing from every replay. This assumes no other host thread
+// enqueues legacy-stream work on the device during the (microseconds-long)
+// recording; the engine's CUDA work runs on the single inference worker.
+// `DS4_DECODE_GRAPH_STRICT=0` records on a non-blocking stream instead.
+//
+// The capture stream is created unregistered (plain cudaStreamCreate, not
+// ds_create_stream): it never executes work, so the allocator's lifetime
+// fences need not join it, no other thread records into it, and recording
+// therefore does not hold the lifetime mutex while Rust host code runs (that
+// lock is not reentrant: a tracked free on this thread would deadlock).
 #include "stream.cuh"
 #include <cstdio>
-#include <mutex>
+#include <cstdlib>
 
 extern "C" unsigned long long ds_dense_scratch_epoch();
 
 namespace {
 struct CaptureState {
     cudaStream_t stream[16] = {};
-    // Allocator retirement must not record into an in-progress capture (the
-    // same rule as the MoE group graphs, native/moe.cu graph_run).
-    std::unique_lock<std::mutex> lifetime;
     int device = -1;
 };
 thread_local CaptureState capture_state;
+bool strict() {
+    static const bool on = [] {
+        const char *v = std::getenv("DS4_DECODE_GRAPH_STRICT");
+        return !v || v[0] != '0';
+    }();
+    return on;
+}
+// Errors a failed recording leaves behind; anything else is not ours to clear.
+bool capture_error(cudaError_t e) {
+    switch (e) {
+    case cudaErrorStreamCaptureUnsupported:
+    case cudaErrorStreamCaptureInvalidated:
+    case cudaErrorStreamCaptureMerge:
+    case cudaErrorStreamCaptureUnmatched:
+    case cudaErrorStreamCaptureUnjoined:
+    case cudaErrorStreamCaptureIsolation:
+    case cudaErrorStreamCaptureImplicit:
+    case cudaErrorStreamCaptureWrongThread:
+    case cudaErrorCapturedEvent:
+        return true;
+    default:
+        return false;
+    }
+}
 }
 
 // Begin recording on `device` for this thread. On success every
@@ -38,19 +74,14 @@ extern "C" int ds_dg_capture_begin(int device) {
     if (current != device) return int(cudaErrorInvalidDevice);
     cudaStream_t &stream = capture_state.stream[device];
     if (!stream) {
-        rc = ds_create_stream(&stream, cudaStreamNonBlocking);
+        rc = cudaStreamCreateWithFlags(&stream, strict() ? cudaStreamDefault : cudaStreamNonBlocking);
         if (rc != cudaSuccess) {
             stream = nullptr;
             return int(rc);
         }
     }
-    if (ds_track_streams())
-        capture_state.lifetime = std::unique_lock<std::mutex>(ds_lifetime_mutex());
     rc = cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal);
-    if (rc != cudaSuccess) {
-        if (capture_state.lifetime.owns_lock()) capture_state.lifetime.unlock();
-        return int(rc);
-    }
+    if (rc != cudaSuccess) return int(rc);
     ds_capture_streams[device] = stream;
     capture_state.device = device;
     return 0;
@@ -70,16 +101,15 @@ extern "C" int ds_dg_capture_end(int instantiate, void **exec, size_t *nodes) {
     capture_state.device = -1;
     cudaGraph_t graph = nullptr;
     auto rc = cudaStreamEndCapture(stream, &graph);
-    if (capture_state.lifetime.owns_lock()) capture_state.lifetime.unlock();
     // A capture-time failure (prohibited call, invalidated sequence) is not
-    // sticky; clear it so the eager fallback starts from a clean error state.
-    cudaGetLastError();
+    // sticky; clear only that kind so the eager fallback starts clean and an
+    // unrelated pending error still reaches its owner.
+    if (capture_error(cudaPeekAtLastError())) cudaGetLastError();
     if (rc == cudaSuccess && graph && nodes) cudaGraphGetNodes(graph, nullptr, nodes);
     if (rc == cudaSuccess && instantiate && graph) {
         cudaGraphExec_t instance = nullptr;
         rc = cudaGraphInstantiate(&instance, graph, 0);
         if (rc == cudaSuccess) *exec = instance;
-        else cudaGetLastError();
     }
     if (graph) cudaGraphDestroy(graph);
     return int(rc);

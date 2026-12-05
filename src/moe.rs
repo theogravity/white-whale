@@ -746,6 +746,7 @@ impl MoeCache {
     }
 
     fn reserve_storage(&mut self, device: i32, bytes: usize, pooled: bool, scratch_oom_target: Option<usize>) -> Result<()> {
+        ensure!(!crate::decode_graph::capturing(), "memory reservation inside a decode graph recording");
         let target = scratch_oom_target.unwrap_or_else(|| bytes.saturating_add(TRANSIENT_MARGIN));
         let pool = self.reclaimable.get(&device).and_then(|p| p.upgrade());
         let cache = self.devices.get_mut(&device);
@@ -1845,6 +1846,7 @@ impl DeviceCache {
         capacity: usize,
         group_start: u64,
     ) -> Result<usize> {
+        ensure!(!crate::decode_graph::capturing(), "expert acquire inside a decode graph recording");
         self.acquire_for_group(weights, key, capacity, group_start, false)
     }
 
@@ -3562,6 +3564,14 @@ fn forward_resident<const E: usize, const K: usize>(
         .scores(batch * K * 2)?
         .to_vec();
     drop(wait_range);
+    if let (Some(_), Layer::Backbone(index)) = (&entry, layer) {
+        if crate::decode_graph::verify() {
+            // Synchronous copy on the legacy stream, behind the replay.
+            let view = rt.borrow_dev(primary_id, packed, batch * K * 2);
+            let synchronous = rt.to_host(&view)?;
+            crate::decode_graph::verify_routes(index, &packed_host, &synchronous);
+        }
+    }
     crate::runtime::phase::add(crate::runtime::phase::ROUTER_WAIT, t);
     let acquire_range = crate::runtime::phase::range(c"res_acquire");
     let t = crate::runtime::phase::start();

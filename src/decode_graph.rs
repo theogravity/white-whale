@@ -47,11 +47,24 @@ fn cuda(code: i32, what: &str) -> Result<()> {
 const CONTROLS: usize = 24;
 /// Hyper-connection streams per row (`h` holds `4 * DIM` floats per row).
 const STREAMS: usize = 4;
-/// Arena elements per bucket row for the segment's transients: hc
-/// projection (24), FFN input (DIM), inverse norm (1, fused residual), router
-/// logits (384), packed routes (12), shared w1/w3 outputs (2 x 2304) and w2
-/// output (DIM) = 15,269, rounded up.
+/// Per-row arena transients of the segment, in allocation order
+/// (`moe::graph_ffn_segment`): FFN input (DIM), inverse norm (1, fused
+/// residual), hc projection (24), router logits (384), packed routes (12),
+/// shared w1/w3 outputs (2 x 2304) and w2 output (DIM). The unfused residual
+/// allocates the projection before the input and no inverse norm (smaller).
+const SEGMENT_TRANSIENTS: [usize; 8] = [DIM, 1, CONTROLS, 384, 12, 2304, 2304, DIM];
+/// Arena elements per bucket row for the segment's transients (15,269 by
+/// the list above), rounded up.
 const SCRATCH_PER_ROW: usize = 16384;
+/// Scratch a bucket needs with per-allocation alignment (checked before a
+/// segment runs, so the cursor cannot run out halfway through).
+fn segment_elements(bucket: usize) -> usize {
+    SEGMENT_TRANSIENTS
+        .iter()
+        .map(|t| (bucket * t).next_multiple_of(ALIGN))
+        .sum::<usize>()
+        + ALIGN
+}
 /// Per-allocation alignment (elements): 256 bytes, like `cudaMalloc`.
 const ALIGN: usize = 64;
 /// Capture attempts per key before the key stays eager for the process.
@@ -119,28 +132,40 @@ fn bucket_for(rows: usize, buckets: &[usize], switches: &[usize]) -> Option<usiz
 pub(crate) enum Reason {
     /// The step has more rows than the largest bucket.
     RowsOverMax,
-    /// The step does not run the resident decode path (prefill, two homes,
-    /// fused residual, MoE group graphs, a plain multi-row decode, ...).
+    /// `forward_layers` step that is not a resident decode step: prefill or a
+    /// mixed batch, a decoder skip, bounded replay, BF16 streams, a plain
+    /// multi-row decode, or an MoE configuration without the resident path
+    /// (`DS4_MOE_CUDA_GRAPH=1`, no GPU dispatch/slot table, unfused or
+    /// unstaged experts). Two-home steps (`DS4_HOMES=2` with sessions on both
+    /// homes) run `forward_layers_lanes` and are never planned or counted.
     Ineligible,
     /// The key's first sighting: ran eagerly to warm caches and scratch.
     Warmup,
-    /// Recording failed (a synchronous or allocating call inside the
-    /// segment); the segment ran eagerly.
+    /// Recording failed (a synchronous, allocating or legacy-stream call
+    /// inside the segment); the segment ran eagerly.
     CaptureFailed,
     /// Every capture attempt for this key failed; it stays eager.
     CaptureDisabled,
-    /// A captured address moved (dense scratch, router read-back buffer):
-    /// the graph was dropped and will be recaptured.
+    /// A captured address moved (dense scratch, router read-back buffer),
+    /// before a replay or during a recording: the graph was dropped and the
+    /// key will be recaptured.
     Stale,
     /// The MoE layer did not take the resident path and recomputed the
     /// router and shared expert itself.
     EntryUnused,
-    /// The graph limit is reached; the segment ran eagerly.
+    /// `DS4_DECODE_GRAPH_MAX` executable graphs are held; ran eagerly.
     GraphLimit,
+    /// The step's inputs are not where a graph expects them (the arena could
+    /// not be allocated or adopted, or the bucket does not fit it); the
+    /// original eager FFN entry ran.
+    InputMismatch,
+    /// A recording's node count differs from the first recording's (the
+    /// segment has the same launches for every layer and bucket): discarded.
+    NodeMismatch,
 }
 
 impl Reason {
-    const ALL: [Reason; 8] = [
+    const ALL: [Reason; 10] = [
         Reason::RowsOverMax,
         Reason::Ineligible,
         Reason::Warmup,
@@ -149,6 +174,8 @@ impl Reason {
         Reason::Stale,
         Reason::EntryUnused,
         Reason::GraphLimit,
+        Reason::InputMismatch,
+        Reason::NodeMismatch,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -160,6 +187,8 @@ impl Reason {
             Reason::Stale => "stale",
             Reason::EntryUnused => "entry_unused",
             Reason::GraphLimit => "graph_limit",
+            Reason::InputMismatch => "input_mismatch",
+            Reason::NodeMismatch => "node_mismatch",
         }
     }
 }
@@ -169,7 +198,10 @@ static CAPTURES: AtomicU64 = AtomicU64::new(0);
 static REAL_ROWS: AtomicU64 = AtomicU64::new(0);
 static PADDED_ROWS: AtomicU64 = AtomicU64::new(0);
 static GRAPHS: AtomicU64 = AtomicU64::new(0);
-static FALLBACKS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+static NODES: AtomicU64 = AtomicU64::new(0);
+static VERIFIED: AtomicU64 = AtomicU64::new(0);
+static VERIFY_MISMATCHES: AtomicU64 = AtomicU64::new(0);
+static FALLBACKS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
 
 /// Counted per layer segment (40 per decode step).
 pub(crate) fn fallback(reason: Reason) {
@@ -184,9 +216,15 @@ pub(crate) struct Stats {
     graph_captures: u64,
     /// Executable graphs currently held.
     graphs: u64,
+    /// Node count of the first recording (every recording must match).
+    graph_nodes: u64,
     /// Rows of the replayed/warmed segments before and after bucket padding.
     real_rows: u64,
     padded_rows: u64,
+    /// `DS4_DECODE_GRAPH_VERIFY=1`: route read-backs compared against a
+    /// synchronous copy, and how many differed.
+    routes_verified: u64,
+    routes_mismatched: u64,
     /// Layer segments that ran eagerly, by reason.
     graph_fallbacks: BTreeMap<&'static str, u64>,
 }
@@ -200,13 +238,54 @@ pub(crate) fn stats() -> Option<Stats> {
         graph_replays: REPLAYS.load(Relaxed),
         graph_captures: CAPTURES.load(Relaxed),
         graphs: GRAPHS.load(Relaxed),
+        graph_nodes: NODES.load(Relaxed),
         real_rows: REAL_ROWS.load(Relaxed),
         padded_rows: PADDED_ROWS.load(Relaxed),
+        routes_verified: VERIFIED.load(Relaxed),
+        routes_mismatched: VERIFY_MISMATCHES.load(Relaxed),
         graph_fallbacks: Reason::ALL
             .iter()
             .map(|&r| (r.name(), FALLBACKS[r as usize].load(Relaxed)))
             .collect(),
     })
+}
+
+thread_local! {
+    static CAPTURING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this thread is recording a decode graph. Host entry points that
+/// would allocate, free, reserve, upload or evict check it and fail (failing
+/// the capture, so the segment runs eagerly) before any native call: those
+/// calls are illegal inside a capture and some take the allocator's
+/// non-reentrant lifetime mutex.
+pub(crate) fn capturing() -> bool {
+    CAPTURING.with(|c| c.get())
+}
+
+#[cfg(test)]
+pub(crate) fn set_capturing_for_test(on: bool) {
+    CAPTURING.with(|c| c.set(on));
+}
+
+/// `DS4_DECODE_GRAPH_VERIFY=1` (debug): after each replayed layer's router
+/// wait, compare the pinned read-back the graph's external event released
+/// with a synchronous copy of the routes.
+pub(crate) fn verify() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("DS4_DECODE_GRAPH_VERIFY").as_deref() == Ok("1"))
+}
+
+pub(crate) fn verify_routes(layer: usize, released: &[f32], synchronous: &[f32]) {
+    VERIFIED.fetch_add(1, Relaxed);
+    let same = released.len() == synchronous.len()
+        && released.iter().zip(synchronous).all(|(a, b)| a.to_bits() == b.to_bits());
+    if !same {
+        let n = VERIFY_MISMATCHES.fetch_add(1, Relaxed);
+        if n < 20 {
+            eprintln!("decode graph route read-back mismatch at layer {layer}");
+        }
+    }
 }
 
 /// Bump allocator over an arena's scratch region (see `Runtime::buffer`).
@@ -310,13 +389,24 @@ pub(crate) struct DecodeGraphs {
     entry: Option<FfnEntry>,
 }
 
-impl Drop for DecodeGraphs {
-    fn drop(&mut self) {
+impl DecodeGraphs {
+    /// Destroy every executable graph. `Runtime` calls this before its dense
+    /// contexts and the expert cache (router read-back buffer and event, which
+    /// the graphs reference) are torn down.
+    pub(crate) fn release(&mut self) {
+        self.entry = None;
         for (key, slot) in self.graphs.drain() {
             if let Slot::Ready { exec, .. } = slot {
                 unsafe { ds_dg_destroy(key.0, exec) };
+                GRAPHS.fetch_sub(1, Relaxed);
             }
         }
+    }
+}
+
+impl Drop for DecodeGraphs {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -381,19 +471,33 @@ pub(crate) enum Part {
 /// Move a step-lifetime activation into the fixed arena of the current
 /// device and return a borrowed view of its `rows` rows. Rows up to the
 /// bucket are zeroed (with the attention-output padding when `part` is `H`),
-/// so padded rows compute on zeros.
+/// so padded rows compute on zeros. If the arena is unavailable the
+/// activation is returned unchanged; `ffn_entry` then sees inputs outside the
+/// arena and runs the eager FFN entry (`input_mismatch`). CUDA errors from the
+/// copies are real faults and propagate.
 pub(crate) fn adopt(rt: &mut Runtime, src: Dev, part: Part, rows: usize, bucket: usize) -> Result<Dev> {
     let device = rt.device;
-    ensure!(src.device() == device, "adopting an activation from another device");
-    let (ptr, width, y) = {
-        let a = arena(rt, device)?;
-        ensure!(bucket <= a.rows, "bucket {bucket} exceeds the arena ({})", a.rows);
-        match part {
-            Part::H => (a.h, STREAMS * DIM, Some(a.y)),
-            Part::Mix => (a.mix, CONTROLS, None),
+    let width = match part {
+        Part::H => STREAMS * DIM,
+        Part::Mix => CONTROLS,
+    };
+    if src.device() != device || src.len() != rows * width || rows > bucket {
+        return Ok(src);
+    }
+    let (ptr, y) = match arena(rt, device) {
+        Ok(a) if bucket <= a.rows => match part {
+            Part::H => (a.h, Some(a.y)),
+            Part::Mix => (a.mix, None),
+        },
+        Ok(_) => return Ok(src),
+        Err(e) => {
+            static N: AtomicU64 = AtomicU64::new(0);
+            if N.fetch_add(1, Relaxed) < 5 {
+                eprintln!("decode graph arena unavailable on device {device}: {e:#}");
+            }
+            return Ok(src);
         }
     };
-    ensure!(src.len() == rows * width, "unexpected activation shape");
     unsafe {
         // A same-device layer-20 "move" (one home) hands back the arena view.
         if src.as_ptr() != ptr.cast_const() {
@@ -416,8 +520,8 @@ fn fingerprint(rt: &mut Runtime, device: i32) -> Result<Fingerprint> {
     })
 }
 
-/// Run the segment with the arena cursor set; `capture` records it instead
-/// of executing (the caller launches the instantiated graph).
+/// Run the segment with the arena cursor set (recorded instead of executed
+/// while a capture is open; the caller then launches the instantiated graph).
 fn run_segment(rt: &mut Runtime, layer: usize, bucket: usize) -> Result<Outputs> {
     let device = rt.device;
     let (h, mix, y, scratch, scratch_len) = {
@@ -446,17 +550,50 @@ fn run_segment(rt: &mut Runtime, layer: usize, bucket: usize) -> Result<Outputs>
     })
 }
 
-/// `DS4_DECODE_GRAPH_TRACE=1`: log every capture with its node count (a
-/// layer's count must not change between buckets: a launch that bypassed
-/// `ds_stream()` would run at capture time and be missing from the graph).
+/// Record the segment. Returns the outputs and the executable graph with
+/// its node count, or the recording error (the GPU executed nothing).
+fn record(rt: &mut Runtime, layer: usize, bucket: usize) -> Result<(Outputs, *mut c_void, usize)> {
+    let device = rt.device;
+    cuda(unsafe { ds_dg_capture_begin(device) }, "capture begin")?;
+    CAPTURING.with(|c| c.set(true));
+    let recorded = run_segment(rt, layer, bucket);
+    CAPTURING.with(|c| c.set(false));
+    let mut exec = std::ptr::null_mut();
+    let mut nodes = 0;
+    let ended = unsafe { ds_dg_capture_end(recorded.is_ok().into(), &mut exec, &mut nodes) };
+    // Pool returns deferred while recording (none are expected: the segment
+    // only touches the arena).
+    crate::runtime::release_capture_drops();
+    if trace() {
+        eprintln!(
+            "decode-graph capture device {device} layer {layer} bucket {bucket} nodes {nodes} status {ended} ok {}",
+            recorded.is_ok()
+        );
+    }
+    match recorded {
+        Ok(outputs) if ended == 0 && !exec.is_null() => Ok((outputs, exec, nodes)),
+        Ok(_) => {
+            if !exec.is_null() {
+                unsafe { ds_dg_destroy(device, exec) };
+            }
+            anyhow::bail!("end-capture error {ended}")
+        }
+        Err(e) => Err(e.context(format!("end-capture status {ended}"))),
+    }
+}
+
+/// `DS4_DECODE_GRAPH_TRACE=1`: log every capture with its node count. The
+/// count must equal `graph_nodes` in `/metrics` (`node_mismatch` otherwise);
+/// with `DS4_DECODE_GRAPH_STRICT=1` (default) a launch that bypasses
+/// `ds_stream()` fails the recording instead of going missing.
 fn trace() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("DS4_DECODE_GRAPH_TRACE").as_deref() == Ok("1"))
 }
 
 /// `DS4_DECODE_GRAPH_MAX` (default 2048): executable graphs held at once.
-fn graph_limit() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+fn graph_limit() -> u64 {
+    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *N.get_or_init(|| {
         std::env::var("DS4_DECODE_GRAPH_MAX")
             .ok()
@@ -465,98 +602,156 @@ fn graph_limit() -> usize {
     })
 }
 
+/// The unchanged eager FFN entry of `forward_layers` (no graph, no entry).
+fn eager_entry(
+    rt: &mut Runtime,
+    layer: usize,
+    h: &mut Dev,
+    y: Dev,
+    mix: &mut Dev,
+    rows: usize,
+) -> Result<Dev> {
+    use crate::model::residual;
+    let stem = format!("layers.{layer}");
+    if residual::fuse_residual() {
+        residual::expand_prepare(rt, &stem, "ffn", h, &y, mix, rows)
+    } else {
+        residual::expand(rt, h, &y, mix, rows)?;
+        residual::prepare(rt, &stem, "ffn", h, mix, rows)
+    }
+}
+
 /// Expand the attention output into the streams, prepare the FFN input and
 /// run the router and shared expert for `layer` on the current device:
 /// replayed from a graph when possible, else eagerly (same kernels, same
-/// order). Returns a borrowed view of the FFN input; `moe::forward` for the
-/// same layer and input picks up the router and shared-expert results.
+/// order). Returns the FFN input; for a graph or arena run, `moe::forward`
+/// for the same layer and input picks up the router and shared-expert
+/// results. Inputs outside the arena run the original eager entry.
 pub(crate) fn ffn_entry(
     rt: &mut Runtime,
     layer: usize,
-    h: &Dev,
+    h: &mut Dev,
     y: Dev,
+    mix: &mut Dev,
     rows: usize,
     bucket: usize,
 ) -> Result<Dev> {
     let device = rt.device;
-    let (arena_h, arena_y) = {
-        let a = arena(rt, device)?;
-        (a.h, a.y)
+    rt.decode_graphs.entry = None;
+    let arena = rt
+        .decode_graphs
+        .arenas
+        .get(&device)
+        .map(|a| (a.h, a.mix, a.y, a.rows, a.scratch_len));
+    let fits = arena.is_some_and(|(ah, am, _, arows, scratch_len)| {
+        h.as_ptr() == ah.cast_const()
+            && mix.as_ptr() == am.cast_const()
+            && h.len() == rows * STREAMS * DIM
+            && mix.len() == rows * CONTROLS
+            && y.len() == rows * DIM
+            && y.device() == device
+            && bucket <= arows
+            && segment_elements(bucket) <= scratch_len
+    });
+    let Some((_, _, arena_y, _, _)) = arena.filter(|_| fits) else {
+        fallback(Reason::InputMismatch);
+        return eager_entry(rt, layer, h, y, mix, rows);
     };
-    ensure!(
-        h.as_ptr() == arena_h.cast_const() && y.len() == rows * DIM && y.device() == device,
-        "decode graph inputs are not in the arena"
-    );
     cuda(
         unsafe { ds_dg_copy(arena_y.cast(), y.as_ptr().cast(), rows * DIM * 4) },
         "attention output copy",
     )?;
     drop(y);
-    rt.decode_graphs.entry = None;
     let key = (device, layer, bucket, rt.verification);
+    // Before the slot leaves the map: nothing below may return early while
+    // it holds an executable graph.
+    let current = fingerprint(rt, device)?;
     let slot = rt.decode_graphs.graphs.remove(&key);
     let (outputs, slot) = match slot {
-        Some(Slot::Ready { exec, fingerprint: f, outputs }) => {
-            if f == fingerprint(rt, device)? {
-                cuda(unsafe { ds_dg_launch(exec) }, "graph launch")?;
-                REPLAYS.fetch_add(1, Relaxed);
-                (outputs, Slot::Ready { exec, fingerprint: f, outputs })
-            } else {
+        Some(Slot::Ready { exec, fingerprint, outputs }) if fingerprint == current => {
+            if let Err(e) = cuda(unsafe { ds_dg_launch(exec) }, "graph launch") {
                 unsafe { ds_dg_destroy(device, exec) };
                 GRAPHS.fetch_sub(1, Relaxed);
-                fallback(Reason::Stale);
-                (run_segment(rt, layer, bucket)?, Slot::Warm { failures: 0 })
+                return Err(e);
             }
+            REPLAYS.fetch_add(1, Relaxed);
+            (outputs, Slot::Ready { exec, fingerprint, outputs })
         }
-        Some(Slot::Warm { failures }) if rt.decode_graphs.graphs.len() >= graph_limit() => {
+        Some(Slot::Ready { exec, .. }) => {
+            // Destroying synchronizes the device's legacy stream (a replay of
+            // this graph may still be queued).
+            unsafe { ds_dg_destroy(device, exec) };
+            GRAPHS.fetch_sub(1, Relaxed);
+            fallback(Reason::Stale);
+            (run_segment(rt, layer, bucket)?, Slot::Warm { failures: 0 })
+        }
+        Some(Slot::Warm { failures }) if GRAPHS.load(Relaxed) >= graph_limit() => {
             fallback(Reason::GraphLimit);
             (run_segment(rt, layer, bucket)?, Slot::Warm { failures })
         }
-        Some(Slot::Warm { failures }) => {
-            let f = fingerprint(rt, device)?;
-            let began = unsafe { ds_dg_capture_begin(device) };
-            let recorded = if began == 0 {
-                run_segment(rt, layer, bucket)
-            } else {
-                Err(anyhow::anyhow!("capture begin failed (CUDA error {began})"))
-            };
-            let mut exec = std::ptr::null_mut();
-            let mut nodes = 0;
-            let ended = if began == 0 {
-                unsafe { ds_dg_capture_end(recorded.is_ok().into(), &mut exec, &mut nodes) }
-            } else {
-                began
-            };
-            if trace() {
-                eprintln!(
-                    "decode-graph capture device {device} layer {layer} rows {rows} bucket {bucket} nodes {nodes} status {ended} ok {}",
-                    recorded.is_ok()
-                );
-            }
-            match recorded {
-                Ok(outputs) if ended == 0 && !exec.is_null() && f == fingerprint(rt, device)? => {
-                    cuda(unsafe { ds_dg_launch(exec) }, "first graph launch")?;
-                    CAPTURES.fetch_add(1, Relaxed);
-                    GRAPHS.fetch_add(1, Relaxed);
-                    (outputs, Slot::Ready { exec, fingerprint: f, outputs })
+        Some(Slot::Warm { failures }) => match record(rt, layer, bucket) {
+            Ok((outputs, exec, nodes)) => {
+                let expected = match NODES.compare_exchange(0, nodes as u64, Relaxed, Relaxed) {
+                    Ok(_) => nodes as u64,
+                    Err(first) => first,
+                };
+                let after = fingerprint(rt, device);
+                let reason = match &after {
+                    _ if nodes as u64 != expected => Some(Reason::NodeMismatch),
+                    Ok(f) if *f != current => Some(Reason::Stale),
+                    _ => None,
+                };
+                if after.is_err() || reason.is_some() {
+                    unsafe { ds_dg_destroy(device, exec) };
                 }
-                other => {
-                    if !exec.is_null() {
-                        unsafe { ds_dg_destroy(device, exec) };
+                let after = match after {
+                    Ok(f) => f,
+                    Err(e) => {
+                        rt.decode_graphs.graphs.insert(key, Slot::Warm { failures });
+                        return Err(e);
                     }
-                    report_capture_failure(layer, bucket, ended, other.err());
-                    fallback(Reason::CaptureFailed);
-                    let outputs = run_segment(rt, layer, bucket)?;
-                    let failures = failures + 1;
-                    let next = if failures >= CAPTURE_ATTEMPTS {
-                        Slot::Eager
-                    } else {
-                        Slot::Warm { failures }
-                    };
-                    (outputs, next)
+                };
+                match reason {
+                    None => {
+                        if let Err(e) = cuda(unsafe { ds_dg_launch(exec) }, "first graph launch") {
+                            unsafe { ds_dg_destroy(device, exec) };
+                            rt.decode_graphs.graphs.insert(key, Slot::Warm { failures });
+                            return Err(e);
+                        }
+                        CAPTURES.fetch_add(1, Relaxed);
+                        GRAPHS.fetch_add(1, Relaxed);
+                        (outputs, Slot::Ready { exec, fingerprint: after, outputs })
+                    }
+                    Some(reason) => {
+                        if reason == Reason::NodeMismatch {
+                            eprintln!(
+                                "decode graph node mismatch: layer {layer} bucket {bucket} nodes {nodes}, first recording {expected}"
+                            );
+                        }
+                        fallback(reason);
+                        let outputs = run_segment(rt, layer, bucket)?;
+                        let next = if reason == Reason::NodeMismatch {
+                            Slot::Eager
+                        } else {
+                            Slot::Warm { failures }
+                        };
+                        (outputs, next)
+                    }
                 }
             }
-        }
+            Err(e) => {
+                report_capture_failure(layer, bucket, e);
+                fallback(Reason::CaptureFailed);
+                let outputs = run_segment(rt, layer, bucket)?;
+                let failures = failures + 1;
+                let next = if failures >= CAPTURE_ATTEMPTS {
+                    Slot::Eager
+                } else {
+                    Slot::Warm { failures }
+                };
+                (outputs, next)
+            }
+        },
         Some(Slot::Eager) => {
             fallback(Reason::CaptureDisabled);
             (run_segment(rt, layer, bucket)?, Slot::Eager)
@@ -583,13 +778,10 @@ pub(crate) fn ffn_entry(
     Ok(rt.borrow_dev(device, at(outputs.x), rows * DIM))
 }
 
-fn report_capture_failure(layer: usize, bucket: usize, ended: i32, error: Option<anyhow::Error>) {
+fn report_capture_failure(layer: usize, bucket: usize, error: anyhow::Error) {
     static N: AtomicU64 = AtomicU64::new(0);
     if N.fetch_add(1, Relaxed) < 20 {
-        match error {
-            Some(e) => eprintln!("decode graph capture failed: layer {layer} rows {bucket}: {e:#} (end {ended})"),
-            None => eprintln!("decode graph capture failed: layer {layer} rows {bucket}: end-capture error {ended}"),
-        }
+        eprintln!("decode graph capture failed: layer {layer} bucket {bucket}: {error:#}");
     }
 }
 
@@ -653,18 +845,20 @@ mod tests {
         assert_eq!(layout[0], rows * STREAMS * DIM);
         // Segment transients for one bucket fit the scratch region with
         // per-allocation alignment.
-        // Fused residual: FFN input, inverse norm, hc projection; then the
-        // router logits, packed routes and the shared expert's w1/w3/w2.
-        let transients = [DIM, 1, CONTROLS, 384, 12, 2304, 2304, DIM];
+        // The segment's per-row transients (fused residual, the larger form).
+        assert_eq!(SEGMENT_TRANSIENTS.iter().sum::<usize>(), 15_269);
+        assert!(SEGMENT_TRANSIENTS.iter().sum::<usize>() <= SCRATCH_PER_ROW);
+        assert!(segment_elements(rows) <= layout[3]);
         let mut cursor = Cursor {
             device: 0,
             base: std::ptr::null_mut::<f32>().wrapping_add(ALIGN),
             capacity: layout[3],
             offset: 0,
         };
-        for t in transients {
+        for t in SEGMENT_TRANSIENTS {
             cursor.take(0, rows * t).unwrap();
         }
+        assert!(cursor.offset <= segment_elements(rows));
         assert!(cursor.take(1, 1).is_err());
         let total: usize = layout.iter().sum();
         assert!(total * 4 < 7 << 20, "arena {} bytes", total * 4);

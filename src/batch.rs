@@ -849,8 +849,9 @@ impl Model {
                 fused_ffn = Some(crate::decode_graph::ffn_entry(
                     &mut self.rt,
                     layer,
-                    &h,
+                    &mut h,
                     y,
+                    &mut mix,
                     rows,
                     bucket,
                 )?);

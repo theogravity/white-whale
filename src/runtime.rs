@@ -353,6 +353,29 @@ pub(crate) mod phase {
             }
         }
     }
+    /// `DS4_DECODE_PHASE_WINDOW=<steps>` (with `DS4_PREFILL_TIMING=1`):
+    /// print the accumulated phase split every `<steps>` decode steps, so
+    /// decode-only waves report too (the split is otherwise flushed only by
+    /// the next prompt chunk). Unset: off.
+    pub(crate) fn decode_step_done() {
+        static WINDOW: OnceLock<usize> = OnceLock::new();
+        let window = *WINDOW.get_or_init(|| {
+            std::env::var("DS4_DECODE_PHASE_WINDOW").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        });
+        if window == 0 {
+            return;
+        }
+        static STATE: std::sync::Mutex<Option<(Instant, usize)>> = std::sync::Mutex::new(None);
+        let Some(now) = start() else { return };
+        let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let (since, steps) = state.get_or_insert((now, 0));
+        *steps += 1;
+        if *steps >= window {
+            let (since, steps) = (*since, *steps);
+            *state = None;
+            report(Some(since), &format!("decode-window steps={steps}"));
+        }
+    }
     pub(crate) fn report(started: Option<Instant>, label: &str) {
         let Some(t) = started else { return };
         let parts: Vec<String> = NAMES
@@ -766,6 +789,19 @@ pub(crate) fn class_capacity(len: usize) -> usize {
     }
     cap
 }
+/// Return the buffers parked by `Dev::drop` during a decode graph recording
+/// to their pools (called after the recording ends).
+pub(crate) fn release_capture_drops() {
+    let parked = CAPTURE_DROPS.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    for (allocation, pool, len) in parked {
+        drop(Dev { allocation: Some(allocation), pool, len, borrowed: false });
+    }
+}
+thread_local! {
+    /// Pooled buffers dropped while a decode graph was being recorded.
+    static CAPTURE_DROPS: std::cell::RefCell<Vec<(Allocation, Arc<Mutex<Pool>>, usize)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
 pub struct Dev {
     allocation: Option<Allocation>,
     pool: Arc<Mutex<Pool>>,
@@ -824,6 +860,13 @@ impl Drop for Dev {
         };
         if self.borrowed {
             std::mem::forget(a);
+            return;
+        }
+        // While a decode graph is recorded nothing may reach the allocator
+        // (a full pool frees, and frees take the non-reentrant lifetime
+        // mutex): park the buffer and return it after the recording.
+        if crate::decode_graph::capturing() {
+            CAPTURE_DROPS.with(|d| d.borrow_mut().push((a, self.pool.clone(), self.len)));
             return;
         }
         let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1249,6 +1292,10 @@ impl Runtime {
             let ptr = cursor.take(self.device, len)?;
             return Ok(self.borrow_dev(self.device, ptr, len));
         }
+        ensure!(
+            !crate::decode_graph::capturing(),
+            "pool allocation inside a decode graph recording"
+        );
         let pool = self.pools[&self.device].clone();
         let cached = {
             let mut p = pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1686,6 +1733,10 @@ impl Runtime {
         ensure!(groups > 0, "invalid group count");
         let key = self.mkey(name);
         if !self.matrices.contains_key(&key) {
+            ensure!(
+                !crate::decode_graph::capturing(),
+                "weight upload {name} inside a decode graph recording"
+            );
             let w = self.weights.tensor(name)?;
             ensure!(w.shape.len() == 2, "expected matrix {name}");
             let (rows, cols) = (w.shape[0], w.shape[1]);
@@ -2289,6 +2340,8 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        // Graphs reference dense scratch and the router read-back buffer.
+        self.decode_graphs.release();
         for ctx in self.contexts.values() {
             unsafe { ds_dense_destroy(*ctx) }
         }
@@ -2298,6 +2351,37 @@ impl Drop for Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fake_allocation(capacity: usize) -> Allocation {
+        // Never dereferenced: the paths under test only move it into a pool.
+        Allocation { generation: 0, device: 0, ptr: ptr::NonNull::<f32>::dangling().as_ptr(), capacity }
+    }
+
+    #[test]
+    fn borrowed_dev_drop_neither_pools_nor_frees() {
+        let pool = Arc::new(Mutex::new(Pool { limit: 1 << 20, ..Pool::default() }));
+        drop(Dev { allocation: Some(fake_allocation(64)), pool: pool.clone(), len: 64, borrowed: true });
+        // A forgotten `forget` would have run `ds_free` on the fake pointer.
+        let p = pool.lock().unwrap();
+        assert!(p.idle.is_empty());
+        assert_eq!(p.elements, 0);
+    }
+
+    #[test]
+    fn pooled_drops_during_a_graph_recording_wait_for_its_end() {
+        let pool = Arc::new(Mutex::new(Pool { limit: 1 << 20, ..Pool::default() }));
+        crate::decode_graph::set_capturing_for_test(true);
+        drop(Dev { allocation: Some(fake_allocation(64)), pool: pool.clone(), len: 64, borrowed: false });
+        crate::decode_graph::set_capturing_for_test(false);
+        assert!(pool.lock().unwrap().idle.is_empty());
+        release_capture_drops();
+        let mut p = pool.lock().unwrap();
+        assert_eq!((p.idle.len(), p.elements), (1, 64));
+        // Leave nothing for `Allocation::drop` to free.
+        for a in p.idle.drain(..) {
+            std::mem::forget(a);
+        }
+    }
 
     #[test]
     fn scratch_preflight_gate_uses_rounded_capacity_and_skips_async_or_disabled() {
