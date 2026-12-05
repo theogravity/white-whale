@@ -67,12 +67,12 @@ Where the single host thread serialises the lanes:
   1. apply the previous layer's MoE output (`expand`), 2. layer 20's move, 3. `lane_attention` (rows 2 of the
   table: Engram apply, capture, `prepare(attn)`, `attend`, `expand`, Engram gather; shared with the
   single-threaded path, `batch.rs:135`), 4. `prepare(ffn)`, 5. **step 1 of the merged pass for its own side**
-  (`moe::two_homes_side`, `moe.rs:5734`: router GEMM, top-k, read-back start, shared expert, zeroed slots,
+  (`moe::two_homes_side`, `moe.rs:5743`: router GEMM, top-k, read-back start, shared expert, zeroed slots,
   activation copy). Everything in the segment runs on the lane's home device (TP peer halves excepted).
-- **Rendezvous** (`homes_threads::drive`, `src/homes_threads.rs:328`): the worker sends the helper
+- **Rendezvous** (`homes_threads::drive`, `src/homes_threads.rs:333`): the worker sends the helper
   `Go { layer, input = y_B of layer−1, token }`, runs its own segment, then waits for
   `Done { layer, result, token }`. The worker alone then runs **steps 2–7** of the merged pass
-  (`moe::two_homes_finish`, `moe.rs:5772`; both devices, host routing and acquisition), keeps `y_A` for its next
+  (`moe::two_homes_finish`, `moe.rs:5781`; both devices, host routing and acquisition), keeps `y_A` for its next
   segment and sends `y_B` with the next `Go`. After layer 39 a `Stop { y_B }` makes the helper apply its last
   output and return. One rendezvous (two one-slot mailboxes: spin `DS4_HOMES_THREADS_SPIN_US`, default 20 µs,
   then park on a condvar) per layer, 40 per pass.
@@ -91,8 +91,21 @@ Where the single host thread serialises the lanes:
 `Model::homes_threads_ready` (`batch.rs:265`) engages the threads only if the flag is on, the pass has two
 distinct homes, the merged pass is on and its preconditions hold for the whole pass (`two_homes_ready`: GPU
 dispatch, slot tables, fused resident MoE, no MoE CUDA graphs, verification pass, ≤ 512 rows), it is not a
-prompt pass, `DS4_DECODE_TP` is off, and no lane is dead at entry. Otherwise the pass runs on one thread exactly
-as before and `serial_steps` is counted. If every session of a lane fails in attention mid-pass, the threads stop
+prompt pass, `DS4_DECODE_TP` is off, no lane is dead at entry, and `Runtime::prepare_threads` succeeds (below).
+Otherwise the pass runs on one thread exactly as before and `serial_steps` is counted.
+
+**No allocation on a device the thread does not hold.** During a threaded pass a reservation on a device whose
+expert cache is with the other thread can only reclaim idle pooled transients; the serial path would evict experts
+instead, so such an allocation could fail where the serial pass succeeds (review finding, Major). Before lending,
+while the worker still holds both caches, `Runtime::prepare_threads` therefore (1) returns "run serially" until
+every layer's tensor-parallel attention weights (`wq_b`, `wo_b`) are resident on both homes (their upload
+reserves room on the peer device; the serial passes upload them), and (2) for each home and its lane's row count
+grows the TP link staging (`ParallelDense::presize_peer`) and the dedicated peer context's scratch
+(`ds_dense_presize`, `native/dense.cu`: the `short_input`/`partial`/`counters` buffers `ds_project` would resize)
+for every resident TP layer weight. Growth is monotonic, so after the first threaded pass of a row count this
+allocates nothing. With that, the only allocations in a pass are on each thread's own device. Any remaining
+allocation on the other device (a TP weight that is not `wq_b`/`wo_b`, should one appear) still fails the pass
+cleanly rather than evicting. If every session of a lane fails in attention mid-pass, the threads stop
 after that layer's rendezvous (`Flow::Stop`), the survivors' expert pass of that layer runs per lane
 (`moe::forward_dev`, as the single-threaded path does for a dead lane) and the remaining layers run serially
 (`stopped_steps`).
@@ -101,12 +114,12 @@ after that layer's rendezvous (`Flow::Stop`), the survivors' expert pass of that
 
 The rule is **per-device ownership**: for the duration of one pass, every piece of host-side state that belongs
 to device `d` is held by exactly one `Runtime`, and native per-device state is touched only by the thread whose
-runtime holds `d`. `Runtime::lend_lane(devs[1])` (`runtime.rs:2716`) moves the second home's state into a new
-lane `Runtime` that the helper owns; `restore_lane` (`runtime.rs:2786`) moves it back (plus anything the lane
+runtime holds `d`. `Runtime::lend_lane(devs[1])` (`runtime.rs:2810`) moves the second home's state into a new
+lane `Runtime` that the helper owns; `restore_lane` (`runtime.rs:2873`) moves it back (plus anything the lane
 cached meanwhile). The second device's expert cache is the one piece both threads need within a layer (the
 helper for its segment, the worker for steps 2–7): it travels as a `LentCache` token in the `Go`/`Done`
 messages (`moe.rs:729`, O(1) moves) and is attached to whichever runtime holds it only for the duration of that
-work (`MoeCache::with_lent`, `moe.rs:781`, detaches on success and on error). Rust's ownership then guarantees no
+work (`MoeCache::with_lent`, `moe.rs:785`, detaches on success and on error). Rust's ownership then guarantees no
 two threads hold it at once.
 
 **Native state**
@@ -116,7 +129,7 @@ two threads hold it at once.
 | `ds_capture_streams[16]` | `native/dense.cu:3`, `stream.cuh:7` (thread-local) | Per thread. The helper's array is all null, so `ds_stream()` is the device's legacy stream on both threads, as on the single-threaded path. Graph capture (not on this branch) would record only the capturing thread; the graph prototype and this mode must not be combined without per-thread capture streams. |
 | `error_message[256]` | `dense.cu:20` (thread-local) | Per thread. Every `checked()`/`cuda()` reads `ds_dense_error()` on the thread that made the failing call, right after it. |
 | `read_through` buffer | `src/weights.rs:302` (thread-local `RefCell<Vec<u8>>`) | Per thread; used by expert uploads, which run on the worker (steps 3–4). The helper's copy, if ever used, is freed when the scoped thread exits. |
-| cuBLAS handle + scratch (`Context`) | `dense.cu:64–80`, one per device in `Runtime::contexts` | Not thread-safe, so one thread per `Context`: device `d`'s context is used only by the thread holding `d` (the lane runtime gets only its own entry). The peer half of a tensor-parallel projection uses a **dedicated context per TP link on the peer device** (`Runtime::tp_peer_contexts`, created on the first threaded pass, `tp_peer_context` `runtime.rs:2702`), never the peer device's own context. |
+| cuBLAS handle + scratch (`Context`) | `dense.cu:64–80`, one per device in `Runtime::contexts` | Not thread-safe, so one thread per `Context`: device `d`'s context is used only by the thread holding `d` (the lane runtime gets only its own entry). The peer half of a tensor-parallel projection uses a **dedicated context per TP link on the peer device** (`Runtime::tp_peer_contexts`, created on the first threaded pass, `tp_peer_context` `runtime.rs:2731`), never the peer device's own context. |
 | TP link (`ds_tp_*` events, transfer streams; Rust `Link` staging) | `native/parallel_dense.cu:402`, `src/parallel_dense.rs:262` | One link per direction, keyed by its home. The lane runtime takes the link homed on its device (`take_home`/`absorb`, `parallel_dense.rs:276`), so each thread owns the link of the projections it issues. The peer half is enqueued on the peer device's legacy stream from the issuing thread (CUDA API calls are thread-safe; ordering on that stream interleaves with the other thread's work, see risks). Staging growth on the peer is a raw allocation on the link's own buffers. |
 | Lifetime registry, `ds_lifetime_mutex` | `native/pool_lifetime.cuh:91` | Global mutex; snapshots join readers on all devices' streams. Serialises both threads' fence calls (correct; contention cost per fresh transient and per free). Its sticky `failure` is process-wide: a failure seen by one thread fails the other thread's next allocator call. |
 | Deferred-free collector (`deferred_mutex`, `deferred[16]`, `deferred_error[16]`) | `dense.cu:163–167` | Global mutex. `ds_free_collect` switches the calling thread's device and restores it. Frees of device `d`'s buffers can happen on either thread (a `Dev` dropped on the worker during steps 2–7). |
@@ -137,24 +150,24 @@ two threads hold it at once.
 | `Runtime::weights` (`Arc<Weights>`, mmaps) | Shared read-only |
 | `Runtime::matrices`, `vectors` (`name@device` keys) | Split by device suffix at lend, merged back at restore (one pass over the maps per threaded pass; `lend_ms_per_step` counts it). A miss on the lent device on the worker, or on another device in a lane, is an error (`ensure_owned`, `runtime.rs`) instead of a duplicate upload. |
 | `Runtime::attention_scratch` (`Workspace`, one `GpuBuffer` per device) | Split per device (`attention.rs:1773`); creating a workspace for a device the runtime does not hold is an error |
-| `Runtime::moe_cache` → `DeviceCache` per device (slots, LFU `clock`/`frequencies`/`eviction_order`, router read-back, descriptor storage, resident scratch, slot table) | One runtime at a time, by ownership: the second device's cache is the `LentCache` token (above). `MoeCache::device()` never creates a cache for a lent device (`moe.rs:909`); the lane view counts every device as lent, its own included, so it can only use the attached token. |
-| Allocation gates (`reserve_transient`, `reserve`, scratch preflight/recovery, `capacity()`) | Per `DeviceCache`, hence per owner. A reservation for a device whose cache the thread does not hold (TP link staging growth or the dedicated peer context growing on the peer) only reclaims idle pooled transients of that device (under the pool mutex) and does not evict experts. Growth happens on the first passes of a shape only. |
+| `Runtime::moe_cache` → `DeviceCache` per device (slots, LFU `clock`/`frequencies`/`eviction_order`, router read-back, descriptor storage, resident scratch, slot table) | One runtime at a time, by ownership: the second device's cache is the `LentCache` token (above). `MoeCache::device()` never creates a cache for a lent device (`moe.rs:918`); the lane view counts every device as lent, its own included, so it can only use the attached token. |
+| Allocation gates (`reserve_transient`, `reserve`, scratch preflight/recovery, `capacity()`) | Per `DeviceCache`, hence per owner. A reservation for a device whose cache the thread does not hold could only reclaim idle pooled transients; `prepare_threads` pre-sizes everything that could need one (TP staging, dedicated peer context scratch, TP weight residency) before lending, so in a pass none happens. Both threads do measure free memory on their own GPU concurrently with the other thread's allocations on the other GPU, and the worker measures both GPUs in steps 2–7; residency and eviction decisions can therefore differ from the serial path's (which experts stay cached, when transients are reclaimed). Outputs do not depend on residency. |
 | `MoeCache::reclaimable` (weak pool references), `execution_devices` | Cloned into the lane view; the pools themselves are mutex-protected |
 | `MoeCache::metrics` | Lane view starts at zero; folded back at restore |
 | Transient pools (`Arc<Mutex<Pool>>` per device, decode arena inside) | Shared; every checkout/return under the pool's mutex. Each thread allocates only on its own device (the lane runtime refuses others, `runtime.rs` `buffer`/`buffer_on`/`on_device`); returns may happen on either thread. |
 | `Runtime::contexts` | Lane gets only its own device's pointer and never destroys it (`Drop` skips lanes) |
-| `Runtime::parallel` (TP links), `tp_peer_contexts` | Link homed on the lane's device moves to the lane; dedicated peer contexts are owned (and destroyed) by the worker's runtime |
+| `Runtime::parallel` (TP links), `tp_peer_contexts` | Link homed on the lane's device moves to the lane; dedicated peer contexts are owned (and destroyed) by the worker's runtime. They hold buffers on **both GPUs permanently** once created (one context per direction, each on its link's peer device): a cuBLAS handle and its workspace (a few MiB to a few tens of MiB, driver-dependent) plus decode scratch of `splits × (rows/2) × batch × 4 B` for the largest TP projection (`wq_b`, 16384 peer rows: ~2.6 MB per split at 40 rows) and the link staging (`batch × cols` and `batch × rows/2` floats). Estimate: tens of MiB per GPU; measure the VRAM floor on the GPU run. |
 | `upper_rows`, `lower_rows` | Worker only (prompt head-parallel and `DS4_DECODE_TP` paths; threads are not engaged on either) |
 | Per-session attention state, `h`/`mix`/features, Engram rows, error slots | Per lane; the two lanes' sessions are disjoint `&mut` borrows |
 | `Arc<Engram>` | Shared immutable data; each thread gathers its own lane's rows on the host |
-| Statics: `phase` counters, `decode_arena` counters, `batch` pass counters, `PEER_PAGES_BYTES` | Atomics (`phase` time is summed over both threads) |
+| Statics: `phase` counters, `decode_arena` counters, `batch` pass counters, `PEER_PAGES_BYTES` | Atomics. `phase::ATTENTION` (and the other `DS4_PREFILL_TIMING` phases) sum both threads' time, so with threads they can exceed wall time; use `homes_threads` waits and nsys for wall-clock attribution. |
 | `alloc_trace`, `LOOKAHEAD`/`PREV_ROUTES`, `homes_link` | `Mutex` (the latter two are not on the merged path) |
 | `OnceLock` flags | Immutable after initialisation |
 
-**`unsafe` crossings.** `HomesSide` (`moe.rs:5728`) carries two raw device pointers into its side's descriptor
+**`unsafe` crossings.** `HomesSide` (`moe.rs:5737`) carries two raw device pointers into its side's descriptor
 storage to the worker; they are only passed to native calls that bind that device, and the storage is owned by
 the same `DeviceCache` that travels with the token. The existing `unsafe impl Send for Runtime`
-(`runtime.rs:1196`) now covers a lane runtime moving to the helper; its comment states the per-device ownership
+(`runtime.rs:1210`) now covers a lane runtime moving to the helper; its comment states the per-device ownership
 rule. Every native call issued by the helper is an existing FFI call on an unchanged code path; its thread-safety
 rests on the table above (per-device ownership, native mutexes, thread-local error and capture state). The helper
 state itself is `Send` without `unsafe`.
@@ -171,6 +184,15 @@ state itself is `Send` without `unsafe`.
 - A panic on either thread closes both mailboxes (drop guards), so the other thread never waits for a vanished
   peer; the helper's panic is resumed on the worker after the join. If the helper dies holding the token, the
   runtime has lost that device's cache, so the worker panics, which is what any engine panic does today.
+- `restore_lane` always completes every move and clears the lent state, so `lent` can never stay set. An
+  inconsistency it finds (a lane returned to the wrong runtime, a duplicate device cache, which is leaked rather
+  than freed) sets the model's `gpu_fault`, so every later step fails with "engine marked unavailable" instead of
+  running on caches that cannot be trusted.
+- The worker refuses allocations and work on the lent device while it issues its own segment (`Runtime::segment`,
+  set around `home_segment` on the worker; `buffer`, `buffer_on`, `on_device`), with a clear error, so "the worker
+  never touches the lent GPU in its segment" is enforced, not just observed. Outside the segment (steps 2–7, token
+  attached) it may. Dense-context lookups are `ctx(device)?` everywhere (no `contexts[&d]` indexing), so a runtime
+  asked for a context it does not hold errors instead of panicking.
 
 ## (c) What stays on the worker thread
 
@@ -251,6 +273,7 @@ class on the current production profile before attributing any difference to the
 | `src/runtime.rs` | Lane fields, `lend_lane`/`restore_lane`, ownership guards on uploads/allocations/binding of a lane, dedicated TP peer contexts, lane `Drop` |
 | `src/parallel_dense.rs` | Links as `[Option<Link>; 2]` with `take_home`/`absorb` |
 | `src/attention.rs` | `Workspace::{split_off, absorb}`; no workspace creation for a device held elsewhere |
+| `native/dense.cu` | `ds_dense_presize`: grow a context's decode scratch for a shape ahead of time |
 | `src/api.rs`, `src/model.rs`, `src/main.rs` | `homes_threads` in `/metrics` (only with the flag), validation at open, reset after warm-up |
 
 With the flag unset the threaded code is never entered; the single-threaded path runs the same calls in the same
@@ -263,10 +286,17 @@ when an attention workspace is looked up, and checks on cache misses only.
 segment), `wait_ms_per_step_helper` (helper waiting: steps 2–7 plus the worker's lag), `max_wait_ms_*`,
 `lend_ms_per_step`. With `DS4_STEP_TIMING=1` a `homes-threads …` line is printed every 256 threaded steps.
 
-Tests (CPU only): `homes_threads::tests` (complete pass, helper error, worker error, both, merge error, early
-stop, partial range, helper panic, worker panic, segments genuinely concurrent, mailbox close, flag gate; 200
-repeated runs clean), `moe::tests::lent_device_cache_is_never_recreated`,
-`runtime::tests::lend_lane_moves_one_device_and_restores_it` (under `fake_cuda`).
+Tests (CPU only): `homes_threads::tests` (complete pass, helper error, helper error in its final step, worker
+error, both, merge error, merge panic, early stop, partial range, helper panic, worker panic, segments genuinely
+concurrent, mailbox close and put waking a taker proven to be parked on the condvar, flag gate; 20× with 8 test
+threads and 200× earlier, clean), `moe::tests::lent_device_cache_is_never_recreated`,
+`runtime::tests::lend_lane_moves_one_device_and_restores_it` (under `fake_cuda`; includes the worker's segment
+guard and a failed restore clearing the lent state).
+
+**Not covered by CPU tests:** the glue in `forward_lanes_threaded` (restoring the lent state after an error, the
+stopped path that finishes the survivors' expert pass, the final expands after layer 39), `prepare_threads` and
+`ds_dense_presize`, and the real `home_segment`/`two_homes_*` calls. They need a model and GPUs; only the GPU
+run below exercises them.
 
 ## GPU validation plan (for a later agent; not run here)
 
@@ -292,6 +322,22 @@ All arms on one boot sequence of the same image, production profile (`benchmarks
    (`long_ctx.sh`, `WORDS=127000`) on T1, plus `mixed.sh` for state-dependent faults. VRAM floor per GPU
    (two homes hold dense weights on both GPUs).
 5. **Xid watch** across all T1 boots, with `DS4_RELEASE_TRACE=1` on one boot.
+
+**Watch list for the GPU agent** (from the review):
+
+- Boot log: `two-home decode: one issuing host thread per home` (flag active) and **`warm-up concurrent decode
+  failed`** (the warm-up's two-home wave is the first threaded pass; a failure there is a bug, not noise).
+- Error strings that point at this change: `held by the other two-home thread`, `worker's two-home segment`,
+  `two-home lane of device`, `no dense context for device`, `no dedicated TP peer context`, `pre-sizing … for a
+  threaded two-home pass`, `two-home helper thread exited`, `second home (helper thread)`, `restoring the two-home
+  lane`, `engine marked unavailable`.
+- `/metrics` → `homes_threads`: `homes_threads_steps` rising, `failed_steps` = 0, `stopped_steps` = 0 (or explained
+  by request errors), `serial_steps` small after warm-up (it counts passes before the TP weights are resident),
+  `max_wait_ms_main`/`max_wait_ms_helper` (a value near the pass time means one thread stalled).
+- A hang (no progress, both threads idle): `gdb -p <pid> -batch -ex 'thread apply all bt'` inside the container
+  (or `eu-stack -p <pid>`); look for `homes_threads::Slot::take` on one thread and where the other is blocked.
+- Xid count before/after every boot (`xid_count`), and the VRAM margin per GPU at the 404k peak: two homes hold
+  dense weights on both GPUs, and the dedicated peer contexts add tens of MiB per GPU (above).
 
 ## Effort estimate for what remains
 

@@ -276,7 +276,9 @@ impl Model {
             && !attention::decode_tp()
             && lanes.iter().all(|l| !l.dead)
             && moe::two_homes_ready(&mut self.rt, [a, b], total)?;
-        if !ready {
+        // Everything the pass could allocate on a device a thread does not
+        // hold is allocated now, while the worker holds both.
+        if !ready || !self.rt.prepare_threads([a, b], [lanes[0].rows, lanes[1].rows])? {
             crate::homes_threads::count_serial();
             return Ok(None);
         }
@@ -331,7 +333,10 @@ impl Model {
             &mut main,
             |m, layer| {
                 let y = m.pending.take();
-                m.segment = Some(home_segment(m.rt, m.engram, m.lane, layer, y, m.other, m.total)?);
+                m.rt.set_segment(true);
+                let segment = home_segment(m.rt, m.engram, m.lane, layer, y, m.other, m.total);
+                m.rt.set_segment(false);
+                m.segment = Some(segment?);
                 Ok(())
             },
             |m, layer, theirs, token| {
@@ -361,7 +366,12 @@ impl Model {
         let HelperState { rt: lane_rt, .. } = state;
         let token = token.expect("the two-home helper returned without the second device's expert cache");
         let restored_at = std::time::Instant::now();
-        self.rt.restore_lane(lane_rt, token)?;
+        if let Err(e) = self.rt.restore_lane(lane_rt, token) {
+            // The lent state is back as far as it can be; an inconsistency
+            // here means the caches cannot be trusted any more.
+            self.gpu_fault = Some(format!("{e:#}"));
+            return Err(e.context("two-home threads left the runtime inconsistent; engine marked unavailable"));
+        }
         lend_time += restored_at.elapsed();
         crate::homes_threads::add_lend(lend_time);
         match exit? {

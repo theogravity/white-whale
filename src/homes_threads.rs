@@ -186,6 +186,8 @@ struct Slot<T> {
     state: Mutex<SlotState<T>>,
     ready: AtomicBool,
     cv: Condvar,
+    /// Takers currently parked on `cv` (read by the tests).
+    parked: AtomicU64,
 }
 
 struct SlotState<T> {
@@ -199,6 +201,7 @@ impl<T> Slot<T> {
             state: Mutex::new(SlotState { value: None, closed: false }),
             ready: AtomicBool::new(false),
             cv: Condvar::new(),
+            parked: AtomicU64::new(0),
         }
     }
 
@@ -209,7 +212,7 @@ impl<T> Slot<T> {
         if s.closed {
             return Err(value);
         }
-        debug_assert!(s.value.is_none(), "two-home mailbox overrun");
+        assert!(s.value.is_none(), "two-home mailbox overrun");
         s.value = Some(value);
         self.ready.store(true, Ordering::Release);
         drop(s);
@@ -232,7 +235,9 @@ impl<T> Slot<T> {
             if s.closed {
                 return None;
             }
+            self.parked.fetch_add(1, Ordering::SeqCst);
             s = self.cv.wait(s).unwrap_or_else(|e| e.into_inner());
+            self.parked.fetch_sub(1, Ordering::SeqCst);
         }
     }
 
@@ -372,7 +377,7 @@ where
                 exit = Err(anyhow!("two-home helper thread exited during layer {layer}"));
                 break;
             };
-            debug_assert_eq!(done.layer, layer);
+            assert_eq!(done.layer, layer, "two-home helper answered for the wrong layer");
             token = Some(done.token);
             report.layers += 1;
             match (mine, done.result) {
@@ -484,11 +489,12 @@ mod tests {
         lane: Lane,
         merges: Vec<usize>,
         merge_fail_at: Option<usize>,
+        merge_panic_at: Option<usize>,
         stop_at: Option<usize>,
     }
 
     fn main_lane() -> Main {
-        Main { lane: Lane::default(), merges: Vec::new(), merge_fail_at: None, stop_at: None }
+        Main { lane: Lane::default(), merges: Vec::new(), merge_fail_at: None, merge_panic_at: None, stop_at: None }
     }
 
     /// The token stands in for the second device's expert cache: a counter
@@ -514,6 +520,9 @@ mod tests {
                 Ok(layer * 10)
             },
             |lane: &mut Lane, input| {
+                if lane.fail_at == Some(usize::MAX) {
+                    anyhow::bail!("helper final failure");
+                }
                 lane.finished = Some(input);
                 Ok(())
             },
@@ -533,6 +542,9 @@ mod tests {
                 assert_eq!(out, layer * 10, "helper output of this layer");
                 if m.merge_fail_at == Some(layer) {
                     anyhow::bail!("merge failure at {layer}");
+                }
+                if m.merge_panic_at == Some(layer) {
+                    panic!("merge panic at {layer}");
                 }
                 m.merges.push(layer);
                 if m.stop_at == Some(layer) {
@@ -675,15 +687,59 @@ mod tests {
     }
 
     #[test]
+    fn helper_final_step_error_fails_the_pass_with_the_token_back() {
+        let mut m = main_lane();
+        let helper = Lane { fail_at: Some(usize::MAX), ..Default::default() };
+        let d = run(helper, &mut m, 0..40);
+        let e = format!("{:#}", d.exit.unwrap_err());
+        assert!(e.contains("helper final failure") && e.contains("final input"), "{e}");
+        assert_eq!(m.merges.len(), 40, "every layer ran");
+        assert_eq!(d.token.unwrap().0, 80);
+    }
+
+    #[test]
+    fn merge_panic_wakes_the_parked_helper() {
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut m = main_lane();
+            m.merge_panic_at = Some(6);
+            run(Lane::default(), &mut m, 0..40)
+        }));
+        let payload = caught.err().expect("the merge panic propagates");
+        let message = payload.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(message.contains("merge panic at 6"), "{message}");
+    }
+
+    /// Wait (bounded) until `slot` has a parked taker.
+    fn until_parked<T>(slot: &Slot<T>) {
+        let t = Instant::now();
+        while slot.parked.load(Ordering::SeqCst) == 0 {
+            assert!(t.elapsed() < Duration::from_secs(10), "taker never parked");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
     fn slot_close_wakes_a_parked_taker() {
         let slot = Arc::new(Slot::<u32>::new());
         let taker = {
             let slot = slot.clone();
             std::thread::spawn(move || slot.take(Duration::ZERO))
         };
-        std::thread::sleep(Duration::from_millis(50));
+        // The taker is blocked in `Condvar::wait`, not spinning.
+        until_parked(&slot);
         slot.close();
         assert_eq!(taker.join().unwrap(), None);
+        assert_eq!(slot.parked.load(Ordering::SeqCst), 0);
+        // A put wakes a parked taker too.
+        let slot = Arc::new(Slot::<u32>::new());
+        let taker = {
+            let slot = slot.clone();
+            std::thread::spawn(move || slot.take(Duration::ZERO))
+        };
+        until_parked(&slot);
+        slot.put(5).unwrap();
+        assert_eq!(taker.join().unwrap(), Some(5));
+        slot.close();
         assert_eq!(slot.put(1), Err(1), "a closed slot refuses values");
 
         let slot = Slot::new();

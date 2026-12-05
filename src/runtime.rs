@@ -103,6 +103,16 @@ extern "C" {
         full_rows: i32,
         prefill: i32,
     ) -> usize;
+    fn ds_dense_presize(
+        ctx: *mut c_void,
+        rows: i32,
+        cols: i32,
+        batch: i32,
+        groups: i32,
+        mode: i32,
+        full_rows: i32,
+        prefill: i32,
+    ) -> i32;
     fn ds_project_groups(
         ctx: *mut c_void,
         w: *const c_void,
@@ -1186,6 +1196,10 @@ pub struct Runtime {
     /// Set on both runtimes while a threaded pass runs: TP projections use
     /// `tp_peer_contexts` for their peer half.
     tp_dedicated_peer: bool,
+    /// Set on the worker's runtime while it issues its own lane's segment of
+    /// a threaded pass: allocations and work on the lent device are refused
+    /// (the helper thread owns that device until the rendezvous).
+    segment: bool,
 }
 // All CUDA handles and mutable caches belong to the single locked inference worker,
 // except during a `DS4_HOMES_THREADS=1` target pass: then the second home's
@@ -1300,6 +1314,7 @@ impl Runtime {
             lent: None,
             tp_peer_contexts: HashMap::new(),
             tp_dedicated_peer: false,
+            segment: false,
         };
         if let Ok(path) = std::env::var("DS4_COLD_PLAN") {
             if !path.is_empty() {
@@ -1402,6 +1417,14 @@ impl Runtime {
             ensure!(self.device == own, "two-home lane of device {own} bound to device {}", self.device);
         }
         checked(unsafe { ds_set_device(self.device) })
+    }
+    /// The dense context of `device`. A lane runtime holds only its own;
+    /// asking for another is an error, not a panic.
+    pub(crate) fn ctx(&self, device: i32) -> Result<*mut c_void> {
+        self.contexts
+            .get(&device)
+            .copied()
+            .with_context(|| format!("no dense context for device {device} in this runtime"))
     }
     /// Whether this runtime holds `device`'s host-side state (always, except
     /// around a `DS4_HOMES_THREADS=1` pass).
@@ -1592,6 +1615,9 @@ impl Runtime {
         );
         if let Some(own) = self.lane {
             ensure!(own == self.device, "two-home lane of device {own} allocating on device {}", self.device);
+        }
+        if self.segment && self.lent == Some(self.device) {
+            anyhow::bail!("allocation on device {} during the worker's two-home segment; the helper thread owns that device", self.device);
         }
         let pool = self.pools[&self.device].clone();
         let mut arena_miss = false;
@@ -2046,7 +2072,7 @@ impl Runtime {
         if !*ON.get_or_init(|| std::env::var("DS4_REUSE_QUANT").as_deref() == Ok("1")) {
             return self.linear_dev(name, x, batch, groups);
         }
-        let ctx = self.contexts[&self.device];
+        let ctx = self.ctx(self.device)?;
         unsafe { ds_dense_reuse_input_once(ctx) };
         let result = self.linear_dev(name, x, batch, groups);
         unsafe { ds_dense_reuse_input_clear(ctx) };
@@ -2237,13 +2263,14 @@ impl Runtime {
             ensure!(groups == 1, "grouped call on tensor-parallel weight {name}");
             let peer_device = self.peer_device();
             let peer_ctx = self.tp_peer_context(peer_device)?;
+            let home_ctx = self.ctx(self.device)?;
             self.parallel
                 .as_mut()
                 .context("missing parallel projection")?
                 .project(
                     &mut self.moe_cache,
                     w,
-                    self.contexts[&self.device],
+                    home_ctx,
                     peer_ctx,
                     x.as_ptr(),
                     out.as_mut_ptr(),
@@ -2256,7 +2283,7 @@ impl Runtime {
         }
         let extra = unsafe {
             ds_dense_growth(
-                self.contexts[&self.device],
+                self.ctx(self.device)?,
                 w.rows.try_into()?,
                 w.cols.try_into()?,
                 batch.try_into()?,
@@ -2271,7 +2298,7 @@ impl Runtime {
         }
         checked(unsafe {
             ds_project(
-                self.contexts[&self.device],
+                self.ctx(self.device)?,
                 if full_decode { w.full } else { w.ptr },
                 x.as_ptr(),
                 out.as_mut_ptr(),
@@ -2298,7 +2325,7 @@ pub(crate) fn head_parallel_prefill() -> bool {
 
 impl Runtime {
     pub(crate) fn buffer_on(&mut self, device: i32, len: usize) -> Result<Dev> {
-        if self.lane.is_some() {
+        if self.lane.is_some() || self.segment {
             self.ensure_owned(device, "buffer")?;
         }
         let saved = self.device;
@@ -2320,7 +2347,7 @@ impl Runtime {
         device: i32,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        if self.lane.is_some() {
+        if self.lane.is_some() || self.segment {
             self.ensure_owned(device, "work")?;
         }
         let saved = self.device;
@@ -2410,11 +2437,12 @@ impl Runtime {
         let mut peer = self.buffer_on(peer_device, elems)?;
         if b16 {
             unsafe {
-                ds_dense_y_bf16_once(self.contexts[&self.device]);
-                ds_dense_y_bf16_once(self.contexts[&peer_device]);
+                ds_dense_y_bf16_once(self.ctx(self.device)?);
+                ds_dense_y_bf16_once(self.ctx(peer_device)?);
             }
         }
         let mx_tiles = self.prompt_tiles();
+        let (home_ctx, peer_ctx) = (self.ctx(self.device)?, self.ctx(peer_device)?);
         let w = &self.matrices[&key];
         self.parallel
             .as_mut()
@@ -2422,8 +2450,8 @@ impl Runtime {
             .project_split(
                 &mut self.moe_cache,
                 w,
-                self.contexts[&self.device],
-                self.contexts[&peer_device],
+                home_ctx,
+                peer_ctx,
                 x.as_ptr(),
                 home.as_mut_ptr(),
                 peer.as_mut_ptr(),
@@ -2462,6 +2490,7 @@ impl Runtime {
         let peer_device = self.peer_device();
         let mut out = self.buffer(batch * w.rows)?;
         let mx_tiles = self.prompt_tiles();
+        let (home_ctx, peer_ctx) = (self.ctx(self.device)?, self.ctx(peer_device)?);
         let w = &self.matrices[&key];
         self.parallel
             .as_mut()
@@ -2469,8 +2498,8 @@ impl Runtime {
             .project_halves(
                 &mut self.moe_cache,
                 w,
-                self.contexts[&self.device],
-                self.contexts[&peer_device],
+                home_ctx,
+                peer_ctx,
                 x_home.as_ptr(),
                 x_peer.as_ptr(),
                 out.as_mut_ptr(),
@@ -2514,11 +2543,11 @@ impl Runtime {
         let (rows, cols, mode, round, ptr) = (w.rows, w.cols, w.mode, w.round_output, w.ptr);
         let mut out = self.buffer(batch * group_rows * count)?;
         if x_b16 {
-            unsafe { ds_dense_x_bf16_once(self.contexts[&self.device]) };
+            unsafe { ds_dense_x_bf16_once(self.ctx(self.device)?) };
         }
         let status = unsafe {
             ds_project_groups(
-                self.contexts[&self.device],
+                self.ctx(self.device)?,
                 ptr,
                 x.as_ptr(),
                 out.as_mut_ptr(),
@@ -2588,7 +2617,7 @@ impl Runtime {
             (owner, self.lower_rows[&key] as *const c_void, x_home.as_ptr(), out_home.as_mut_ptr()),
             (peer, self.upper_rows[&key].ptr(), x_peer.as_ptr(), out_peer.as_mut_ptr()),
         ] {
-            let ctx = self.contexts[&dev];
+            let ctx = self.ctx(dev)?;
             let extra = unsafe { ds_dense_growth(ctx, half as i32, cols as i32, batch as i32, g, mode, half as i32, 0) };
             if extra > 0 {
                 self.moe_cache.reserve(dev, extra)?;
@@ -2651,7 +2680,7 @@ impl Runtime {
         }
         let mut out = self.buffer_on(peer_device, batch * half)?;
         let ptr = self.upper_rows[&key].ptr();
-        let ctx = self.contexts[&peer_device];
+        let ctx = self.ctx(peer_device)?;
         if x_b16 {
             unsafe { ds_dense_x_bf16_once(ctx) };
         }
@@ -2713,22 +2742,76 @@ impl Runtime {
     /// Move `device`'s host-side state into a new lane runtime (see above).
     /// Until `restore_lane`, this runtime refuses to create caches, uploads or
     /// workspaces for `device`. Cost: one pass over the weight maps.
+    /// Create the dedicated TP peer contexts (once; they keep their scratch
+    /// on the peer devices for the life of the process).
+    fn ensure_tp_peer_contexts(&mut self) -> Result<()> {
+        if self.parallel.is_none() {
+            return Ok(());
+        }
+        for home in self.devices {
+            if !self.tp_peer_contexts.contains_key(&home) {
+                let peer = self.devices[usize::from(home == self.devices[0])];
+                let mut ctx = ptr::null_mut();
+                checked(unsafe { ds_dense_create(peer, &mut ctx) })
+                    .context("creating a dedicated TP peer context")?;
+                self.tp_peer_contexts.insert(home, ctx);
+            }
+        }
+        checked(unsafe { ds_set_device(self.device) })
+    }
+
+    /// Before a threaded pass, while this runtime still holds both devices:
+    /// whether the pass can run threaded, and if so allocate everything it
+    /// could otherwise allocate on a device the issuing thread does not hold.
+    /// Such an allocation could only reclaim idle pooled transients (the
+    /// device's expert cache is with the other thread) where the serial path
+    /// would evict experts. Returns `false` (run this pass serially) while a
+    /// home's tensor-parallel attention weights are not resident yet: their
+    /// upload reserves room on the peer device. Otherwise grows, for each
+    /// home and its lane's row count, the TP link staging and the dedicated
+    /// peer context's scratch for every resident TP layer weight.
+    pub(crate) fn prepare_threads(&mut self, devs: [i32; 2], rows: [usize; 2]) -> Result<bool> {
+        if self.parallel.is_none() {
+            return Ok(true);
+        }
+        for d in devs {
+            for layer in 0..40 {
+                for name in ["wq_b", "wo_b"] {
+                    if !self.matrices.contains_key(&format!("layers.{layer}.attn.{name}.weight@{d}")) {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        self.ensure_tp_peer_contexts()?;
+        let full = decode_full_dense();
+        for (d, batch) in devs.into_iter().zip(rows) {
+            let peer_ctx = *self.tp_peer_contexts.get(&d).context("no dedicated TP peer context")?;
+            let suffix = format!("@{d}");
+            let parallel = self.parallel.as_mut().context("missing parallel projection")?;
+            for (key, w) in self.matrices.iter() {
+                if !key.starts_with("layers.") || !key.ends_with(&suffix) || w.peer.is_none() || (full && !w.full.is_null()) {
+                    continue;
+                }
+                parallel
+                    .presize_peer(&mut self.moe_cache, w, peer_ctx, batch)
+                    .with_context(|| format!("pre-sizing {key} for a threaded two-home pass"))?;
+            }
+        }
+        checked(unsafe { ds_set_device(self.device) })?;
+        Ok(true)
+    }
+
+    /// Mark the worker's own segment of a threaded pass (see `segment`).
+    pub(crate) fn set_segment(&mut self, on: bool) {
+        self.segment = on;
+    }
+
     pub(crate) fn lend_lane(&mut self, device: i32) -> Result<(Runtime, crate::moe::LentCache)> {
         ensure!(self.lane.is_none() && self.lent.is_none(), "nested two-home lane");
         ensure!(self.devices.contains(&device), "lane device {device} is not an inference device");
         ensure!(!self.target_prefill, "two-home threads run decode passes only");
-        if self.parallel.is_some() {
-            for home in self.devices {
-                if !self.tp_peer_contexts.contains_key(&home) {
-                    let peer = self.devices[usize::from(home == self.devices[0])];
-                    let mut ctx = ptr::null_mut();
-                    checked(unsafe { ds_dense_create(peer, &mut ctx) })
-                        .context("creating a dedicated TP peer context")?;
-                    self.tp_peer_contexts.insert(home, ctx);
-                }
-            }
-            checked(unsafe { ds_set_device(self.device) })?;
-        }
+        self.ensure_tp_peer_contexts()?;
         // The only fallible move comes first, so an error leaves no state lent.
         let token = self.moe_cache.lend(device)?;
         let on_device = |key: &String| key.rsplit_once('@').and_then(|(_, d)| d.parse::<i32>().ok()) == Some(device);
@@ -2777,29 +2860,46 @@ impl Runtime {
             lent: None,
             tp_peer_contexts,
             tp_dedicated_peer: self.tp_dedicated_peer,
+            segment: false,
         };
         Ok((lane, token))
     }
 
     /// Take back everything `lend_lane` moved out, plus whatever the lane
     /// cached meanwhile (weights uploaded on a miss, a grown workspace).
+    /// Always completes every move and clears the lent state; an error means
+    /// an inconsistency (a duplicate cache was leaked, not freed) and the
+    /// caller marks the engine faulted.
     pub(crate) fn restore_lane(&mut self, mut lane: Runtime, token: crate::moe::LentCache) -> Result<()> {
-        let device = lane.lane.context("not a two-home lane runtime")?;
-        ensure!(
-            self.lent == Some(device) && token.device() == device,
-            "two-home lane of device {device} returned to the wrong runtime"
-        );
+        let mut problems = Vec::new();
+        if lane.lane != Some(token.device()) || self.lent != lane.lane {
+            problems.push(format!(
+                "lane {:?} with token for device {} returned to a runtime that lent {:?}",
+                lane.lane,
+                token.device(),
+                self.lent
+            ));
+        }
         self.matrices.extend(lane.matrices.drain());
         self.vectors.extend(lane.vectors.drain());
         self.attention_scratch.absorb(std::mem::take(&mut lane.attention_scratch));
         if let (Some(own), Some(lent)) = (self.parallel.as_mut(), lane.parallel.take()) {
             own.absorb(lent);
         }
-        self.moe_cache.absorb_lane(std::mem::take(&mut lane.moe_cache))?;
-        self.moe_cache.give_back(token)?;
+        if let Err(e) = self.moe_cache.absorb_lane(std::mem::take(&mut lane.moe_cache)) {
+            problems.push(format!("{e:#}"));
+        }
+        if let Err(e) = self.moe_cache.give_back(token) {
+            problems.push(format!("{e:#}"));
+        }
         self.lent = None;
         self.tp_dedicated_peer = false;
-        Ok(())
+        self.segment = false;
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!("restoring the two-home lane: {}", problems.join("; "))
+        }
     }
 }
 
@@ -2845,6 +2945,7 @@ impl Runtime {
             lent: None,
             tp_peer_contexts: HashMap::new(),
             tp_dedicated_peer: false,
+            segment: false,
         }
     }
 }
@@ -3821,16 +3922,29 @@ mod tests {
         assert!(lane.on_device(0, |rt| rt.buffer(16)).is_err());
         assert!(lane.lend_lane(0).is_err(), "a lane does not lend");
         assert_eq!(fake_cuda::mallocs(), mallocs + 1, "only the lane's own transient");
+        // During its own segment the worker refuses the lent device.
+        rt.set_segment(true);
+        assert!(rt.on_device(1, |rt| rt.buffer(16)).is_err());
+        assert!(rt.buffer_on(1, 16).is_err());
+        rt.device = 1;
+        let refused = rt.buffer(16).err().expect("the lent device is refused");
+        assert!(format!("{refused:#}").contains("worker's two-home segment"), "{refused:#}");
+        rt.device = 0;
+        assert_eq!(rt.buffer(16)?.device(), 0, "its own device is fine");
+        rt.set_segment(false);
+        assert_eq!(rt.buffer_on(1, 16)?.device(), 1, "outside the segment (the merge) it may use the lent device's pool");
+        let mallocs = fake_cuda::mallocs();
 
         rt.restore_lane(lane, token)?;
         assert!(rt.owns_device_state(1) && rt.lent.is_none());
         assert_eq!(rt.on_device(1, |rt| rt.vector_ptr("v.weight", 4))?, on_one, "cached copy back, not re-uploaded");
-        assert_eq!(fake_cuda::mallocs(), mallocs + 1);
+        assert_eq!(fake_cuda::mallocs(), mallocs);
         // A token must go back to the runtime that lent it.
         let (lane, token) = rt.lend_lane(1)?;
         let (_dir2, weights) = tiny_weights()?;
         let mut other = Runtime::for_cpu_test(weights, None);
         assert!(other.restore_lane(lane, token).is_err());
+        assert!(other.lent.is_none(), "a failed restore still clears the lent state");
         Ok(())
     }
 

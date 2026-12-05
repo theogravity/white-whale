@@ -750,9 +750,13 @@ impl MoeCache {
 
     /// Return a lent cache for good.
     pub(crate) fn give_back(&mut self, mut token: LentCache) -> Result<()> {
-        self.attach(&mut token)?;
         self.lent.retain(|&d| d != token.device);
-        Ok(())
+        let attached = self.attach(&mut token);
+        if attached.is_err() {
+            // Never free a second cache's slots under the live one: leak it.
+            std::mem::forget(token.cache.take());
+        }
+        attached
     }
 
     /// Hold a lent cache for a while (`with_lent`). Never replaces a cache
@@ -817,10 +821,15 @@ impl MoeCache {
         self.metrics.unique += lane.metrics.unique;
         self.metrics.uploads += lane.metrics.uploads;
         self.metrics.capacity_queries += lane.metrics.capacity_queries;
+        let mut result = Ok(());
         for (device, cache) in lane.devices.drain() {
-            self.attach(&mut LentCache { device, cache: Some(cache) })?;
+            let mut token = LentCache { device, cache: Some(cache) };
+            if let Err(e) = self.attach(&mut token) {
+                std::mem::forget(token.cache.take());
+                result = Err(e);
+            }
         }
-        Ok(())
+        result
     }
 }
 

@@ -1,6 +1,6 @@
 //! Output-row tensor parallelism. Each direction owns independent, growing
 //! staging buffers; DEFAULT streams own the input and joined output lifetimes.
-use super::{checked, ds_alloc_f32, finish_transient_allocation, ds_dense_growth, ds_free, ds_set_device, ds_upload, Matrix};
+use super::{checked, ds_alloc_f32, finish_transient_allocation, ds_dense_growth, ds_dense_presize, ds_free, ds_set_device, ds_upload, Matrix};
 use crate::moe::MoeCache;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
@@ -368,6 +368,34 @@ impl ParallelDense {
 }
 
 impl ParallelDense {
+    /// `DS4_HOMES_THREADS=1`: before a threaded pass, while `cache` still
+    /// holds both devices, allocate everything a decode projection of `w` at
+    /// `batch` rows grows on the peer device (link staging, the dedicated
+    /// peer context's scratch), so the pass itself allocates nothing on the
+    /// device the issuing thread does not hold.
+    pub(super) fn presize_peer(&mut self, cache: &mut MoeCache, w: &Matrix, peer_ctx: *mut c_void, batch: usize) -> Result<()> {
+        let peer = w.peer.as_ref().context("missing peer weight")?;
+        let peer_device = peer.device;
+        let link = self.link(w)?;
+        let result = (|| {
+            let n_input = batch.checked_mul(w.cols).context("TP input overflow")?;
+            let n_output = batch.checked_mul(w.rows).context("TP output overflow")?;
+            link.home_parts.grow(n_output, cache)?;
+            link.peer_input.grow(n_input, cache)?;
+            link.peer_parts.grow(n_output / 2, cache)?;
+            let (rows, cols, b): (i32, i32, i32) = (w.rows.try_into()?, w.cols.try_into()?, batch.try_into()?);
+            let extra = unsafe { ds_dense_growth(peer_ctx, rows / 2, cols, b, 1, w.mode, rows, 0) };
+            if extra > 0 {
+                checked(unsafe { ds_set_device(peer_device) })?;
+                cache.reserve(peer_device, extra)?;
+            }
+            checked(unsafe { ds_dense_presize(peer_ctx, rows / 2, cols, b, 1, w.mode, rows, 0) })
+                .context("pre-sizing the dedicated TP peer context")
+        })();
+        checked(unsafe { ds_set_device(w.device) })?;
+        result
+    }
+
     fn link(&mut self, w: &Matrix) -> Result<&mut Link> {
         self.0
             .iter_mut()
@@ -651,11 +679,12 @@ mod tests {
                         link.packed_wire = packed;
                     }
                     let mut out = rt.buffer(batch * rows)?;
+                    let (home_ctx, peer_ctx) = (rt.ctx(owner)?, rt.ctx(1 - owner)?);
                     parallel.project(
                         &mut rt.moe_cache,
                         &matrix,
-                        rt.contexts[&owner],
-                        rt.contexts[&(1 - owner)],
+                        home_ctx,
+                        peer_ctx,
                         x.as_ptr(),
                         out.as_mut_ptr(),
                         batch,
@@ -769,8 +798,8 @@ mod tests {
                     let x = rt.to_device(&input)?;
                     let mut expected = rt.buffer(batch * rows)?;
                     let mut out = rt.buffer(batch * rows)?;
-                    let ctx = rt.contexts[&(owner as i32)];
-                    let other = rt.contexts[&(1 - owner as i32)];
+                    let ctx = rt.ctx(owner as i32)?;
+                    let other = rt.ctx(1 - owner as i32)?;
                     checked(unsafe {
                         ds_project(
                             ctx,

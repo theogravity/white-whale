@@ -728,6 +728,34 @@ extern "C" size_t ds_dense_growth(Context *c, int rows, int cols, int batch,
          (parts > c->partial.cap ? parts - c->partial.cap : 0);
 }
 
+// `DS4_HOMES_THREADS=1`: grow a context's decode scratch (the buffers
+// `ds_project` would resize for this shape) ahead of time, so a projection
+// issued later from another host thread allocates nothing. Covers every
+// tile count (`counters` sized for one tile). Prompt-only wide GEMMs are not
+// pre-sized.
+extern "C" int ds_dense_presize(Context *c, int rows, int cols, int batch,
+                                int groups, int mode, int full_rows, int prefill) {
+  CUDA(cudaSetDevice(c->device));
+  mode = projection_mode(c, mode, batch, prefill);
+  if (c->wide_mx && mode == 4 && prefill && batch > 128) return 0;
+  const bool stable = mode == 5 || mode == 6;
+  const bool packed = mode == 4 || mode == 7;
+  const size_t input = mode != 0 && mode != 3 && !stable
+                           ? size_t(batch) * groups * cols * sizeof(__nv_bfloat16)
+                           : 0;
+  const int splits = stable ? (cols + 1023) / 1024 : (packed ? mx_splits(full_rows, cols) : 0);
+  const size_t ny = size_t(rows) * batch;
+  if (input && c->short_input.resize(input)) return -1;
+  if (splits && c->partial.resize(size_t(splits) * ny * sizeof(float))) return -1;
+  size_t slots = 0;
+  if (packed) slots = size_t(rows / 64) * ((batch + 7) / 8) * sizeof(int);
+  else if (stable) slots = size_t(rows) * ((batch + 3) / 4) * sizeof(int);
+  if (slots && c->counters.cap < slots) {
+    if (c->counters.resize(slots)) return -1;
+    CUDA(cudaMemsetAsync(c->counters.ptr, 0, c->counters.cap, ds_stream()));
+  }
+  return 0;
+}
 extern "C" int ds_project(Context *c, const void *w, const float *x, float *y,
                           int rows, int cols, int batch, int groups, int mode,
                           int round_output, int prefill, int mx_tiles, int full_rows) {
