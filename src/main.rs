@@ -4,6 +4,7 @@ mod chat;
 mod draft;
 mod draft_attention;
 mod engram;
+mod homes_threads;
 mod model;
 mod moe;
 mod prefix;

@@ -564,6 +564,9 @@ impl Model {
             !adaptive_budget || batch_drafter,
             "DS4_ADAPTIVE_DRAFT_BUDGET requires DS4_BATCH_DRAFT=1"
         );
+        if crate::homes_threads::validate(Runtime::homes(), crate::moe::homes_merge())? {
+            eprintln!("two-home decode: one issuing host thread per home (DS4_HOMES_THREADS=1)");
+        }
         let model = Self {
             homes_assigned: 0,
             gpu_fault: None,
@@ -681,6 +684,7 @@ impl Model {
         // Leave no warm-up trace in state a request or the metrics read.
         self.adaptive_costs = draft::confidence::CostProfile::default();
         batch::reset_target_batch_stats();
+        crate::homes_threads::reset();
         step_timing::reset();
         result.context("boot warm-up")?;
         let freed = if std::env::var("DS4_WARMUP_TRIM").as_deref() != Ok("0") {

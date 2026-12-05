@@ -259,13 +259,34 @@ impl Drop for Link {
     }
 }
 
-pub(super) struct ParallelDense([Link; 2]);
+/// One link per direction (keyed by its home device). Under
+/// `DS4_HOMES_THREADS=1` the link of the second home moves to that home's
+/// lane runtime for a target pass (`take_home` / `absorb`), so each issuing
+/// thread owns the link (staging buffers, native events and transfer
+/// streams) of the projections it issues.
+pub(super) struct ParallelDense([Option<Link>; 2]);
 impl ParallelDense {
     pub(super) fn new(devices: [i32; 2]) -> Result<Self> {
         let [a, b] = devices;
-        let links = [Link::new(a, b)?, Link::new(b, a)?];
+        let links = [Some(Link::new(a, b)?), Some(Link::new(b, a)?)];
         checked(unsafe { ds_set_device(a) })?;
         Ok(Self(links))
+    }
+    /// Move the link whose home is `home` into a separate set.
+    pub(super) fn take_home(&mut self, home: i32) -> Option<Self> {
+        let slot = self
+            .0
+            .iter_mut()
+            .find(|l| l.as_ref().is_some_and(|l| l.home_parts.device == home))?;
+        Some(Self([slot.take(), None]))
+    }
+    /// Take back links moved out by `take_home`.
+    pub(super) fn absorb(&mut self, mut other: Self) {
+        for link in other.0.iter_mut().filter_map(Option::take) {
+            if let Some(free) = self.0.iter_mut().find(|l| l.is_none()) {
+                *free = Some(link);
+            }
+        }
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn project(
@@ -284,6 +305,7 @@ impl ParallelDense {
         let link = self
             .0
             .iter_mut()
+            .flatten()
             .find(|l| l.home_parts.device == w.device)
             .context("invalid tensor parallel owner")?;
         let result = (|| {
@@ -349,6 +371,7 @@ impl ParallelDense {
     fn link(&mut self, w: &Matrix) -> Result<&mut Link> {
         self.0
             .iter_mut()
+            .flatten()
             .find(|l| l.home_parts.device == w.device)
             .context("invalid tensor parallel owner")
     }
@@ -624,7 +647,7 @@ mod tests {
                 matrix.round_output = round;
                 let mut results = Vec::new();
                 for packed in [false, true] {
-                    for link in &mut parallel.0 {
+                    for link in parallel.0.iter_mut().flatten() {
                         link.packed_wire = packed;
                     }
                     let mut out = rt.buffer(batch * rows)?;

@@ -708,6 +708,10 @@ pub struct MoeCache {
     pub(crate) reclaimable: HashMap<i32, IdlePool>,
     devices: HashMap<i32, DeviceCache>,
     metrics: Metrics,
+    /// `DS4_HOMES_THREADS=1`: devices whose cache is held by another
+    /// runtime (the helper thread's lane view, or the worker while the lane
+    /// view has it). `device()` never creates a cache for them; see `lend`.
+    lent: Vec<i32>,
 }
 
 #[derive(Default)]
@@ -716,6 +720,108 @@ struct Metrics {
     unique: usize,
     uploads: usize,
     capacity_queries: usize,
+}
+
+/// One device's expert cache while it travels between the inference worker
+/// and the two-home helper thread (`DS4_HOMES_THREADS=1`). Exactly one
+/// runtime holds a device's cache at any time: either it sits in a
+/// `MoeCache`, or in this token. Moving it is O(1).
+pub(crate) struct LentCache {
+    device: i32,
+    cache: Option<DeviceCache>,
+}
+
+impl LentCache {
+    pub(crate) fn device(&self) -> i32 {
+        self.device
+    }
+}
+
+impl MoeCache {
+    /// Take `device`'s cache out for another thread: from now on this cache
+    /// refuses to create a new one for that device (a lookup fails instead),
+    /// and `reserve_*` on it only reclaims idle pooled transients.
+    pub(crate) fn lend(&mut self, device: i32) -> Result<LentCache> {
+        ensure!(!self.lent.contains(&device), "device {device} cache already lent");
+        let cache = self.devices.remove(&device);
+        self.lent.push(device);
+        Ok(LentCache { device, cache })
+    }
+
+    /// Return a lent cache for good.
+    pub(crate) fn give_back(&mut self, mut token: LentCache) -> Result<()> {
+        self.attach(&mut token)?;
+        self.lent.retain(|&d| d != token.device);
+        Ok(())
+    }
+
+    /// Hold a lent cache for a while (`with_lent`). Never replaces a cache
+    /// (that would free its slots): a second cache for the device is an error
+    /// and stays in the token.
+    fn attach(&mut self, token: &mut LentCache) -> Result<()> {
+        ensure!(
+            token.cache.is_none() || !self.devices.contains_key(&token.device),
+            "device {} has two expert caches",
+            token.device
+        );
+        if let Some(cache) = token.cache.take() {
+            self.devices.insert(token.device, cache);
+        }
+        Ok(())
+    }
+
+    fn detach(&mut self, token: &mut LentCache) {
+        if let Some(cache) = self.devices.remove(&token.device) {
+            token.cache = Some(cache);
+        }
+    }
+
+    /// Run `f` with the token's device cache in this cache; the token gets it
+    /// back afterwards, on success and on error alike.
+    pub(crate) fn with_lent<R>(
+        rt: &mut crate::runtime::Runtime,
+        token: &mut LentCache,
+        f: impl FnOnce(&mut crate::runtime::Runtime) -> Result<R>,
+    ) -> Result<R> {
+        rt.moe_cache.attach(token)?;
+        let result = f(rt);
+        rt.moe_cache.detach(token);
+        result
+    }
+
+    /// The expert-cache view of a two-home lane runtime that owns only
+    /// `device`: same execution devices and reclaimable pools, no device
+    /// caches. Every device counts as lent, its own included: the lane holds
+    /// its device's cache only while a token is attached (`with_lent`), and
+    /// never creates one.
+    pub(crate) fn lane_view(&self, device: i32) -> Self {
+        let mut lent: Vec<i32> = self.execution_devices.clone();
+        lent.extend(self.devices.keys().copied());
+        lent.extend(self.lent.iter().copied());
+        lent.push(device);
+        lent.sort_unstable();
+        lent.dedup();
+        Self {
+            execution_devices: self.execution_devices.clone(),
+            reclaimable: self.reclaimable.clone(),
+            devices: HashMap::new(),
+            metrics: Metrics::default(),
+            lent,
+        }
+    }
+
+    /// Fold a lane view back in: its counters, and a cache it still holds
+    /// (only if a token was never detached, which `with_lent` prevents).
+    pub(crate) fn absorb_lane(&mut self, mut lane: MoeCache) -> Result<()> {
+        self.metrics.routes += lane.metrics.routes;
+        self.metrics.unique += lane.metrics.unique;
+        self.metrics.uploads += lane.metrics.uploads;
+        self.metrics.capacity_queries += lane.metrics.capacity_queries;
+        for (device, cache) in lane.devices.drain() {
+            self.attach(&mut LentCache { device, cache: Some(cache) })?;
+        }
+        Ok(())
+    }
 }
 
 impl MoeCache {
@@ -796,6 +902,12 @@ impl MoeCache {
         Ok(match self.devices.entry(device) {
             std::collections::hash_map::Entry::Occupied(v) => v.into_mut(),
             std::collections::hash_map::Entry::Vacant(v) => {
+                // A lent device's cache lives in another runtime right now;
+                // creating a second one would duplicate its slots.
+                ensure!(
+                    !self.lent.contains(&device),
+                    "device {device}'s expert cache is held by the other two-home thread"
+                );
                 let mut cache = DeviceCache::new(device)?;
                 if !self.execution_devices.is_empty() {
                     cache.execution_devices.clone_from(&self.execution_devices);
@@ -5547,77 +5659,143 @@ fn homes_link(devs: [i32; 2]) -> Result<*mut c_void> {
 /// `own += received` exact, so every row's arithmetic equals the one-home
 /// path. Returns `Ok(None)` when the resident path's preconditions fail and
 /// the caller must run the lanes separately.
+///
+/// Split into `two_homes_side` (step 1, one device, issued by that home's
+/// thread under `DS4_HOMES_THREADS=1`) and `two_homes_finish` (steps 2–7,
+/// both devices, the worker thread). This function runs them in the order of
+/// the single-threaded path.
 pub fn forward_two_homes(
     rt: &mut Runtime,
     layer: usize,
     x_a: &Dev,
     x_b: &Dev,
 ) -> Result<Option<(Dev, Dev)>> {
-    const E: usize = EXPERTS;
-    const K: usize = TOP_K;
-    let layer_id = Layer::Backbone(layer);
     let devs = [x_a.device(), x_b.device()];
-    let xs = [x_a, x_b];
     let rows = [x_a.len() / HIDDEN, x_b.len() / HIDDEN];
     let total = rows[0] + rows[1];
     ensure!(
         devs[0] != devs[1] && rows[0] * HIDDEN == x_a.len() && rows[1] * HIDDEN == x_b.len(),
         "two-home FFN expects one activation per device"
     );
-    if !(gpu_dispatch() && gpu_slot_table() && rt.verification && total <= 512) {
+    if !two_homes_ready(rt, devs, total)? {
         return Ok(None);
+    }
+    homes_link(devs)?;
+    let a = two_homes_side(rt, layer, x_a, devs[1], total)?;
+    let b = two_homes_side(rt, layer, x_b, devs[0], total)?;
+    two_homes_finish(rt, layer, [a, b], [x_a, x_b]).map(Some)
+}
+
+/// The merged two-home pass's preconditions for a step with `total` rows on
+/// `devs` (constant for the whole target pass). Creates the device caches if
+/// they do not exist yet.
+pub(crate) fn two_homes_ready(rt: &mut Runtime, devs: [i32; 2], total: usize) -> Result<bool> {
+    if !(gpu_dispatch() && gpu_slot_table() && rt.verification && total <= 512) {
+        return Ok(false);
     }
     for &d in &devs {
         let c = rt.moe_cache.device(d)?;
         if c.slot_table.is_null() || !c.fused || c.cuda_graph {
-            return Ok(None);
+            return Ok(false);
         }
     }
+    Ok(true)
+}
+
+/// Enable peer access between the homes once (before the first threaded
+/// step, so neither thread does it mid-layer).
+pub(crate) fn two_homes_link(devs: [i32; 2]) -> Result<()> {
+    homes_link(devs).map(|_| ())
+}
+
+/// One home's share of a merged two-home layer, produced by
+/// `two_homes_side` and consumed by `two_homes_finish`.
+pub(crate) struct HomesSide {
+    device: i32,
+    rows: usize,
+    weighted: Dev,
+    shared_out: Dev,
+    xc: Dev,
+    desc: *mut c_void,
+    packed: *mut f32,
+}
+
+// SAFETY: `desc`/`packed` point into the side's device-cache descriptor
+// storage on `device`. They are plain device addresses, only passed to native
+// calls that bind `device` explicitly; the storage is owned by that device's
+// `DeviceCache`, which travels with the same thread handoff (`LentCache`) and
+// is not regrown before `two_homes_finish` consumes the side.
+unsafe impl Send for HomesSide {}
+
+/// Step 1 of the merged pass for the home of `x` (rows of this home only):
+/// router GEMM and top-k on its rows, the routes' read-back start, the shared
+/// expert, zeroed rank slots for all `total` rows and its activation at the
+/// head of the concatenation. Touches only `x`'s device (and its cache).
+pub(crate) fn two_homes_side(
+    rt: &mut Runtime,
+    layer: usize,
+    x: &Dev,
+    other: i32,
+    total: usize,
+) -> Result<HomesSide> {
+    const E: usize = EXPERTS;
+    const K: usize = TOP_K;
+    let device = x.device();
+    let rows = x.len() / HIDDEN;
+    ensure!(rows * HIDDEN == x.len() && rows <= total, "two-home side shape");
+    let base = Layer::Backbone(layer).base();
+    let layout = DescLayout::new(total, K);
+    let max_rows = total * K;
+    rt.set_home(Some(device));
+    rt.layer(layer)?;
+    let logits = rt.linear_dev(&format!("{base}.gate.weight"), x, rows, 1)?;
+    let bias = rt.vector_ptr(&format!("{base}.gate.bias"), E)?;
+    rt.moe_cache.device(device)?.ensure_resident_scratch(max_rows)?;
+    let desc = rt.moe_cache.device(device)?.desc_storage(layout.total, other)?;
+    let packed = unsafe { desc.add(layout.packed) } as *mut f32;
+    cuda(unsafe { ds_moe_route_topk(logits.as_ptr(), bias, rows as i32, E as i32, K as i32, packed) })?;
+    rt.moe_cache.device(device)?.router.start_ptr(packed, rows * K * 2)?;
+    let shared_out = shared(rt, &base, x, rows)?;
+    // Two-home exchange buffers cross the link: pooled, never in the arena.
+    let mut weighted = rt.pooled_buffer(total * K * HIDDEN)?;
+    cuda(unsafe { ds_homes_zero(device, weighted.as_mut_ptr(), weighted.len()) })?;
+    let mut xc = rt.pooled_buffer(total * HIDDEN)?;
+    cuda(unsafe { ds_homes_copy(device, xc.as_mut_ptr(), x.as_ptr(), x.len()) })?;
+    Ok(HomesSide { device, rows, weighted, shared_out, xc, desc, packed })
+}
+
+/// Steps 2–7 of the merged pass over both sides (`sides[s]` was built from
+/// `xs[s]`): pull the other side's routes and activation, host routing and
+/// expert acquisition per side, expert kernels over all rows, exchange of the
+/// foreign token blocks, finish. Needs both devices' caches. Returns each
+/// side's FFN output on its own device.
+pub(crate) fn two_homes_finish(
+    rt: &mut Runtime,
+    layer: usize,
+    sides: [HomesSide; 2],
+    xs: [&Dev; 2],
+) -> Result<(Dev, Dev)> {
+    const E: usize = EXPERTS;
+    const K: usize = TOP_K;
+    let layer_id = Layer::Backbone(layer);
+    let devs = [sides[0].device, sides[1].device];
+    let rows = [sides[0].rows, sides[1].rows];
+    let total = rows[0] + rows[1];
+    ensure!(
+        devs[0] != devs[1] && xs[0].device() == devs[0] && xs[1].device() == devs[1],
+        "two-home finish expects one side per device"
+    );
     let link = homes_link(devs)?;
-    let base = layer_id.base();
     let layout = DescLayout::new(total, K);
     let max_rows = total * K;
     let max_jobs = max_rows;
     let layer_base = frequency_index(Key(layer_id, 0, SlotFormat::Full));
-    // 1. Per side: router top-k on its own rows, shared expert, zeroed rank
-    //    slots for all rows, own activation at the head of the concatenation.
-    let mut weighted = Vec::with_capacity(2);
-    let mut shared_out = Vec::with_capacity(2);
-    let mut xc = Vec::with_capacity(2);
-    let mut desc = Vec::with_capacity(2);
-    let mut packed: Vec<*mut f32> = Vec::with_capacity(2);
-    for s in 0..2 {
-        rt.set_home(Some(devs[s]));
-        rt.layer(layer)?;
-        let logits = rt.linear_dev(&format!("{base}.gate.weight"), xs[s], rows[s], 1)?;
-        let bias = rt.vector_ptr(&format!("{base}.gate.bias"), E)?;
-        rt.moe_cache
-            .device(devs[s])?
-            .ensure_resident_scratch(max_rows)?;
-        let d = rt
-            .moe_cache
-            .device(devs[s])?
-            .desc_storage(layout.total, devs[1 - s])?;
-        let p = unsafe { d.add(layout.packed) } as *mut f32;
-        cuda(unsafe {
-            ds_moe_route_topk(logits.as_ptr(), bias, rows[s] as i32, E as i32, K as i32, p)
-        })?;
-        rt.moe_cache
-            .device(devs[s])?
-            .router
-            .start_ptr(p, rows[s] * K * 2)?;
-        let so = shared(rt, &base, xs[s], rows[s])?;
-        // Two-home exchange buffers cross the link: pooled, never in the arena.
-        let mut w = rt.pooled_buffer(total * K * HIDDEN)?;
-        cuda(unsafe { ds_homes_zero(devs[s], w.as_mut_ptr(), w.len()) })?;
-        let mut x = rt.pooled_buffer(total * HIDDEN)?;
-        cuda(unsafe { ds_homes_copy(devs[s], x.as_mut_ptr(), xs[s].as_ptr(), xs[s].len()) })?;
-        weighted.push(w);
-        shared_out.push(so);
-        xc.push(x);
-        desc.push(d);
-        packed.push(p);
-    }
+    let [side_a, side_b] = sides;
+    let mut weighted = vec![side_a.weighted, side_b.weighted];
+    let mut shared_out = vec![side_a.shared_out, side_b.shared_out];
+    let mut xc = vec![side_a.xc, side_b.xc];
+    let desc = [side_a.desc, side_b.desc];
+    let packed = [side_a.packed, side_b.packed];
     // 2. Each side pulls the other's packed routes and activation into its
     //    tails (consumer pulls on its null stream; slot 0).
     for s in 0..2 {
@@ -5796,7 +5974,7 @@ pub fn forward_two_homes(
     rt.layer(layer)?;
     let y_b = shared_out.pop().unwrap();
     let y_a = shared_out.pop().unwrap();
-    Ok(Some((y_a, y_b)))
+    Ok((y_a, y_b))
 }
 
 pub fn draft_forward(rt: &mut Runtime, stage: usize, x: &Dev, batch: usize) -> Result<Dev> {
@@ -6460,6 +6638,29 @@ pub(crate) fn flush_deferred_finish(rt: &Runtime) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// `DS4_HOMES_THREADS=1`: a lent device's cache is never recreated, the
+    /// lane view counts every device as lent, and `with_lent` always detaches.
+    #[test]
+    fn lent_device_cache_is_never_recreated() -> Result<()> {
+        let mut cache = MoeCache { execution_devices: vec![0, 1], ..Default::default() };
+        let mut token = cache.lend(1)?;
+        assert_eq!(token.device(), 1);
+        assert!(cache.lend(1).is_err(), "lent twice");
+        let refused = cache.device(1).err().expect("a lent device has no cache here");
+        assert!(format!("{refused:#}").contains("other two-home thread"));
+        let mut lane = cache.lane_view(1);
+        assert_eq!(lane.lent, vec![0, 1]);
+        assert!(lane.device(0).is_err() && lane.device(1).is_err());
+        // Attaching an empty token is a no-op; attach refuses a second cache.
+        lane.attach(&mut token)?;
+        lane.detach(&mut token);
+        lane.absorb_lane(MoeCache::default())?;
+        cache.absorb_lane(lane)?;
+        cache.give_back(token)?;
+        assert!(cache.lent.is_empty());
+        Ok(())
+    }
+
     use super::*;
     use Layer::Backbone;
     #[test]

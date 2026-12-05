@@ -1768,11 +1768,29 @@ fn source(layer: usize) -> Option<(usize, usize)> {
 /// Scratch can be reused immediately by the next chunk or another session.
 #[derive(Default)]
 pub(crate) struct Workspace(HashMap<i32, GpuBuffer>);
+impl Workspace {
+    /// `DS4_HOMES_THREADS=1`: move `device`'s workspace to a lane runtime.
+    pub(crate) fn split_off(&mut self, device: i32) -> Self {
+        Self(self.0.remove(&device).map(|b| (device, b)).into_iter().collect())
+    }
+    pub(crate) fn absorb(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+}
 fn scratch(rt: &mut Runtime, bytes: usize) -> Result<*mut c_void> {
     use std::collections::hash_map::Entry;
+    let owned = rt.owns_device_state(rt.device);
     let buf = match rt.attention_scratch.0.entry(rt.device) {
         Entry::Occupied(e) => e.into_mut(),
-        Entry::Vacant(e) => e.insert(GpuBuffer::new(rt.device)?),
+        Entry::Vacant(e) => {
+            // The device's workspace may be with the other two-home thread.
+            ensure!(
+                owned,
+                "attention workspace on device {} is held by the other two-home thread",
+                rt.device
+            );
+            e.insert(GpuBuffer::new(rt.device)?)
+        }
     };
     buf.writable(&mut rt.moe_cache, bytes, "attention-workspace")?;
     Ok(buf.ptr.as_ptr())

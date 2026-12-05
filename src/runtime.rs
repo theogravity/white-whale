@@ -1170,8 +1170,28 @@ pub struct Runtime {
     /// a standalone matrix on the owner (pointer kept for the process).
     lower_rows: HashMap<String, usize>,
     contexts: HashMap<i32, *mut c_void>,
+    /// `DS4_HOMES_THREADS=1`: `Some(d)` marks a lane view (`lend_lane`) that
+    /// owns only device `d`'s host-side state and may only issue work there
+    /// (tensor-parallel projections excepted, see `tp_peer_context`).
+    lane: Option<i32>,
+    /// `DS4_HOMES_THREADS=1`: the device whose state is lent to a lane view
+    /// for the current target pass. Uploads and caches for it are refused.
+    lent: Option<i32>,
+    /// `DS4_HOMES_THREADS=1`: a dense context per tensor-parallel link, on
+    /// the link's peer device (key: the link's home), created on the first
+    /// threaded pass. While two threads issue, the peer half of a projection
+    /// must not share the peer device's own context with the thread that owns
+    /// that device.
+    tp_peer_contexts: HashMap<i32, *mut c_void>,
+    /// Set on both runtimes while a threaded pass runs: TP projections use
+    /// `tp_peer_contexts` for their peer half.
+    tp_dedicated_peer: bool,
 }
-// All CUDA handles and mutable caches belong to the single locked inference worker.
+// All CUDA handles and mutable caches belong to the single locked inference worker,
+// except during a `DS4_HOMES_THREADS=1` target pass: then the second home's
+// device state is moved into a separate lane `Runtime` (`lend_lane`) that the
+// helper thread owns exclusively until `restore_lane`. Two runtimes never hold
+// the same device's caches, dense context, weight maps or expert cache.
 // Native entry points bind the current OS thread to the requested CUDA device.
 unsafe impl Send for Runtime {}
 impl Runtime {
@@ -1276,6 +1296,10 @@ impl Runtime {
             upper_rows: HashMap::new(),
             lower_rows: HashMap::new(),
             contexts: HashMap::new(),
+            lane: None,
+            lent: None,
+            tp_peer_contexts: HashMap::new(),
+            tp_dedicated_peer: false,
         };
         if let Ok(path) = std::env::var("DS4_COLD_PLAN") {
             if !path.is_empty() {
@@ -1374,7 +1398,22 @@ impl Runtime {
             .session_home
             .or(self.home)
             .unwrap_or(self.stage_owner(layer));
+        if let Some(own) = self.lane {
+            ensure!(self.device == own, "two-home lane of device {own} bound to device {}", self.device);
+        }
         checked(unsafe { ds_set_device(self.device) })
+    }
+    /// Whether this runtime holds `device`'s host-side state (always, except
+    /// around a `DS4_HOMES_THREADS=1` pass).
+    pub(crate) fn owns_device_state(&self, device: i32) -> bool {
+        self.lent != Some(device) && self.lane.is_none_or(|own| own == device)
+    }
+    fn ensure_owned(&self, device: i32, what: &str) -> Result<()> {
+        ensure!(
+            self.owns_device_state(device),
+            "{what} on device {device}, whose state is held by the other two-home thread"
+        );
+        Ok(())
     }
     /// Bind the following per-session work to the session's home device.
     /// With a home the current device moves there at once (sampling, drafts
@@ -1551,6 +1590,9 @@ impl Runtime {
             len > 0 && len <= isize::MAX as usize / 4,
             "invalid device buffer size"
         );
+        if let Some(own) = self.lane {
+            ensure!(own == self.device, "two-home lane of device {own} allocating on device {}", self.device);
+        }
         let pool = self.pools[&self.device].clone();
         let mut arena_miss = false;
         if self.arena_scope && !self.arena_bypass && !self.target_prefill {
@@ -1965,6 +2007,7 @@ impl Runtime {
         // Head-parallel prefill reads some vectors on both devices.
         let key = format!("{name}@{}", self.device);
         if !self.vectors.contains_key(&key) {
+            self.ensure_owned(self.device, "vector upload")?;
             let host = self.weights.vector(name)?;
             ensure!(host.len() == len, "invalid vector shape at {name}");
             // Cached for the process: never part of the decode arena.
@@ -2017,6 +2060,7 @@ impl Runtime {
         ensure!(groups > 0, "invalid group count");
         let key = self.mkey(name);
         if !self.matrices.contains_key(&key) {
+            self.ensure_owned(self.device, "matrix upload")?;
             let w = self.weights.tensor(name)?;
             ensure!(w.shape.len() == 2, "expected matrix {name}");
             let (rows, cols) = (w.shape[0], w.shape[1]);
@@ -2192,6 +2236,7 @@ impl Runtime {
         if w.peer.is_some() && !full_decode {
             ensure!(groups == 1, "grouped call on tensor-parallel weight {name}");
             let peer_device = self.peer_device();
+            let peer_ctx = self.tp_peer_context(peer_device)?;
             self.parallel
                 .as_mut()
                 .context("missing parallel projection")?
@@ -2199,7 +2244,7 @@ impl Runtime {
                     &mut self.moe_cache,
                     w,
                     self.contexts[&self.device],
-                    self.contexts[&peer_device],
+                    peer_ctx,
                     x.as_ptr(),
                     out.as_mut_ptr(),
                     batch,
@@ -2253,6 +2298,9 @@ pub(crate) fn head_parallel_prefill() -> bool {
 
 impl Runtime {
     pub(crate) fn buffer_on(&mut self, device: i32, len: usize) -> Result<Dev> {
+        if self.lane.is_some() {
+            self.ensure_owned(device, "buffer")?;
+        }
         let saved = self.device;
         // A buffer on the other device is written or read across the link;
         // it keeps the pooled path (see `decode_arena`).
@@ -2272,6 +2320,9 @@ impl Runtime {
         device: i32,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
+        if self.lane.is_some() {
+            self.ensure_owned(device, "work")?;
+        }
         let saved = self.device;
         // Work on the other device keeps the pooled path, as in `buffer_on`.
         let bypass = self.arena_bypass;
@@ -2630,6 +2681,128 @@ impl Runtime {
     }
 }
 
+/// `DS4_HOMES_THREADS=1`: lending one device's host-side state to a lane
+/// runtime that a second host thread owns for one target pass.
+///
+/// What moves to the lane (and back in `restore_lane`): that device's dense
+/// weights and vectors (`name@device` entries), its attention workspace, its
+/// tensor-parallel link and dedicated peer context, and its expert cache (as
+/// a `LentCache` token that the caller passes back and forth per layer, see
+/// `moe::MoeCache::with_lent`). What the two runtimes share: the checkpoint
+/// (`Arc<Weights>`, read-only), the transient pools (`Arc<Mutex<Pool>>`, one
+/// per device; each thread allocates only on its own device), the device's
+/// main dense context pointer (only the owning thread uses it while lent).
+/// What stays with the worker: the other device, the prefill-only split
+/// weights (`upper_rows`, `lower_rows`), and the scheduler/model state.
+impl Runtime {
+    /// The dense context a tensor-parallel projection homed on the current
+    /// device uses for its peer half. While two threads issue, each link's
+    /// own peer context (`tp_peer_contexts`) keeps the peer device's main
+    /// context free for the thread that owns that device.
+    fn tp_peer_context(&self, peer: i32) -> Result<*mut c_void> {
+        if self.tp_dedicated_peer {
+            return self
+                .tp_peer_contexts
+                .get(&self.device)
+                .copied()
+                .with_context(|| format!("no dedicated TP peer context for home {}", self.device));
+        }
+        self.contexts.get(&peer).copied().context("missing peer dense context")
+    }
+
+    /// Move `device`'s host-side state into a new lane runtime (see above).
+    /// Until `restore_lane`, this runtime refuses to create caches, uploads or
+    /// workspaces for `device`. Cost: one pass over the weight maps.
+    pub(crate) fn lend_lane(&mut self, device: i32) -> Result<(Runtime, crate::moe::LentCache)> {
+        ensure!(self.lane.is_none() && self.lent.is_none(), "nested two-home lane");
+        ensure!(self.devices.contains(&device), "lane device {device} is not an inference device");
+        ensure!(!self.target_prefill, "two-home threads run decode passes only");
+        if self.parallel.is_some() {
+            for home in self.devices {
+                if !self.tp_peer_contexts.contains_key(&home) {
+                    let peer = self.devices[usize::from(home == self.devices[0])];
+                    let mut ctx = ptr::null_mut();
+                    checked(unsafe { ds_dense_create(peer, &mut ctx) })
+                        .context("creating a dedicated TP peer context")?;
+                    self.tp_peer_contexts.insert(home, ctx);
+                }
+            }
+            checked(unsafe { ds_set_device(self.device) })?;
+        }
+        // The only fallible move comes first, so an error leaves no state lent.
+        let token = self.moe_cache.lend(device)?;
+        let on_device = |key: &String| key.rsplit_once('@').and_then(|(_, d)| d.parse::<i32>().ok()) == Some(device);
+        let matrices: HashMap<String, Matrix> = self.matrices.extract_if(|k, _| on_device(k)).collect();
+        let vectors: HashMap<String, Dev> = self.vectors.extract_if(|k, _| on_device(k)).collect();
+        let moe_cache = self.moe_cache.lane_view(device);
+        let attention_scratch = self.attention_scratch.split_off(device);
+        let parallel = self.parallel.as_mut().and_then(|p| p.take_home(device));
+        let contexts = self.contexts.get(&device).map(|&c| (device, c)).into_iter().collect();
+        let tp_peer_contexts = self.tp_peer_contexts.get(&device).map(|&c| (device, c)).into_iter().collect();
+        self.lent = Some(device);
+        self.tp_dedicated_peer = self.parallel.is_some();
+        let lane = Runtime {
+            weights: self.weights.clone(),
+            device,
+            moe_cache,
+            attention_scratch,
+            verification: self.verification,
+            target_prefill: false,
+            moe_y_b16: false,
+            tp_index: self.tp_index,
+            peer_prefill_boundary: self.peer_prefill_boundary,
+            home: self.home,
+            session_home: Some(device),
+            gpu_pair_pool: self.gpu_pair_pool,
+            decode_tp_active: false,
+            prefill_tiles: self.prefill_tiles,
+            verification_tiles: self.verification_tiles,
+            head_row_tiles: self.head_row_tiles,
+            packed: self.packed,
+            parallel,
+            devices: self.devices,
+            pools: self.pools.clone(),
+            scratch_margin: self.scratch_margin,
+            scratch_trace: self.scratch_trace,
+            scratch_preflight: self.scratch_preflight,
+            arena_enabled: self.arena_enabled,
+            arena_scope: self.arena_scope,
+            arena_bypass: false,
+            vectors,
+            matrices,
+            upper_rows: HashMap::new(),
+            lower_rows: HashMap::new(),
+            contexts,
+            lane: Some(device),
+            lent: None,
+            tp_peer_contexts,
+            tp_dedicated_peer: self.tp_dedicated_peer,
+        };
+        Ok((lane, token))
+    }
+
+    /// Take back everything `lend_lane` moved out, plus whatever the lane
+    /// cached meanwhile (weights uploaded on a miss, a grown workspace).
+    pub(crate) fn restore_lane(&mut self, mut lane: Runtime, token: crate::moe::LentCache) -> Result<()> {
+        let device = lane.lane.context("not a two-home lane runtime")?;
+        ensure!(
+            self.lent == Some(device) && token.device() == device,
+            "two-home lane of device {device} returned to the wrong runtime"
+        );
+        self.matrices.extend(lane.matrices.drain());
+        self.vectors.extend(lane.vectors.drain());
+        self.attention_scratch.absorb(std::mem::take(&mut lane.attention_scratch));
+        if let (Some(own), Some(lent)) = (self.parallel.as_mut(), lane.parallel.take()) {
+            own.absorb(lent);
+        }
+        self.moe_cache.absorb_lane(std::mem::take(&mut lane.moe_cache))?;
+        self.moe_cache.give_back(token)?;
+        self.lent = None;
+        self.tp_dedicated_peer = false;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 impl Runtime {
     /// A runtime over `weights` with two fake devices (0 and 1) and no dense
@@ -2668,12 +2841,20 @@ impl Runtime {
             upper_rows: HashMap::new(),
             lower_rows: HashMap::new(),
             contexts: HashMap::new(),
+            lane: None,
+            lent: None,
+            tp_peer_contexts: HashMap::new(),
+            tp_dedicated_peer: false,
         }
     }
 }
 impl Drop for Runtime {
     fn drop(&mut self) {
-        for ctx in self.contexts.values() {
+        // A lane view only borrows its device's dense context.
+        if self.lane.is_some() {
+            return;
+        }
+        for ctx in self.contexts.values().chain(self.tp_peer_contexts.values()) {
             unsafe { ds_dense_destroy(*ctx) }
         }
     }
@@ -3607,6 +3788,50 @@ mod tests {
         )?;
         let weights = Weights::open(dir.path())?;
         Ok((dir, weights))
+    }
+
+    /// `DS4_HOMES_THREADS=1`: a lane runtime takes exactly one device's
+    /// host state, the worker refuses to recreate it meanwhile, and
+    /// `restore_lane` brings back everything including what the lane cached.
+    #[test]
+    fn lend_lane_moves_one_device_and_restores_it() -> Result<()> {
+        let _fake = fake_cuda::enable();
+        let (_dir, weights) = tiny_weights()?;
+        let mut rt = Runtime::for_cpu_test(weights, None);
+        rt.moe_cache.execution_devices = vec![0, 1];
+        rt.vector_ptr("v.weight", 4)?;
+        let on_one = rt.on_device(1, |rt| rt.vector_ptr("v.weight", 4))?;
+        let mallocs = fake_cuda::mallocs();
+
+        let (mut lane, token) = rt.lend_lane(1)?;
+        assert_eq!(token.device(), 1);
+        assert!(rt.vectors.contains_key("v.weight@0") && !rt.vectors.contains_key("v.weight@1"));
+        assert!(lane.vectors.contains_key("v.weight@1") && !lane.vectors.contains_key("v.weight@0"));
+        assert!(!rt.owns_device_state(1) && rt.owns_device_state(0));
+        assert!(lane.owns_device_state(1) && !lane.owns_device_state(0));
+        // The worker cannot upload the lent device's copy again ...
+        let refused = rt.on_device(1, |rt| rt.vector_ptr("v.weight", 4)).unwrap_err();
+        assert!(format!("{refused:#}").contains("other two-home thread"), "{refused:#}");
+        // ... nor lend twice; the lane serves its copy without uploading.
+        assert!(rt.lend_lane(0).is_err(), "one lane at a time");
+        assert_eq!(lane.vector_ptr("v.weight", 4)?, on_one);
+        // The lane allocates only on its own device.
+        assert_eq!(lane.buffer(16)?.device(), 1);
+        assert!(lane.buffer_on(0, 16).is_err());
+        assert!(lane.on_device(0, |rt| rt.buffer(16)).is_err());
+        assert!(lane.lend_lane(0).is_err(), "a lane does not lend");
+        assert_eq!(fake_cuda::mallocs(), mallocs + 1, "only the lane's own transient");
+
+        rt.restore_lane(lane, token)?;
+        assert!(rt.owns_device_state(1) && rt.lent.is_none());
+        assert_eq!(rt.on_device(1, |rt| rt.vector_ptr("v.weight", 4))?, on_one, "cached copy back, not re-uploaded");
+        assert_eq!(fake_cuda::mallocs(), mallocs + 1);
+        // A token must go back to the runtime that lent it.
+        let (lane, token) = rt.lend_lane(1)?;
+        let (_dir2, weights) = tiny_weights()?;
+        let mut other = Runtime::for_cpu_test(weights, None);
+        assert!(other.restore_lane(lane, token).is_err());
+        Ok(())
     }
 
     #[test]

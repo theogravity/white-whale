@@ -3,7 +3,7 @@
 use super::{residual, ForwardItem, Model, Target, DIM};
 use crate::{
     attention,
-    engram::{with_prefetched_engrams, EngramRows},
+    engram::{with_prefetched_engrams, Engram, EngramRows},
     moe,
     runtime::{Dev, Runtime},
 };
@@ -91,6 +91,300 @@ fn attend(
         })
         .collect::<Vec<_>>();
     attention::forward_group(rt, layer, x, &mut spans)
+}
+
+/// One micro-batch of a decode pass (`forward_layers_lanes`): the sessions
+/// of one home under `DS4_HOMES=2`, or half the batch under
+/// `DS4_DECODE_PIPELINE=1`.
+struct Lane<'i, 'b, 'a> {
+    home: Option<i32>,
+    items: &'i mut [&'b mut ForwardItem<'a>],
+    rows: usize,
+    errors: Vec<Option<anyhow::Error>>,
+    h: Dev,
+    mix: Dev,
+    gathered: Option<EngramRows>,
+    features: Option<Dev>,
+    capture: bool,
+    dead: bool,
+}
+
+/// Bind `rt` to `layer` on a lane's home (None keeps the current session home
+/// / layer-staged policy).
+fn bind(rt: &mut Runtime, layer: usize, home: Option<i32>) -> Result<()> {
+    if home.is_some() {
+        rt.set_home(home);
+    }
+    rt.layer(layer)
+}
+
+/// Layer 20's activation move (a no-op for a lane on its home).
+fn move_lane20(rt: &mut Runtime, lane: &mut Lane<'_, '_, '_>) -> Result<()> {
+    let h = std::mem::replace(&mut lane.h, rt.buffer(1)?);
+    let mix = std::mem::replace(&mut lane.mix, rt.buffer(1)?);
+    lane.h = rt.move_activation(h)?;
+    lane.mix = rt.move_activation(mix)?;
+    rt.debug_sync("lane layer-20 activation move")
+}
+
+/// A lane's attention half of `layer`: pending Engram rows, drafter feature
+/// capture, attention input, attention, residual expand and the Engram gather
+/// for the next layer. Marks the lane dead when all its sessions failed.
+/// The single-threaded and the two-thread paths share it, so each device sees
+/// the same kernels in the same order.
+fn lane_attention(
+    rt: &mut Runtime,
+    engram: &Engram,
+    lane: &mut Lane<'_, '_, '_>,
+    layer: usize,
+    stem: &str,
+) -> Result<()> {
+    if crate::runtime::Runtime::home_trace() && layer == 0 {
+        eprintln!(
+            "home-trace: lane home {:?} device {} items {:?}",
+            lane.home,
+            rt.device,
+            lane.items.iter().map(|s| (s.pos, s.rows)).collect::<Vec<_>>()
+        );
+    }
+    if let Some(rows) = lane.gathered.take() {
+        rows.apply(rt, &mut lane.h)?;
+    }
+    if lane.capture && layer >= 37 {
+        if layer == 37 {
+            lane.features = Some(rt.buffer(lane.rows * 3 * DIM)?);
+        }
+        residual::capture(rt, &lane.h, lane.features.as_mut().unwrap(), layer - 37, lane.rows)?;
+    }
+    let x = residual::prepare(rt, stem, "attn", &lane.h, &mut lane.mix, lane.rows)?;
+    let t = crate::runtime::phase::start();
+    let y = attend(rt, lane.items, &mut lane.errors, layer, &x)?;
+    crate::runtime::phase::add(crate::runtime::phase::ATTENTION, t);
+    rt.debug_sync(&format!(
+        "lane attention layer {layer} rows {} items {}",
+        lane.rows,
+        lane.items.len()
+    ))?;
+    if lane.errors.iter().all(Option::is_some) {
+        lane.dead = true;
+        return Ok(());
+    }
+    residual::expand(rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
+    if matches!(layer, 0 | 13) {
+        for s in lane.items.iter() {
+            let next = engram.gather(&rt.weights, layer + 1, s.ids, s.pos, s.rows)?;
+            if let Some(all) = &mut lane.gathered {
+                all.append(next);
+            } else {
+                lane.gathered = Some(next);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A lane's own expert pass for `layer` (no merge) and the residual expand.
+fn lane_moe(rt: &mut Runtime, lane: &mut Lane<'_, '_, '_>, layer: usize, x: &Dev) -> Result<()> {
+    let t = crate::runtime::phase::start();
+    let y = moe::forward_dev(rt, layer, x, lane.rows)?;
+    crate::runtime::phase::add(crate::runtime::phase::MOE, t);
+    rt.debug_sync(&format!("lane moe layer {layer} rows {}", lane.rows))?;
+    residual::expand(rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
+    rt.debug_sync(&format!("lane expand layer {layer}"))
+}
+
+/// What a home's thread hands over at a layer's rendezvous.
+struct Segment {
+    /// FFN input of the lane's rows (None if the lane died in attention).
+    x: Option<Dev>,
+    /// Step 1 of the merged expert pass for this home.
+    side: Option<moe::HomesSide>,
+    dead: bool,
+}
+
+/// One home's part of a threaded layer: apply the previous layer's MoE
+/// output, layer 20's move, attention, FFN input and the home's side of the
+/// merged expert pass. Issues work on the lane's home device only (plus the
+/// peer half of tensor-parallel projections, on the link's own context).
+fn home_segment(
+    rt: &mut Runtime,
+    engram: &Engram,
+    lane: &mut Lane<'_, '_, '_>,
+    layer: usize,
+    y: Option<Dev>,
+    other: i32,
+    total: usize,
+) -> Result<Segment> {
+    bind(rt, layer, lane.home)?;
+    if let Some(y) = y {
+        residual::expand(rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
+    }
+    if layer == 20 {
+        move_lane20(rt, lane)?;
+    }
+    let stem = format!("layers.{layer}");
+    lane_attention(rt, engram, lane, layer, &stem)?;
+    if lane.dead {
+        return Ok(Segment { x: None, side: None, dead: true });
+    }
+    let x = residual::prepare(rt, &stem, "ffn", &lane.h, &mut lane.mix, lane.rows)?;
+    let side = moe::two_homes_side(rt, layer, &x, other, total)?;
+    Ok(Segment { x: Some(x), side: Some(side), dead: false })
+}
+
+/// The helper thread's state for one threaded pass.
+struct HelperState<'l, 'i, 'b, 'a> {
+    rt: Runtime,
+    lane: &'l mut Lane<'i, 'b, 'a>,
+    engram: &'l Engram,
+    other: i32,
+    total: usize,
+}
+
+// `Send` without any `unsafe`: the lane runtime is `Send` (see `Runtime`),
+// the lane's sessions and buffers are disjoint from the worker's lane, and
+// `Engram` is immutable data.
+
+/// The worker's state for one threaded pass.
+struct MainState<'l, 'i, 'b, 'a> {
+    rt: &'l mut Runtime,
+    lane: &'l mut Lane<'i, 'b, 'a>,
+    engram: &'l Engram,
+    other: i32,
+    total: usize,
+    /// The first home's MoE output, applied at the start of the next layer.
+    pending: Option<Dev>,
+    segment: Option<Segment>,
+    /// Set when a lane died: both lanes' FFN inputs of that layer.
+    stopped: Option<[Option<Dev>; 2]>,
+}
+
+impl Model {
+    /// `DS4_HOMES_THREADS=1`: whether this two-home pass can run with two
+    /// issuing threads; returns the lanes' devices if so.
+    fn homes_threads_ready(&mut self, lanes: &[Lane<'_, '_, '_>], homes: [Option<i32>; 2]) -> Result<Option<[i32; 2]>> {
+        let (Some(a), Some(b)) = (homes[0], homes[1]) else {
+            return Ok(None);
+        };
+        if !crate::homes_threads::enabled() || a == b {
+            return Ok(None);
+        }
+        let total = lanes.iter().map(|l| l.rows).sum();
+        let ready = lanes.len() == 2
+            && moe::homes_merge()
+            && !self.rt.target_prefill
+            && !attention::decode_tp()
+            && lanes.iter().all(|l| !l.dead)
+            && moe::two_homes_ready(&mut self.rt, [a, b], total)?;
+        if !ready {
+            crate::homes_threads::count_serial();
+            return Ok(None);
+        }
+        Ok(Some([a, b]))
+    }
+
+    /// Run the layers of a two-home pass with the second lane issued by a
+    /// helper thread (`homes_threads::drive`), one rendezvous per layer for
+    /// the merged expert pass. Returns the first layer the caller must still
+    /// run serially: 40 normally; after a lane died in layer L, the
+    /// survivors' expert pass of L has run here and the caller continues at
+    /// L + 1. Errors from either thread fail the pass after both threads
+    /// stopped and the lent device state is back.
+    fn forward_lanes_threaded(&mut self, lanes: &mut [Lane<'_, '_, '_>], devs: [i32; 2]) -> Result<usize> {
+        use crate::homes_threads::{drive, Exit, Flow};
+        let total: usize = lanes.iter().map(|l| l.rows).sum();
+        moe::two_homes_link(devs)?;
+        let lent_at = std::time::Instant::now();
+        let (lane_rt, token) = self.rt.lend_lane(devs[1])?;
+        let mut lend_time = lent_at.elapsed();
+        let (first, second) = lanes.split_at_mut(1);
+        let (lane_a, lane_b) = (&mut first[0], &mut second[0]);
+        let engram: &Engram = &self.engram;
+        let helper = HelperState { rt: lane_rt, lane: lane_b, engram, other: devs[0], total };
+        let mut main = MainState {
+            rt: &mut self.rt,
+            lane: lane_a,
+            engram,
+            other: devs[1],
+            total,
+            pending: None,
+            segment: None,
+            stopped: None,
+        };
+        let driven = drive(
+            0..40,
+            token,
+            None,
+            helper,
+            |h, layer, y, token| {
+                moe::MoeCache::with_lent(&mut h.rt, token, |rt| {
+                    home_segment(rt, h.engram, h.lane, layer, y, h.other, h.total)
+                })
+            },
+            |h, y| match y {
+                Some(y) => {
+                    bind(&mut h.rt, 39, h.lane.home)?;
+                    residual::expand(&h.rt, &mut h.lane.h, &y, &h.lane.mix, h.lane.rows)
+                }
+                None => Ok(()),
+            },
+            &mut main,
+            |m, layer| {
+                let y = m.pending.take();
+                m.segment = Some(home_segment(m.rt, m.engram, m.lane, layer, y, m.other, m.total)?);
+                Ok(())
+            },
+            |m, layer, theirs, token| {
+                let mine = m.segment.take().context("missing first-home segment")?;
+                if mine.dead || theirs.dead {
+                    // Leave the threads; this layer's expert pass runs per
+                    // lane on the worker (the steps-1 work of the sides is
+                    // discarded).
+                    m.stopped = Some([mine.x, theirs.x]);
+                    return Ok(Flow::Stop(None));
+                }
+                let (Some(x_a), Some(side_a), Some(x_b), Some(side_b)) = (mine.x, mine.side, theirs.x, theirs.side) else {
+                    anyhow::bail!("incomplete two-home segment at layer {layer}");
+                };
+                let t = crate::runtime::phase::start();
+                let (y_a, y_b) = moe::MoeCache::with_lent(m.rt, token, |rt| {
+                    moe::two_homes_finish(rt, layer, [side_a, side_b], [&x_a, &x_b])
+                })?;
+                crate::runtime::phase::add(crate::runtime::phase::MOE, t);
+                drop((x_a, x_b));
+                m.pending = Some(y_a);
+                Ok(Flow::Next(Some(y_b)))
+            },
+        );
+        let MainState { pending, stopped, .. } = main;
+        let crate::homes_threads::Driven { exit, token, state, .. } = driven;
+        let HelperState { rt: lane_rt, .. } = state;
+        let token = token.expect("the two-home helper returned without the second device's expert cache");
+        let restored_at = std::time::Instant::now();
+        self.rt.restore_lane(lane_rt, token)?;
+        lend_time += restored_at.elapsed();
+        crate::homes_threads::add_lend(lend_time);
+        match exit? {
+            Exit::Complete => {
+                if let Some(y) = pending {
+                    let lane = &mut lanes[0];
+                    self.bind(39, lane.home)?;
+                    residual::expand(&self.rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
+                }
+                Ok(40)
+            }
+            Exit::Stopped(layer) => {
+                let xs = stopped.context("two-home threads stopped without inputs")?;
+                for (lane, x) in lanes.iter_mut().zip(xs) {
+                    if let (false, Some(x)) = (lane.dead, x) {
+                        self.bind(layer, lane.home)?;
+                        lane_moe(&mut self.rt, lane, layer, &x)?;
+                    }
+                }
+                Ok(layer + 1)
+            }
+        }
+    }
 }
 
 impl Model {
@@ -234,10 +528,7 @@ impl Model {
     /// Bind the runtime to `layer` on a lane's home (None keeps the current
     /// session home / layer-staged policy).
     fn bind(&mut self, layer: usize, home: Option<i32>) -> Result<()> {
-        if home.is_some() {
-            self.rt.set_home(home);
-        }
-        self.rt.layer(layer)
+        bind(&mut self.rt, layer, home)
     }
 
     /// Decode with two interleaved micro-batches (lanes). Per layer, both
@@ -252,19 +543,6 @@ impl Model {
         split: usize,
         homes: [Option<i32>; 2],
     ) -> Result<Vec<Result<Target>>> {
-        struct Lane<'i, 'b, 'a> {
-            home: Option<i32>,
-            items: &'i mut [&'b mut ForwardItem<'a>],
-            ids_start: usize,
-            rows: usize,
-            errors: Vec<Option<anyhow::Error>>,
-            h: Dev,
-            mix: Dev,
-            gathered: Option<EngramRows>,
-            features: Option<Dev>,
-            capture: bool,
-            dead: bool,
-        }
         let (first, second) = items.split_at_mut(split);
         let rows_first: usize = first.iter().map(|s| s.rows).sum();
         ensure!(rows_first <= ids.len(), "lane rows exceed ids");
@@ -280,7 +558,6 @@ impl Model {
                 errors: (0..lane_items.len()).map(|_| None).collect(),
                 capture: lane_items.iter().any(|s| s.capture_features),
                 items: lane_items,
-                ids_start,
                 rows,
                 h,
                 mix,
@@ -290,81 +567,24 @@ impl Model {
             });
         }
         let _ = ids;
-        for layer in 0..40 {
+        // `DS4_HOMES_THREADS=1`: the second home's lane is issued by its own
+        // host thread for as many layers as the merged path allows.
+        let mut first_serial = 0;
+        if let Some(devs) = self.homes_threads_ready(&lanes, homes)? {
+            first_serial = self.forward_lanes_threaded(&mut lanes, devs)?;
+        }
+        for layer in first_serial..40 {
             let stem = format!("layers.{layer}");
             if layer == 20 {
                 for lane in lanes.iter_mut().filter(|l| !l.dead) {
                     self.bind(layer, lane.home)?;
-                    let h = std::mem::replace(&mut lane.h, self.rt.buffer(1)?);
-                    let mix = std::mem::replace(&mut lane.mix, self.rt.buffer(1)?);
-                    lane.h = self.rt.move_activation(h)?;
-                    lane.mix = self.rt.move_activation(mix)?;
-                    self.rt.debug_sync("lane layer-20 activation move")?;
+                    move_lane20(&mut self.rt, lane)?;
                 }
             }
             // Attention for both lanes first.
             for lane in lanes.iter_mut().filter(|l| !l.dead) {
                 self.bind(layer, lane.home)?;
-                if crate::runtime::Runtime::home_trace() && layer == 0 {
-                    eprintln!(
-                        "home-trace: lane home {:?} device {} items {:?}",
-                        lane.home,
-                        self.rt.device,
-                        lane.items.iter().map(|s| (s.pos, s.rows)).collect::<Vec<_>>()
-                    );
-                }
-                if let Some(engram) = lane.gathered.take() {
-                    engram.apply(&mut self.rt, &mut lane.h)?;
-                }
-                if lane.capture && layer >= 37 {
-                    if layer == 37 {
-                        lane.features = Some(self.rt.buffer(lane.rows * 3 * DIM)?);
-                    }
-                    residual::capture(
-                        &self.rt,
-                        &lane.h,
-                        lane.features.as_mut().unwrap(),
-                        layer - 37,
-                        lane.rows,
-                    )?;
-                }
-                let x = residual::prepare(
-                    &mut self.rt,
-                    &stem,
-                    "attn",
-                    &lane.h,
-                    &mut lane.mix,
-                    lane.rows,
-                )?;
-                let t = crate::runtime::phase::start();
-                let y = attend(&mut self.rt, lane.items, &mut lane.errors, layer, &x)?;
-                crate::runtime::phase::add(crate::runtime::phase::ATTENTION, t);
-                self.rt.debug_sync(&format!(
-                    "lane attention layer {layer} rows {} items {}",
-                    lane.rows,
-                    lane.items.len()
-                ))?;
-                if lane.errors.iter().all(Option::is_some) {
-                    lane.dead = true;
-                    continue;
-                }
-                residual::expand(&self.rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
-                if matches!(layer, 0 | 13) {
-                    for s in lane.items.iter() {
-                        let next = self.engram.gather(
-                            &self.rt.weights,
-                            layer + 1,
-                            s.ids,
-                            s.pos,
-                            s.rows,
-                        )?;
-                        if let Some(all) = &mut lane.gathered {
-                            all.append(next);
-                        } else {
-                            lane.gathered = Some(next);
-                        }
-                    }
-                }
+                lane_attention(&mut self.rt, &self.engram, lane, layer, &stem)?;
             }
             // Two homes: one merged expert pass over both lanes' rows.
             let merge = moe::homes_merge()
@@ -417,13 +637,7 @@ impl Model {
                     &mut lane.mix,
                     lane.rows,
                 )?;
-                let t = crate::runtime::phase::start();
-                let y = moe::forward_dev(&mut self.rt, layer, &x, lane.rows)?;
-                crate::runtime::phase::add(crate::runtime::phase::MOE, t);
-                self.rt
-                    .debug_sync(&format!("lane moe layer {layer} rows {}", lane.rows))?;
-                residual::expand(&self.rt, &mut lane.h, &y, &lane.mix, lane.rows)?;
-                self.rt.debug_sync(&format!("lane expand layer {layer}"))?;
+                lane_moe(&mut self.rt, lane, layer, &x)?;
             }
             if lanes.iter().all(|l| l.dead) {
                 break;
