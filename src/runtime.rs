@@ -770,6 +770,9 @@ pub struct Dev {
     allocation: Option<Allocation>,
     pool: Arc<Mutex<Pool>>,
     len: usize,
+    /// A view into storage owned elsewhere (a decode-graph arena): dropping
+    /// it neither pools nor frees the memory.
+    borrowed: bool,
 }
 /// Synchronous read of a device range without a `Runtime` (snapshots of state
 /// kept on the device); restores the caller's current device.
@@ -806,7 +809,12 @@ impl Dev {
     }
     /// Release session storage at eviction, bypassing the transient buffer pool.
     pub(crate) fn release(mut self) {
-        drop(self.allocation.take());
+        let allocation = self.allocation.take();
+        if self.borrowed {
+            std::mem::forget(allocation);
+        } else {
+            drop(allocation);
+        }
     }
 }
 impl Drop for Dev {
@@ -814,6 +822,10 @@ impl Drop for Dev {
         let Some(mut a) = self.allocation.take() else {
             return;
         };
+        if self.borrowed {
+            std::mem::forget(a);
+            return;
+        }
         let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
         if (pool_classes() || pool_evict()) && a.capacity <= pool.limit {
             // A full pool keeps the most recent working set: drop the largest
@@ -909,6 +921,10 @@ pub struct Runtime {
     /// a standalone matrix on the owner (pointer kept for the process).
     lower_rows: HashMap<String, usize>,
     contexts: HashMap<i32, *mut c_void>,
+    /// `DS4_DECODE_GRAPH=1`: arena cursor of the segment being recorded or
+    /// warmed (see `decode_graph`).
+    pub(crate) graph_cursor: Option<crate::decode_graph::Cursor>,
+    pub(crate) decode_graphs: crate::decode_graph::DecodeGraphs,
 }
 // All CUDA handles and mutable caches belong to the single locked inference worker.
 // Native entry points bind the current OS thread to the requested CUDA device.
@@ -1010,6 +1026,8 @@ impl Runtime {
             upper_rows: HashMap::new(),
             lower_rows: HashMap::new(),
             contexts: HashMap::new(),
+            graph_cursor: None,
+            decode_graphs: Default::default(),
         };
         if let Ok(path) = std::env::var("DS4_COLD_PLAN") {
             if !path.is_empty() {
@@ -1224,6 +1242,13 @@ impl Runtime {
             len > 0 && len <= isize::MAX as usize / 4,
             "invalid device buffer size"
         );
+        // While a decode-graph segment is recorded (or warmed), every
+        // transient comes from the fixed arena so replays see the same
+        // addresses.
+        if let Some(cursor) = self.graph_cursor.as_mut() {
+            let ptr = cursor.take(self.device, len)?;
+            return Ok(self.borrow_dev(self.device, ptr, len));
+        }
         let pool = self.pools[&self.device].clone();
         let cached = {
             let mut p = pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1288,7 +1313,18 @@ impl Runtime {
             allocation: Some(allocation),
             len,
             pool,
+            borrowed: false,
         })
+    }
+    /// A non-owning `Dev` over `len` elements at `ptr` on `device` (decode
+    /// graph arenas). The caller keeps the storage alive and stream-ordered.
+    pub(crate) fn borrow_dev(&self, device: i32, ptr: *mut f32, len: usize) -> Dev {
+        Dev {
+            allocation: Some(Allocation { generation: 0, device, ptr, capacity: len }),
+            pool: self.pools[&device].clone(),
+            len,
+            borrowed: true,
+        }
     }
     #[allow(clippy::wrong_self_convention)]
     pub fn to_device(&mut self, input: &[f32]) -> Result<Dev> {
@@ -1596,10 +1632,16 @@ impl Runtime {
         // Head-parallel prefill reads some vectors on both devices.
         let key = format!("{name}@{}", self.device);
         if !self.vectors.contains_key(&key) {
-            let host = self.weights.vector(name)?;
-            ensure!(host.len() == len, "invalid vector shape at {name}");
-            let data = self.to_device(&host)?;
-            self.vectors.insert(key.clone(), data);
+            // Cached vectors outlive a decode-graph segment: keep them out of
+            // its arena (inside a capture the upload fails and the segment
+            // runs eagerly).
+            let cursor = self.graph_cursor.take();
+            let data = self.weights.vector(name).and_then(|host| {
+                ensure!(host.len() == len, "invalid vector shape at {name}");
+                self.to_device(&host)
+            });
+            self.graph_cursor = cursor;
+            self.vectors.insert(key.clone(), data?);
         }
         let v = &self.vectors[&key];
         ensure!(
@@ -2589,6 +2631,7 @@ mod tests {
             allocation: Some(source_allocation),
             pool: pool.clone(),
             len: capacity,
+            borrowed: false,
         };
 
         // Declared after the acquired resources so an error first opens this
@@ -2662,7 +2705,7 @@ mod tests {
         let mut observed = 0f32;
         checked(unsafe { ds_copy_f32(peer, &mut observed, peer_copy.raw.cast(), 1, 1) })?;
         if let Some(allocation) = reused {
-            drop(Dev { allocation: Some(allocation), pool: pool.clone(), len: capacity });
+            drop(Dev { allocation: Some(allocation), pool: pool.clone(), len: capacity, borrowed: false });
         }
         pool.lock().unwrap_or_else(|e| e.into_inner()).trim();
         ensure!(!premature_reuse, "pool reissued scratch while peer side-stream read was pending");
@@ -2721,6 +2764,7 @@ mod tests {
                 }),
                 pool: pool.clone(),
                 len: n,
+                borrowed: false,
             });
         }
         assert_eq!(pool.lock().unwrap().elements, 4 << 20);

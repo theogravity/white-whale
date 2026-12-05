@@ -476,6 +476,8 @@ struct Metrics {
     six_target_passes: u64,
     multi_target_passes: u64,
     peak_target_batch: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decode_graph: Option<crate::decode_graph::Stats>,
 }
 async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     let mut sample = s.metrics.lock().unwrap().clone();
@@ -483,6 +485,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
         crate::model::batch::target_batch_stats();
     sample.six_target_passes = crate::model::batch::six_target_passes();
     sample.swap = s.swap.stats();
+    sample.decode_graph = crate::decode_graph::stats();
     Json(sample)
 }
 fn router(state: Arc<ServerState>) -> Router {
