@@ -335,4 +335,159 @@ struct IndexWorkspace {
         return cudaSuccess;
     }
 };
+
+// Chunked exact selection (`DS4_INDEX_CHUNK`, decode only). One chunk of
+// positions is scored at a time. Each row keeps a list that always contains
+// the exact best 512 rank keys of the positions scored so far:
+//   - the first scanned chunk keeps the best 512 of every 4096-position tile;
+//   - a compaction keeps the best 512 of the list and records the 512th key
+//     as the row threshold (0 while fewer than 512 positions are visible);
+//   - every later chunk appends only keys above the threshold. A skipped key
+//     is beaten by 512 keys already in the list, so it cannot be a winner.
+// Rank keys are unique per row (the low half is the inverted position), so the
+// best 512 keys are a set. Selecting them in any order or grouping returns the
+// same set as the full scan, and chronological_ids sorts that set by position.
+// Masked positions have key 0 and appear only as the -1 padding of rows with
+// fewer than 512 visible positions, exactly as in the full scan.
+inline int chunk_span(int width, int chunk) {
+    // Equal chunks, rounded to whole candidate blocks so rank_blocks never
+    // reads across a chunk boundary.
+    const int chunks = (width + chunk - 1) / chunk;
+    return ((width + chunks - 1) / chunks + index_block - 1) / index_block * index_block;
+}
+
+__device__ __forceinline__ unsigned long long chunk_rank(const float *scores, int at, int id, int visible) {
+    return id < visible ? index_order(scores[at], id) : 0ull;
+}
+
+__global__ void chunk_seed(const float *scores, int count, int offset, int pos, int ratio,
+        unsigned long long *list, int list_stride, int *counts, unsigned long long *thresholds) {
+    constexpr int items = sort_tile / block;
+    using Sort = cub::BlockRadixSort<unsigned long long, block, items>;
+    __shared__ typename Sort::TempStorage storage;
+    const int row = blockIdx.y, first = blockIdx.x * sort_tile;
+    const int visible = (pos + row + 1) / ratio;
+    const float *src = scores + size_t(row) * count;
+    unsigned long long keys[items];
+    #pragma unroll
+    for (int i = 0; i < items; ++i) {
+        const int j = first + threadIdx.x + i * block;
+        keys[i] = j < count ? chunk_rank(src, j, offset + j, visible) : 0ull;
+    }
+    Sort(storage).SortDescendingBlockedToStriped(keys);
+    // A short tile pads its 512 slots with masked keys.
+    auto *dst = list + size_t(row) * list_stride + size_t(blockIdx.x) * top;
+    #pragma unroll
+    for (int i = 0; i < top / block; ++i) dst[threadIdx.x + i * block] = keys[i];
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
+        counts[row] = gridDim.x * top;
+        thresholds[row] = 0;
+    }
+}
+
+// One block per row. Each pass keeps the best 512 keys of every 4096-key
+// slice, in place: slice s writes [512 s, 512 s + 512), which only slices
+// <= s have read. The last pass leaves the row's best 512 at the list head.
+// Gated launches skip rows whose list can still take a whole chunk.
+template<bool Gated>
+__global__ void chunk_compact(unsigned long long *list, int list_stride, int *counts,
+        unsigned long long *thresholds) {
+    constexpr int items = sort_tile / block;
+    using Sort = cub::BlockRadixSort<unsigned long long, block, items>;
+    __shared__ typename Sort::TempStorage storage;
+    const int row = blockIdx.x;
+    int n = counts[row];
+    if (Gated && n <= sort_tile) return;
+    auto *keys_row = list + size_t(row) * list_stride;
+    unsigned long long keys[items];
+    for (;;) {
+        const int slices = max(1, (n + sort_tile - 1) / sort_tile);
+        for (int s = 0; s < slices; ++s) {
+            __syncthreads();
+            #pragma unroll
+            for (int i = 0; i < items; ++i) {
+                const int j = s * sort_tile + threadIdx.x + i * block;
+                keys[i] = j < n ? keys_row[j] : 0ull;
+            }
+            Sort(storage).SortDescendingBlockedToStriped(keys);
+            #pragma unroll
+            for (int i = 0; i < top / block; ++i) keys_row[s * top + threadIdx.x + i * block] = keys[i];
+            // Striped rank 511 is item 1 of the last thread.
+            if (slices == 1 && threadIdx.x == block - 1) thresholds[row] = keys[top / block - 1];
+        }
+        __syncthreads();
+        if (slices == 1) break;
+        n = slices * top;
+    }
+    if (!threadIdx.x) counts[row] = top;
+}
+
+__global__ void chunk_collect(const float *scores, int count, int offset, int pos, int ratio,
+        unsigned long long *list, int list_stride, int *counts, const unsigned long long *thresholds) {
+    const int row = blockIdx.y, lane = threadIdx.x % 32;
+    const int visible = (pos + row + 1) / ratio;
+    const auto threshold = thresholds[row];
+    const float *src = scores + size_t(row) * count;
+    auto *dst = list + size_t(row) * list_stride;
+    const int first = blockIdx.x * blockDim.x * 4 + threadIdx.x;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const int i = first + j * blockDim.x;
+        const auto key = i < count ? chunk_rank(src, i, offset + i, visible) : 0ull;
+        // Masked keys are 0 and never exceed a threshold.
+        const unsigned mask = __ballot_sync(0xffffffffu, key > threshold);
+        if (mask) {
+            int at = lane == 0 ? atomicAdd(counts + row, __popc(mask)) : 0;
+            at = __shfl_sync(0xffffffffu, at, 0) + __popc(mask & ((1u << lane) - 1));
+            // The gated compaction leaves room for a whole chunk.
+            if ((mask & (1u << lane)) && at < list_stride) dst[at] = key;
+        }
+    }
+}
+
+// rank_blocks for the blocks of one chunk, written at their row positions.
+__global__ void chunk_rank_blocks(const float *scores, int count, int offset, int width,
+        int pos, int ratio, unsigned long long *rank) {
+    const int t = blockIdx.y;
+    const int local = blockIdx.x * blockDim.x + threadIdx.x;
+    if (local >= (count + index_block - 1) / index_block) return;
+    const int stride = (width + index_block - 1) / index_block;
+    const int id = offset / index_block + local;
+    const int visible = (pos + t + 1) / ratio, first = id * index_block;
+    float peak = -INFINITY;
+    for (int j = first; j < min(first + index_block, visible); ++j)
+        peak = fmaxf(peak, scores[size_t(t) * count + (j - offset)]);
+    if (first < visible && first + index_block >= visible) peak = INFINITY;
+    rank[size_t(t) * stride + id] = first < visible ? index_order(peak, id) : 0;
+}
+
+struct ChunkWorkspace {
+    size_t scores, list, counts, thresholds, block_ranks, block_sorted, offsets, temp, temp_bytes, bytes;
+    int span, list_stride, block_stride;
+    cudaError_t plan(int width, int rows, int chunk, bool out_blocks) {
+        Layout l;
+        span = chunk_span(width, chunk);
+        // After a gated compaction a list holds at most sort_tile keys, plus
+        // one chunk of appended keys.
+        list_stride = span + sort_tile;
+        block_stride = (width + index_block - 1) / index_block;
+        scores = l.slice<float>(size_t(rows) * span);
+        list = l.slice<unsigned long long>(size_t(rows) * list_stride);
+        counts = l.slice<int>(rows);
+        thresholds = l.slice<unsigned long long>(rows);
+        temp_bytes = 0;
+        const size_t blocks = out_blocks ? size_t(rows) * block_stride : 0;
+        block_ranks = l.slice<unsigned long long>(blocks);
+        block_sorted = l.slice<unsigned long long>(blocks);
+        offsets = l.slice<int>(out_blocks ? rows + 1 : 0);
+        if (out_blocks && !use_tiled_selection(block_stride, rows, candidate_limit)) {
+            auto e = sort_index_rows(nullptr, temp_bytes, nullptr, nullptr, block_stride, rows, nullptr,
+                                     candidate_limit);
+            if (e != cudaSuccess) return e;
+        }
+        temp = l.slice<uint8_t>(temp_bytes);
+        bytes = l.used;
+        return cudaSuccess;
+    }
+};
 #include "stream.cuh"

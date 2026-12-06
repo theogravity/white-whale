@@ -224,6 +224,28 @@ unsafe extern "C" {
         out_blocks: *mut i32,
         score_mode: i32,
     ) -> i32;
+    fn ds4_attn_chunk_bytes(
+        width: i32,
+        rows: i32,
+        chunk: i32,
+        out_blocks: i32,
+        bytes: *mut usize,
+    ) -> i32;
+    fn ds4_attn_index_select_chunked(
+        dev: i32,
+        work: *mut u8,
+        cache: *const c_void,
+        q: *const f32,
+        weights: *const f32,
+        width: i32,
+        pos: i32,
+        ratio: i32,
+        rows: i32,
+        picks: *mut i32,
+        out_blocks: *mut i32,
+        score_mode: i32,
+        chunk: i32,
+    ) -> i32;
     fn ds4_attn_buffer_new() -> *mut c_void;
     fn ds4_attn_buffer_free(device: i32, buf: *mut c_void);
     fn ds4_attn_upload(
@@ -2048,6 +2070,44 @@ fn index_score_mode(target_prefill: bool, width: usize, rows: usize, filtered: b
     }
 }
 
+/// `DS4_INDEX_CHUNK=<positions>`: decode scans dense index rows wider than
+/// this many positions one chunk at a time and merges the chunks' winners
+/// exactly (`ds4_attn_index_select_chunked`). 0 or unset keeps the full scan.
+pub(crate) fn index_chunk() -> usize {
+    static CHUNK: OnceLock<usize> = OnceLock::new();
+    *CHUNK.get_or_init(|| {
+        normalize_index_chunk(
+            std::env::var("DS4_INDEX_CHUNK")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0),
+        )
+    })
+}
+
+/// A chunk holds at least one 4096-key selection tile and whole candidate
+/// blocks. Chunks above 2^24 positions are pointless at `MAX_POS`.
+fn normalize_index_chunk(chunk: usize) -> usize {
+    if chunk == 0 {
+        0
+    } else {
+        chunk.clamp(4096, 1 << 24).next_multiple_of(BLOCK)
+    }
+}
+
+/// Decode-only: prompts keep their tuned scans (peer split, FP8 and batched
+/// scorers, sampled thresholds). Filtered rows are already 16,384 wide.
+fn chunked_index_scan(
+    chunk: usize,
+    target_prefill: bool,
+    peer_id: u64,
+    filtered: bool,
+    width: usize,
+    score_mode: i32,
+) -> bool {
+    chunk > 0 && !target_prefill && peer_id == 0 && !filtered && width > chunk && score_mode <= 2
+}
+
 fn gpu_index() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("DS4_GPU_INDEX").is_some_and(|v| v == "1"))
@@ -2077,6 +2137,7 @@ fn device_select(
     }
     let mut tiles = Vec::new();
     let mut workspace_bytes = 0;
+    let chunk = index_chunk();
     let mut t = 0;
     while t < n {
         let filtered = layer > CANDIDATE_LAYER && t >= start_filtered;
@@ -2086,23 +2147,51 @@ fn device_select(
             n
         };
         let bound = if filtered { block_span } else { max_len };
-        let rows = (2_097_152 / bound).max(1).min(end - t);
+        // A chunked scan's workspace grows with the chunk, not the row width,
+        // so one call covers all remaining dense rows. Grouping does not change
+        // a row's winners: a wider call only adds masked positions.
+        let whole = chunked_index_scan(
+            chunk,
+            rt.target_prefill,
+            peer_id,
+            filtered,
+            (pos + end) / ratio,
+            index_score_mode(rt.target_prefill, max_len, end - t, filtered),
+        );
+        let rows = if whole {
+            end - t
+        } else {
+            (2_097_152 / bound).max(1).min(end - t)
+        };
         let width = if filtered {
             block_span
         } else {
             (pos + t + rows) / ratio
         };
         let score_mode = index_score_mode(rt.target_prefill, width, rows, filtered);
+        let chunked =
+            chunked_index_scan(chunk, rt.target_prefill, peer_id, filtered, width, score_mode);
+        let out_blocks = i32::from(layer == CANDIDATE_LAYER && !blocks.is_null());
         let mut bytes = 0;
         cuda_ok(
             unsafe {
-                ds4_attn_scan_bytes(
-                    width as i32,
-                    rows as i32,
-                    score_mode,
-                    (layer == CANDIDATE_LAYER && !blocks.is_null()).into(),
-                    &mut bytes,
-                )
+                if chunked {
+                    ds4_attn_chunk_bytes(
+                        width as i32,
+                        rows as i32,
+                        chunk as i32,
+                        out_blocks,
+                        &mut bytes,
+                    )
+                } else {
+                    ds4_attn_scan_bytes(
+                        width as i32,
+                        rows as i32,
+                        score_mode,
+                        out_blocks,
+                        &mut bytes,
+                    )
+                }
             },
             "sizing index sort scratch",
         )?;
@@ -2111,7 +2200,7 @@ fn device_select(
             !filtered || !blocks.is_null(),
             "missing GPU candidate blocks"
         );
-        tiles.push((t, rows, width, filtered, score_mode));
+        tiles.push((t, rows, width, filtered, score_mode, chunked));
         t += rows;
     }
     // Every tile is submitted to this device's default stream. The workspace
@@ -2130,7 +2219,7 @@ fn device_select(
     } else {
         None
     };
-    for (i, (t, rows, width, filtered, score_mode)) in tiles.into_iter().enumerate() {
+    for (i, (t, rows, width, filtered, score_mode, chunked)) in tiles.into_iter().enumerate() {
         if let Some(peer) = remote.as_ref().filter(|_| i % 2 == 1) {
             if unsafe {
                 peer.tile(
@@ -2155,25 +2244,30 @@ fn device_select(
                 } else {
                     blocks.add(t * TOP_BLOCKS)
                 };
-                ds4_attn_index_select(
-                    rt.device,
-                    work.as_mut_ptr().cast(),
-                    keys,
-                    q.as_ptr().add(t * INDEX_HEADS * INDEX_DIM),
-                    w.as_ptr().add(t * INDEX_HEADS),
-                    if filtered { b } else { ptr::null() },
-                    width as i32,
-                    (pos + t) as i32,
-                    ratio as i32,
-                    rows as i32,
-                    picks.data::<i32>().add(t * TOP),
-                    if layer == CANDIDATE_LAYER {
-                        b
-                    } else {
-                        ptr::null_mut()
-                    },
-                    score_mode,
-                )
+                let out_blocks = if layer == CANDIDATE_LAYER {
+                    b
+                } else {
+                    ptr::null_mut()
+                };
+                let q = q.as_ptr().add(t * INDEX_HEADS * INDEX_DIM);
+                let w = w.as_ptr().add(t * INDEX_HEADS);
+                let picks = picks.data::<i32>().add(t * TOP);
+                let (width, pos, ratio, rows) =
+                    (width as i32, (pos + t) as i32, ratio as i32, rows as i32);
+                let work = work.as_mut_ptr().cast();
+                if chunked {
+                    // Dense rows only (no candidate input); same outputs.
+                    ds4_attn_index_select_chunked(
+                        rt.device, work, keys, q, w, width, pos, ratio, rows, picks, out_blocks,
+                        score_mode, chunk as i32,
+                    )
+                } else {
+                    let candidates = if filtered { b } else { ptr::null() };
+                    ds4_attn_index_select(
+                        rt.device, work, keys, q, w, candidates, width, pos, ratio, rows, picks,
+                        out_blocks, score_mode,
+                    )
+                }
             },
             "ranking index keys on GPU",
         )?;
@@ -3760,6 +3854,7 @@ mod tests {
     #[cfg(feature = "flashinfer-prefill")]
     include!("attention_flash_tests.rs");
     use super::*;
+    include!("attention_chunk_tests.rs");
 
     #[test]
     fn attention_growth_retries_only_failed_malloc() {

@@ -930,6 +930,87 @@ static int select_index_data(int dev, uint8_t *work, const uint8_t *packed, cons
     return 0;
 }
 
+extern "C" int ds4_attn_chunk_bytes(int width, int rows, int chunk, int out_blocks, size_t *bytes) {
+    if (width <= 0 || rows <= 0 || chunk < sort_tile) return int(cudaErrorInvalidValue);
+    ChunkWorkspace plan;
+    TRY(plan.plan(width, rows, chunk, out_blocks != 0));
+    *bytes = plan.bytes;
+    return 0;
+}
+
+// Dense rows only (no candidate blocks): the same picks and candidate blocks
+// as ds4_attn_index_select with candidates == nullptr, scanning `chunk`
+// positions at a time. Chunks run from the newest positions to the oldest.
+extern "C" int ds4_attn_index_select_chunked(int dev, uint8_t *work, const void *cache, const float *queries,
+        const float *weights, int width, int pos, int ratio, int rows, int *picks, int *out_blocks,
+        int score_mode, int chunk) {
+    if (width <= 0 || rows <= 0 || chunk < sort_tile || score_mode >= 3) return int(cudaErrorInvalidValue);
+    TRY(cudaSetDevice(dev));
+    const auto *packed = static_cast<const uint8_t *>(static_cast<const Buffer *>(cache)->ptr);
+    ChunkWorkspace s;
+    TRY(s.plan(width, rows, chunk, out_blocks != nullptr));
+    auto *scores = reinterpret_cast<float *>(work + s.scores);
+    auto *list = reinterpret_cast<unsigned long long *>(work + s.list);
+    auto *counts = reinterpret_cast<int *>(work + s.counts);
+    auto *thresholds = reinterpret_cast<unsigned long long *>(work + s.thresholds);
+    auto *block_ranks = reinterpret_cast<unsigned long long *>(work + s.block_ranks);
+    const int chunks = (width + s.span - 1) / s.span;
+    for (int c = chunks - 1; c >= 0; --c) {
+        const int offset = c * s.span, count = std::min(s.span, width - offset);
+        const bool seed = c == chunks - 1;
+        if (!seed) {
+            chunk_compact<true><<<rows, block, 0, ds_stream()>>>(list, s.list_stride, counts, thresholds);
+            TRY(cudaGetLastError());
+        }
+        // Without IDs a scorer reads key `offset + slot`, which exists for
+        // every slot below `width`. Positions past a row's causal limit are
+        // scored but receive key 0 below, as the full scan's -1 IDs do.
+        TRY(launch_index_scores(score_mode, packed + size_t(offset) * 132, queries, weights, nullptr,
+                                count, rows, scores, nullptr, true, width));
+        if (out_blocks) {
+            const int blocks = (count + index_block - 1) / index_block;
+            chunk_rank_blocks<<<dim3((blocks + block - 1) / block, rows), block, 0, ds_stream()>>>(
+                scores, count, offset, width, pos, ratio, block_ranks);
+            TRY(cudaGetLastError());
+        }
+        if (seed) {
+            chunk_seed<<<dim3((count + sort_tile - 1) / sort_tile, rows), block, 0, ds_stream()>>>(
+                scores, count, offset, pos, ratio, list, s.list_stride, counts, thresholds);
+            TRY(cudaGetLastError());
+            chunk_compact<false><<<rows, block, 0, ds_stream()>>>(list, s.list_stride, counts, thresholds);
+        } else {
+            chunk_collect<<<dim3((count + block * 4 - 1) / (block * 4), rows), block, 0, ds_stream()>>>(
+                scores, count, offset, pos, ratio, list, s.list_stride, counts, thresholds);
+        }
+        TRY(cudaGetLastError());
+    }
+    chunk_compact<false><<<rows, block, 0, ds_stream()>>>(list, s.list_stride, counts, thresholds);
+    TRY(cudaGetLastError());
+    chronological_ids<top><<<rows, block, 0, ds_stream()>>>(list, s.list_stride, picks);
+    TRY(cudaGetLastError());
+    if (out_blocks) {
+        // Identical to the full scan's candidate-block stage over the same ranks.
+        const int stride = s.block_stride;
+        auto *sorted = reinterpret_cast<unsigned long long *>(work + s.block_sorted);
+        auto *offsets = reinterpret_cast<int *>(work + s.offsets);
+        if (use_tiled_selection(stride, rows, candidate_limit)) {
+            // One tile at most (stride <= sort_tile), so no tile winners are written.
+            TRY(tiled_selection(block_ranks, sorted, list, stride, rows, candidate_limit));
+        } else {
+            if (!wide_index_sort(stride, rows)) {
+                index_bounds<<<(rows + block) / block, block, 0, ds_stream()>>>(offsets, stride, rows);
+                TRY(cudaGetLastError());
+            }
+            size_t available = s.temp_bytes;
+            TRY(sort_index_rows(work + s.temp, available, block_ranks, sorted, stride, rows, offsets,
+                                candidate_limit));
+        }
+        chronological_ids<candidate_limit><<<rows, block, 0, ds_stream()>>>(sorted, stride, out_blocks);
+        TRY(cudaGetLastError());
+    }
+    return 0;
+}
+
 extern "C" int ds4_attn_pool_pairs(int dev, const float *kv, const float *gates,
                                    const float *carry, int pairs, float *out) {
     TRY(cudaSetDevice(dev));

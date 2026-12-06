@@ -250,7 +250,11 @@ __global__ void score_mma_keys(const uint8_t *keys, const float *queries,
 #include "stream.cuh"
 
 cudaError_t launch_index_scores(int mode, const uint8_t *keys, const float *queries,
-        const float *weights, const int *ids, int width, int rows, float *scores, IndexFp8Query *packed, bool dense_keys) {
+        const float *weights, const int *ids, int width, int rows, float *scores, IndexFp8Query *packed, bool dense_keys,
+        int policy_width = 0) {
+    // A chunked scan passes its full row width so every chunk takes the same
+    // kernel variant as the unchunked scan of that row.
+    const int policy = policy_width > 0 ? policy_width : width;
     if (mode >= 2) {
         constexpr int slots = mma_warps * mma_tiles * 16;
         dim3 grid((width + slots - 1) / slots, rows);
@@ -275,7 +279,7 @@ cudaError_t launch_index_scores(int mode, const uint8_t *keys, const float *quer
         constexpr int slots = score_threads / 32 * 2 * score_pairs;
         dim3 grid((width + slots - 1) / slots, rows);
         // Long scans amortize the extra query loads in the smaller group.
-        if (rows >= 4 && width >= 65536 && int64_t(width) * rows >= 524288)
+        if (rows >= 4 && policy >= 65536 && int64_t(policy) * rows >= 524288)
             score_packed_keys<8><<<grid, score_threads, 0, ds_stream()>>>(keys, queries, weights, ids, width, scores);
         else
             score_packed_keys<16><<<grid, score_threads, 0, ds_stream()>>>(keys, queries, weights, ids, width, scores);
