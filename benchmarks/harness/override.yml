@@ -171,6 +171,7 @@ services:
       DS4_HOME:
       DS4_HOMES:
       DS4_HOMES_MERGE:
+      DS4_HOMES_THREADS:
       DS4_HOME_TRACE:
       DS4_HOT_VERIFY:
       DS4_LOOKAHEAD_PROBE:
