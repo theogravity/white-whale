@@ -38,6 +38,8 @@ pub(crate) mod gate_levers;
 pub(crate) mod spec_sampling;
 #[path = "spec_accept.rs"]
 pub(crate) mod spec_accept;
+#[path = "prefill_interleave.rs"]
+pub(crate) mod prefill_interleave;
 
 pub const DIM: usize = 5120;
 #[cfg(test)]
@@ -720,6 +722,29 @@ pub(crate) struct Session {
     /// `WW_SPEC_PROBE=1`: the last verified round's class, waiting for the
     /// step's wall time (`step_batch` counts it on solo steps).
     probe_step: Option<spec_probe::Step>,
+    /// `WW_PREFILL_INTERLEAVE`: the prompt chunk paused between two layers
+    /// (`None` otherwise, always with the flag off).
+    interleave: Option<Box<InterleaveRun>>,
+    /// `WW_PREFILL_INTERLEAVE`: this prompt's slices, pauses and delay.
+    interleave_prompt: prefill_interleave::PromptStats,
+}
+
+/// A prompt chunk that runs in layer slices (`WW_PREFILL_INTERLEAVE`,
+/// src/prefill_interleave.rs). Everything the chunk decided at its start is
+/// kept here and re-applied for each slice, so its layers run as in one pass.
+pub(crate) struct InterleaveRun {
+    plan: ChunkPlan,
+    /// The layers the chunk pauses before (fixed at the chunk's start).
+    points: Vec<usize>,
+    /// Index into `points` of the next pause.
+    next: usize,
+    /// The loop state at the pause (`None` before the first slice).
+    cursor: Option<batch::LayerCursor>,
+    /// The step's `decoders_active` at the chunk's first slice: it gates
+    /// head-parallel prompt attention, so every slice runs under it.
+    decoders_active: bool,
+    paused_at: Option<std::time::Instant>,
+    _live: prefill_interleave::Live,
 }
 
 /// One prompt chunk's shape and replay decisions (`Model::prefill_prepare`).
@@ -1042,6 +1067,12 @@ impl Model {
         // `WW_SPEC_SAMPLING[_DRAFT_TEMP]`: likewise; the line only when on.
         spec_sampling::validate_env()?;
         if let Some(line) = spec_sampling::boot_line() {
+            eprintln!("{line}");
+        }
+        // `WW_PREFILL_INTERLEAVE[_ROWS|_MAX_DELAY_MS]`: likewise (the slice
+        // must divide the chunk); the line only when on.
+        prefill_interleave::validate_env(chunk)?;
+        if let Some(line) = prefill_interleave::boot_line() {
             eprintln!("{line}");
         }
         // `WW_SPEC_ACCEPT[_EPS|_DELTA]`: likewise; the line only when typical.
@@ -1586,6 +1617,8 @@ impl Model {
             trace_id: round_trace::next_session(),
             trace_rounds: 0,
             probe_step: None,
+            interleave: None,
+            interleave_prompt: prefill_interleave::PromptStats::default(),
         })
     }
 
@@ -1676,6 +1709,12 @@ impl Model {
         if session.is_suspended() {
             return Ok(());
         }
+        // `WW_PREFILL_INTERLEAVE`: the chunk's KV is written for the layers
+        // before its pause only; the scheduler retries after it completes.
+        ensure!(
+            session.interleave.is_none(),
+            "a prompt chunk of this request is paused between layers"
+        );
         let draft = session
             .draft
             .as_ref()
@@ -1791,6 +1830,7 @@ impl Model {
             && !sessions
                 .iter()
                 .any(|s| !s.is_suspended() && !s.finished && s.is_prefill())
+            && prefill_interleave::live() == 0
         {
             let freed = self.rt.moe_cache.drop_rank_slots();
             if freed > 0 {
@@ -1806,6 +1846,7 @@ impl Model {
             && !sessions
                 .iter()
                 .any(|s| !s.is_suspended() && !s.finished && s.is_prefill())
+            && prefill_interleave::live() == 0
         {
             self.prompt_dirty = false;
             let freed = self.rt.trim_pools();
@@ -1831,7 +1872,10 @@ impl Model {
                 self.prompt_buffers_dirty,
                 sessions
                     .iter()
-                    .any(|s| !s.is_suspended() && !s.finished && s.is_prefill()),
+                    .any(|s| !s.is_suspended() && !s.finished && s.is_prefill())
+                    // A chunk paused between layers (its session may sit
+                    // out this step) still holds the prompt buffers' state.
+                    || prefill_interleave::live() > 0,
             ) {
                 self.release_prompt_buffers();
             }
@@ -1864,9 +1908,14 @@ impl Model {
         // where they can be (`prompt_lanes`); the loop below skips them.
         let mut lanes_ran = vec![false; sessions.len()];
         if self.lanes_now() == 2 && !self.warming {
+            // A chunk paused between layers (`WW_PREFILL_INTERLEAVE`)
+            // resumes in the loop below, never as a lane.
             let prefilling: Vec<Option<u64>> = sessions
                 .iter()
-                .map(|s| (!s.is_suspended() && !s.finished && s.is_prefill()).then_some(s.arrival))
+                .map(|s| {
+                    (!s.is_suspended() && !s.finished && s.is_prefill() && s.interleave.is_none())
+                        .then_some(s.arrival)
+                })
                 .collect();
             let run = prompt_lanes::run_order(&prefilling, prompt_mask.as_deref());
             if run.len() >= 2 {
@@ -1875,6 +1924,29 @@ impl Model {
                 }
             }
         }
+        // `WW_PREFILL_INTERLEAVE`: the step's view, read once (`None` with
+        // the flag off and no chunk paused, and in the boot warm-up: today's
+        // path, untouched; nothing is counted).
+        let interleave = {
+            let config = prefill_interleave::current();
+            let paused = sessions.iter().any(|s| s.interleave.is_some());
+            ((config.on && !self.warming) || paused).then(|| prefill_interleave::StepContext {
+                config,
+                decoders: verifying,
+                prompts: sessions
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, s)| {
+                        !lanes_ran[*i]
+                            && !s.is_suspended()
+                            && !s.finished
+                            && s.is_prefill()
+                            && (s.interleave.is_some() || prompt_mask.as_ref().is_none_or(|mask| mask[*i]))
+                    })
+                    .count(),
+                path_ok: !self.warming && self.lanes_now() != 2 && !batch::pipeline_prefill(),
+            })
+        };
         let mut decoding = Vec::new();
         for (index, session) in sessions.iter_mut().enumerate() {
             if lanes_ran[index] {
@@ -1889,16 +1961,20 @@ impl Model {
                     ..Step::default()
                 }));
             } else if session.is_prefill()
+                && session.interleave.is_none()
                 && prompt_mask.as_ref().is_some_and(|mask| !mask[index])
             {
                 // Waits for the earlier arrival's prompt: no work, no tokens.
                 prompt_order::stats::deferred();
                 results[index] = Some(Ok(Step::default()));
             } else if session.is_prefill() {
-                if !self.warming {
+                if !self.warming && session.interleave.is_none() {
                     prompt_order::stats::chunk(decoders_active);
                 }
-                results[index] = Some(self.prefill_step(session, false));
+                results[index] = Some(match &interleave {
+                    Some(ctx) => self.prefill_step_interleaved(session, ctx),
+                    None => self.prefill_step(session, false),
+                });
                 if self.gpu_fault.is_some() {
                     let fault = self.gpu_fault.as_deref().unwrap_or_default();
                     let message = format!(
@@ -2418,10 +2494,11 @@ impl Model {
         }
         let token = session.scores(&mut self.rt, &target, 1)?.sample(0)?;
         eprintln!(
-            "prefill tokens={} reused={} seconds={:.3}",
+            "prefill tokens={} reused={} seconds={:.3}{}",
             session.prompt_len,
             session.reused,
-            session.started.elapsed().as_secs_f64()
+            session.started.elapsed().as_secs_f64(),
+            session.interleave_prompt.log_suffix()
         );
         Ok(session.emit(Vec::new(), token))
     }
@@ -2462,6 +2539,132 @@ impl Model {
             &format!("pos={pos} rows={n} skip_decoder={skip_decoder}"),
         );
         crate::runtime::phase::mark_chunk_end();
+        self.prefill_finish(session, &plan, target)
+    }
+
+    /// `WW_PREFILL_INTERLEAVE` (flag on, or a chunk paused): this step's
+    /// share of the session's prompt. A new chunk is prepared exactly as
+    /// `prefill_step` does (same rows, checkpoints and replay decisions);
+    /// when a decoder is waiting it runs in layer slices, one per step,
+    /// otherwise whole through `prefill_run`.
+    fn prefill_step_interleaved(&mut self, session: &mut Session, ctx: &prefill_interleave::StepContext) -> Result<Step> {
+        if let Some(mut run) = session.interleave.take() {
+            if let Some(at) = run.paused_at.take() {
+                let waited = at.elapsed();
+                session.interleave_prompt.delay += waited;
+                prefill_interleave::count::resumed(waited);
+            }
+            let (stop, why) = prefill_interleave::next_stop(ctx, &run.points, run.next, session.interleave_prompt.delay);
+            if let Some(why) = why {
+                prefill_interleave::count::whole(why);
+                if why.is_fallback() {
+                    session.interleave_prompt.fallbacks += 1;
+                }
+            }
+            return self.prefill_slice(session, run, stop, ctx.decoders);
+        }
+        let plan = self.prefill_prepare(session, false)?;
+        // The layers that run on all of the chunk's rows: 0..=20 under
+        // bounded replay or a decoder skip (`forward_layers`), else all 40.
+        let bounded = plan.replay && plan.n > 128;
+        let work_layers = if bounded || plan.skip_decoder {
+            crate::attention::FIRST_LOCAL_DECODER
+        } else {
+            prefill_interleave::LAYERS
+        };
+        match prefill_interleave::start(ctx, plan.n, work_layers, session.interleave_prompt.delay) {
+            Ok(points) => {
+                let run = Box::new(InterleaveRun {
+                    plan,
+                    points,
+                    next: 0,
+                    cursor: None,
+                    decoders_active: self.rt.moe_cache.decoders_active(),
+                    paused_at: None,
+                    _live: prefill_interleave::Live::new(),
+                });
+                let stop = run.points[0];
+                self.prefill_slice(session, run, stop, ctx.decoders)
+            }
+            Err(why) => {
+                prefill_interleave::count::whole(why);
+                if why.is_fallback() {
+                    session.interleave_prompt.fallbacks += 1;
+                }
+                self.prefill_run(session, plan)
+            }
+        }
+    }
+
+    /// One slice of an interleaved chunk: layers `[cursor.next, stop)` (or
+    /// from 0 on the first slice). Re-applies the chunk's expert-cache view
+    /// and head-parallel gate before the slice, so a decode round or another
+    /// prompt between two slices cannot change how the chunk's layers run.
+    /// A slice that stops before the end parks the loop state on the session
+    /// and returns no tokens; the last one finishes the chunk as
+    /// `prefill_run` does.
+    fn prefill_slice(&mut self, session: &mut Session, mut run: Box<InterleaveRun>, stop: usize, decoders: usize) -> Result<Step> {
+        let plan = run.plan;
+        let first = run.cursor.is_none();
+        self.prefill_apply(session, &plan);
+        let gate = self.rt.moe_cache.decoders_active();
+        if gate != run.decoders_active {
+            self.rt.moe_cache.set_decoders_active(run.decoders_active);
+        }
+        crate::runtime::phase::reset();
+        if first {
+            crate::runtime::phase::mark_chunk_start();
+        }
+        let timer = crate::runtime::phase::start();
+        self.rt.target_prefill = true;
+        let ChunkPlan { pos, n, last, observe, skip_decoder, .. } = plan;
+        let from = run.cursor.as_ref().map_or(0, |c| c.next);
+        let mut slice = batch::Slice { resume: run.cursor.take(), stop, paused: None };
+        let prompt = &session.ids[..session.prompt_len];
+        let target = self.forward_prefill_slice(
+            ForwardItem {
+                home: session.home,
+                cache: &mut session.cache,
+                ids: prompt,
+                pos,
+                rows: n,
+                logit_rows: usize::from(last),
+                capture_features: observe,
+            },
+            skip_decoder,
+            &mut slice,
+        );
+        self.rt.target_prefill = false;
+        if gate != run.decoders_active {
+            self.rt.moe_cache.set_decoders_active(gate);
+        }
+        prefill_interleave::count::slice(decoders, first);
+        session.interleave_prompt.slices += 1;
+        let label = format!(
+            "pos={pos} rows={n} skip_decoder={skip_decoder} slice={}/{} layers={from}..{}",
+            run.next + 1,
+            run.points.len() + 1,
+            slice.paused.as_ref().map_or(prefill_interleave::LAYERS, |c| c.next),
+        );
+        if let Some(cursor) = slice.paused.take() {
+            // Paused: an error above cannot leave a cursor behind.
+            target?;
+            crate::runtime::phase::report(timer, &label);
+            run.cursor = Some(cursor);
+            run.next += 1;
+            run.paused_at = Some(std::time::Instant::now());
+            session.interleave = Some(run);
+            session.interleave_prompt.yields += 1;
+            prefill_interleave::count::pause();
+            return Ok(Step::default());
+        }
+        session.cache.replay_fresh_window = false;
+        if !self.store_pending.is_empty() {
+            self.finish_store_copies();
+        }
+        crate::runtime::phase::report(timer, &label);
+        crate::runtime::phase::mark_chunk_end();
+        drop(run);
         self.prefill_finish(session, &plan, target)
     }
 
@@ -3661,6 +3864,8 @@ mod tests {
             trace_id: 0,
             trace_rounds: 0,
             probe_step: None,
+            interleave: None,
+            interleave_prompt: prefill_interleave::PromptStats::default(),
             ids,
         }
     }

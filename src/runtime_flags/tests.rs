@@ -275,6 +275,8 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_SPEC_ACCEPT_EPS", &["0.09", "0.05", "1"]),
         ("WW_SPEC_ACCEPT_DELTA", &["0.3", "0.2", "1"]),
         ("WW_THINKING_TEMPERATURE", &["0", "0.3", "1", "1.5", "2"]),
+        ("WW_PREFILL_INTERLEAVE_ROWS", &["64", "1024", "4096", "6144", "16384"]),
+        ("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", &["0", "1", "250", "4097", "60000"]),
     ];
     for flag in &FLAGS {
         let values = good.iter().find(|(n, _)| *n == flag.name).map_or(&["0", "1"][..], |(_, v)| v);
@@ -292,6 +294,13 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
     assert!(s.parse(&set(&[("WW_FAST_ATTN_V3_MIN_ROWS", "0x10")])).is_err());
     assert!(s.parse(&set(&[("WW_FAST_ATTN_V3_MIN_ROWS", "99999")])).is_err());
     assert!(s.parse(&set(&[("WW_CONFIDENCE_THRESHOLD", "NaN")])).is_err());
+    for (name, bad) in [
+        ("WW_PREFILL_INTERLEAVE_ROWS", "0"), ("WW_PREFILL_INTERLEAVE_ROWS", "100"),
+        ("WW_PREFILL_INTERLEAVE_ROWS", "16448"), ("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", "60001"),
+        ("WW_PREFILL_INTERLEAVE", "2"),
+    ] {
+        assert!(s.parse(&set(&[(name, bad)])).is_err(), "{name}={bad:?} accepted");
+    }
     for (name, bad) in [
         ("WW_GATE_MIN_CHAIN", "3"), ("WW_DRAFT_SKIP_AFTER", "0"), ("WW_DRAFT_SKIP_AFTER", "65"),
         ("WW_DRAFT_SKIP_PROBE_EVERY", "0"), ("WW_DRAFT_SKIP_PROBE_EVERY", "08x"), ("WW_DRAFT_SKIP", "2"),
@@ -395,7 +404,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &CONFIDENCE_BATCH_DELTA, &STEP_TIMING, &STABLE_DOT_WS_R, &STABLE_DOT_WS_TB, &GATE_MIN_CHAIN,
         &DRAFT_SKIP, &DRAFT_SKIP_AFTER, &DRAFT_SKIP_PROBE_EVERY, &SPEC_SAMPLING, &SPEC_SAMPLING_DRAFT_TEMP,
         &SPEC_ACCEPT, &SPEC_ACCEPT_EPS, &SPEC_ACCEPT_DELTA,
-        &THINKING_TEMPERATURE,
+        &THINKING_TEMPERATURE, &PREFILL_INTERLEAVE, &PREFILL_INTERLEAVE_ROWS, &PREFILL_INTERLEAVE_MAX_DELAY_MS,
     ] {
         assert_eq!(cell.get(), None);
     }

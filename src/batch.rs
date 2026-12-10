@@ -70,6 +70,38 @@ pub(super) fn history<'a>(item: &ForwardItem<'a>) -> Result<&'a [u32]> {
     Ok(&item.ids[item.pos..end])
 }
 
+/// A prompt chunk paused between two layers (`WW_PREFILL_INTERLEAVE`,
+/// src/prefill_interleave.rs): every value the layer loop carries from one
+/// layer to the next, taken at the top of layer `next` (after the previous
+/// layer's residual, with the side-stream tail joined and the deferred MoE
+/// finish flushed). Resuming restores them and continues the same loop, so
+/// the chunk runs the same kernels on the same rows in the same order.
+pub(crate) struct LayerCursor {
+    /// The first layer the next slice runs.
+    pub(crate) next: usize,
+    rows: usize,
+    h: Dev,
+    mix: Dev,
+    /// The fused residual's attention input of layer `next`.
+    prepared: Option<Dev>,
+    /// Inline Engram rows gathered at layer 0/13 for layer 1/14.
+    gathered: Option<EngramRows>,
+    /// DSpark feature rows (layers 37-39).
+    features: Option<Dev>,
+    /// The prefetch worker's results not consumed yet, in order (`Some` iff
+    /// the chunk's first slice ran with `WW_OVERLAP_PREFILL_ENGRAM`).
+    engram: Option<Vec<Result<EngramRows>>>,
+}
+
+/// One slice of a prompt chunk: resume from `resume` (or start at layer 0),
+/// pause before layer `stop` (`prefill_interleave::LAYERS` = run to the end).
+/// `paused` is set when the slice stopped early.
+pub(crate) struct Slice {
+    pub(crate) resume: Option<LayerCursor>,
+    pub(crate) stop: usize,
+    pub(crate) paused: Option<LayerCursor>,
+}
+
 fn attend(
     rt: &mut Runtime,
     items: &mut [&mut ForwardItem<'_>],
@@ -188,6 +220,55 @@ impl Model {
         self.forward_valid(&mut [&mut item], ids, skip_decoder)?
             .pop()
             .context("missing prefill result")?
+    }
+
+    /// `forward_prefill` for one slice of a chunk (`WW_PREFILL_INTERLEAVE`).
+    /// The chunk's first slice takes the same Engram source `forward_valid`
+    /// would (the prefetch worker, drained into the cursor at a pause); a
+    /// resumed slice replays the drained rows. A paused slice returns an empty
+    /// target (`slice.paused` is set).
+    pub(super) fn forward_prefill_slice(
+        &mut self,
+        mut item: ForwardItem<'_>,
+        skip_decoder: bool,
+        slice: &mut Slice,
+    ) -> Result<Target> {
+        ensure!(
+            !skip_decoder || (item.logit_rows == 0 && !item.capture_features),
+            "requested output from deferred decoder"
+        );
+        ensure!(!pipeline_prefill(), "a sliced prompt chunk cannot run the two-chunk pipeline");
+        let ids = history(&item)?;
+        self.rt.set_home(item.home);
+        let (history, pos, rows) = (item.ids, item.pos, item.rows);
+        let prefetch = self.overlap_prefill_engram && self.rt.target_prefill && ids.len() >= 32;
+        let mut items = [&mut item];
+        let mut out = match slice.resume.as_mut().map(|c| c.engram.take()) {
+            Some(drained) => {
+                let source = drained.map(|results| {
+                    let (send, receive) = std::sync::mpsc::sync_channel(results.len().max(1));
+                    for r in results {
+                        // Capacity covers every row: never blocks.
+                        let _ = send.send(r);
+                    }
+                    receive
+                });
+                self.forward_layers_sliced(&mut items, ids, skip_decoder, source, Some(slice))?
+            }
+            None if prefetch => {
+                let weights = self.rt.weights.clone();
+                let engram = self.engram.clone();
+                with_prefetched_engrams(
+                    move |layer| engram.gather(&weights, layer, history, pos, rows),
+                    |source| self.forward_layers_sliced(&mut items, ids, skip_decoder, Some(source), Some(&mut *slice)),
+                )?
+            }
+            None => self.forward_layers_sliced(&mut items, ids, skip_decoder, None, Some(slice))?,
+        };
+        if slice.paused.is_some() {
+            return Ok(Target { logits: None, features: None });
+        }
+        out.pop().context("missing prefill result")?
     }
 
     fn forward_valid(
@@ -723,6 +804,21 @@ impl Model {
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
     ) -> Result<Vec<Result<Target>>> {
+        self.forward_layers_sliced(items, ids, skip_decoder, engram_rows, None)
+    }
+
+    /// The layer loop. `slice` (`WW_PREFILL_INTERLEAVE`, one prompt chunk
+    /// only): resume at the cursor's layer instead of embedding, and pause
+    /// before `slice.stop` (the cursor is left in `slice.paused` and the
+    /// result is empty). `None` is today's single pass, unchanged.
+    fn forward_layers_sliced(
+        &mut self,
+        items: &mut [&mut ForwardItem<'_>],
+        ids: &[u32],
+        skip_decoder: bool,
+        engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
+        mut slice: Option<&mut Slice>,
+    ) -> Result<Vec<Result<Target>>> {
         let mut errors = (0..items.len()).map(|_| None).collect::<Vec<_>>();
         let mut rows = ids.len();
         // R4-9 direct producers: no record crosses a step (§10.13).
@@ -730,11 +826,37 @@ impl Model {
         let bounded =
             self.bounded_replay && self.rt.target_prefill && self.chunk > 128 && rows > 128;
         let capture = items.iter().any(|s| s.capture_features);
+        if slice.is_some() {
+            ensure!(
+                items.len() == 1 && self.rt.target_prefill,
+                "only a single prompt chunk can run in slices"
+            );
+        }
+        let resume = slice.as_deref_mut().and_then(|s| s.resume.take());
+        let start = resume.as_ref().map_or(0, |c| c.next);
+        if let Some(c) = &resume {
+            ensure!(
+                c.rows == rows && (1..40).contains(&c.next),
+                "prompt chunk resumed with a different shape"
+            );
+        }
         let mut features = None;
-        self.rt.layer(0)?;
-        let t = crate::runtime::phase::start();
-        let mut h = residual::embed(&mut self.rt, ids)?;
-        let mut mix = residual::initial_mix(&mut self.rt, rows)?;
+        let resumed_state;
+        let (mut h, mut mix, t) = if let Some(c) = resume {
+            // Bind the layer's device as the uninterrupted loop had it (the
+            // decode round in between moved it).
+            self.rt.layer(c.next)?;
+            features = c.features;
+            resumed_state = Some((c.prepared, c.gathered));
+            (c.h, c.mix, None)
+        } else {
+            resumed_state = None;
+            self.rt.layer(0)?;
+            let t = crate::runtime::phase::start();
+            let h = residual::embed(&mut self.rt, ids)?;
+            let mix = residual::initial_mix(&mut self.rt, rows)?;
+            (h, mix, t)
+        };
         // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
         // chunks): a fused boundary's side-stream tail reads h and writes
         // mix; join it on every exit before they drop (declared after them,
@@ -747,7 +869,7 @@ impl Model {
         // `decode_graph`). `=2` also needs every session on the grouped
         // tensor-core attention path.
         let graph_mode = crate::decode_graph::mode();
-        let graph_bucket = if graph_mode != 0 {
+        let graph_bucket = if graph_mode != 0 && start == 0 {
             let eligible = !self.rt.target_prefill
                 && !skip_decoder
                 && !bounded
@@ -782,12 +904,37 @@ impl Model {
         // layer-20 device move or a decoder skip).
         let fuse = residual::fuse_residual();
         let mut prepared: Option<Dev> = None;
-        for layer in 0..40 {
+        if let Some((p, g)) = resumed_state {
+            prepared = p;
+            gathered = g;
+        }
+        for layer in start..40 {
             if layer == attention::FIRST_LOCAL_DECODER && skip_decoder && !bounded {
                 for s in items.iter_mut() {
                     s.cache.advance_deferred_windows(s.pos, s.rows)?;
                 }
                 break;
+            }
+            // `WW_PREFILL_INTERLEAVE`: pause here. Nothing of the previous
+            // layer is in flight on the host side: its deferred MoE finish
+            // was flushed at its end; join the side-stream tail and drain the
+            // Engram worker (both of its gathers), then hand the loop's
+            // carried values to the caller.
+            if let Some(s) = slice.as_deref_mut().filter(|s| layer == s.stop && layer > start) {
+                ensure!(graph_bucket.is_none(), "a decode-graph step cannot pause");
+                residual::hc_join()?;
+                let engram = engram_rows.as_ref().map(|source| source.iter().collect::<Vec<_>>());
+                s.paused = Some(LayerCursor {
+                    next: layer,
+                    rows,
+                    h,
+                    mix,
+                    prepared: prepared.take(),
+                    gathered: gathered.take(),
+                    features: features.take(),
+                    engram,
+                });
+                return Ok(Vec::new());
             }
             let stem = format!("layers.{layer}");
             if layer == 20 {
@@ -1304,6 +1451,106 @@ mod tests {
         eprintln!("copy hide on arm: x stages {}, mirrors {}, picks skipped {}, hand-offs {}; checkpoints {}",
             on[0], on[1], on[2], on[3], b.1.len());
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every moved copy: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// docs/notes/prefill-interleave-decode-priority-2026-12-10.md: A/B/A
+    /// identity of `WW_PREFILL_INTERLEAVE=1` (runtime cell) with a decoding
+    /// session beside a 3-chunk prompt. The prompt's tokens, its KV and
+    /// DSpark snapshots at every checkpoint, and the decoder's tokens must
+    /// equal both off arms, and the on arm must have paused.
+    ///
+    /// CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 WW_TEST_PACK=<pack> \
+    ///   cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_prefill_interleave_matches -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
+    fn cuda_prefill_interleave_matches() -> Result<()> {
+        use crate::model::prefill_interleave;
+        use crate::prefix::PrefixCache;
+        use crate::runtime_flags::{PREFILL_INTERLEAVE, PREFILL_INTERLEAVE_MAX_DELAY_MS};
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        let _flags = crate::runtime_flags::test_lock();
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        // The decoder continues generated code: it should not stop before the
+        // prompt's chunks are done (checked: the on arm must pause).
+        let code: String = (0..400)
+            .map(|i| format!("fn fold_{i}(a: u32) -> u32 {{ a.wrapping_mul({}) ^ {} }}\n", i * 40503 % 65521, i % 29))
+            .collect();
+        let other = tok.encode(code, false).map_err(|e| anyhow::anyhow!("{e}"))?.get_ids().to_vec();
+        let yields = || prefill_interleave::stats().map_or(0, |c| c.yielded_decode_steps);
+        type Arm = (Vec<u32>, Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, u64);
+        let mut arm = |on: bool| -> Result<Arm> {
+            PREFILL_INTERLEAVE.set(Some(u64::from(on)));
+            // Every chunk may pause: the cap is not under test here.
+            PREFILL_INTERLEAVE_MAX_DELAY_MS.set(Some(60_000));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = yields();
+            let mut decoder = model.start_request(other.clone(), 192, 0.)?;
+            let mut decoded = Vec::new();
+            while decoder.is_prefill() {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let mut steps = model.step_batch(&mut [&mut decoder, &mut session]);
+                tokens.extend(steps.pop().unwrap()?.tokens);
+                decoded.extend(steps.pop().unwrap()?.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            while !decoder.finished {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            Ok((tokens, decoded, snapshots, yields() - before))
+        };
+        let a = arm(false);
+        let b = arm(true);
+        let c = arm(false);
+        PREFILL_INTERLEAVE.set(None);
+        PREFILL_INTERLEAVE_MAX_DELAY_MS.set(None);
+        let (a, b, c) = (a?, b?, c?);
+        ensure!(a.0 == c.0 && a.1 == c.1 && a.2 == c.2, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.2.is_empty(), "no prefix checkpoint was compared");
+        ensure!(a.3 == 0 && c.3 == 0, "an off arm paused a chunk");
+        ensure!(b.3 > 0, "the on arm never paused (a decoder was waiting during every chunk)");
+        ensure!(a.0 == b.0, "prompt tokens differ with WW_PREFILL_INTERLEAVE=1: {:?} vs {:?}", a.0, b.0);
+        ensure!(a.1 == b.1, "decoder tokens differ with WW_PREFILL_INTERLEAVE=1");
+        ensure!(a.2.len() == b.2.len(), "checkpoint count differs");
+        for ((pa, ta, da), (pb, tb, db)) in a.2.iter().zip(&b.2) {
+            ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa}");
+            ensure!(da == db, "DSpark snapshot differs at {pa}");
+        }
+        eprintln!("prefill interleave on arm: {} pauses; checkpoints {}", b.3, b.2.len());
         Ok(())
     }
 

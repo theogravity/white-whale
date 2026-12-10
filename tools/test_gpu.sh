@@ -33,6 +33,11 @@
 # Lenient acceptance (WW_SPEC_ACCEPT=typical, src/spec_accept.rs): one GPU, no checkpoint; ds4_spec_typical vs the CPU
 # reference (<= 1 % of rows may differ near the threshold), own tokens equal to ds4_argmax / ds4_sample:
 #   env -u SHELLOPTS bash tools/test_gpu.sh spec_accept_kernel -- --nocapture
+#
+# Decode-priority prefill interleave (WW_PREFILL_INTERLEAVE, docs/notes/prefill-interleave-decode-priority-2026-12-10.md):
+# checkpoint, both GPUs; a decoder beside a 3-chunk prompt, flag off / on / off through the runtime cell: prompt and
+# decoder tokens, KV and DSpark snapshots at every checkpoint identical, and the on arm paused:
+#   env -u SHELLOPTS bash tools/test_gpu.sh cuda_prefill_interleave_matches -- --nocapture
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=ww_env.sh

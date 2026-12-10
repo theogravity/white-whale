@@ -2438,6 +2438,33 @@ source = "src/attention.rs"
 doc = "Prompt-chunk indexer tiles score keys with the BF16 tensor-core scorer, score mode 2."
 note = "Ignored when WW_PREFILL_BATCHED_MQA=1 or WW_PREFILL_INDEX_FP8=1 (both take precedence, src/attention.rs@@fn index_score_mode(target_prefill: bool, width: usize, rows: usize, filtered: bool) -> i32 {@@). Changes the prefix-cache key (src/prefix.rs@@} else if crate::attention::prefill_index_mma() {@@)."
 
+[flags.WW_PREFILL_INTERLEAVE]
+group = "prefill"
+kind = "bool"
+default = "unset (off); only \"1\" enables"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "Decode-priority prefill interleave: a prompt chunk that runs while another session decodes is cut into layer slices (one per scheduler step), with the decode round of every decoding session between two slices, instead of blocking decode for the whole chunk. The rows of a step are never split (same rows, kernels and order per layer; only the gap between two layers changes), so greedy outputs and the prefix tier's snapshots are unchanged. Only when exactly one prompt chunk runs in the step and at least one session decodes; never in the boot warm-up, with WW_PROMPT_LANES=2 or WW_PIPELINE_PREFILL=1. /metrics prefill_interleave, an interleave suffix on the request's prefill line."
+note = "Runtime-switchable via /admin/flags (decided per step at chunk and slice starts; a paused chunk keeps its pause points, and one paused when the flag turns off finishes its remaining layers in the next step). A paused chunk keeps its activations (~0.5-0.7 GiB at 12,288 rows) through the decode round, and its request cannot be suspended until the chunk completes (Model::suspend refuses, the scheduler retries). Costs the prompt about one decode round of TTFT per pause, capped by WW_PREFILL_INTERLEAVE_MAX_DELAY_MS. docs/notes/prefill-interleave-decode-priority-2026-12-10.md."
+
+[flags.WW_PREFILL_INTERLEAVE_MAX_DELAY_MS]
+group = "prefill"
+kind = "int"
+default = "250"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "WW_PREFILL_INTERLEAVE's cap on one prompt's extra time to first token: once the prompt has spent this long paused (summed over its chunks), its remaining chunks run whole (counted in fallback_whole_chunks / fallback_delay_cap). 0 = never pause."
+note = "0..=60000, else boot fails. Runtime-switchable via /admin/flags. Checked at each slice start, so a prompt can overshoot by at most one decode round."
+
+[flags.WW_PREFILL_INTERLEAVE_ROWS]
+group = "prefill"
+kind = "int"
+default = "4096"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "WW_PREFILL_INTERLEAVE's slice size as a row-equivalent work budget: a chunk of n rows runs in ceil(n / ROWS) layer slices (a full chunk in exactly chunk / ROWS), cut evenly over the layers that run on all of its rows (0-20 under bounded replay, else 0-39). Rows are never split."
+note = "A multiple of 64 in 64..=16384 that divides --chunk-size, else boot fails (an unset default that does not divide the chunk only disables slicing). Runtime-switchable via /admin/flags (validated against the boot chunk); a change applies from the next chunk."
+
 [flags.WW_PREFILL_LT]
 group = "prefill"
 kind = "bool"

@@ -506,6 +506,10 @@ pub(crate) static SPEC_ACCEPT_EPS: Override = Override::new();
 pub(crate) static SPEC_ACCEPT_DELTA: Override = Override::new();
 /// `WW_THINKING_TEMPERATURE` (src/thinking_temperature.rs).
 pub(crate) static THINKING_TEMPERATURE: Override = Override::new();
+/// `WW_PREFILL_INTERLEAVE` / `_ROWS` / `_MAX_DELAY_MS` (src/prefill_interleave.rs).
+pub(crate) static PREFILL_INTERLEAVE: Override = Override::new();
+pub(crate) static PREFILL_INTERLEAVE_ROWS: Override = Override::new();
+pub(crate) static PREFILL_INTERLEAVE_MAX_DELAY_MS: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
 static STABLE_DOT_WS_TB: Override = Override::new();
 
@@ -601,7 +605,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 40] = [
+pub(crate) static FLAGS: [Flag; 43] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -725,6 +729,21 @@ pub(crate) static FLAGS: [Flag; 40] = [
            valid: |v| crate::thinking_temperature::parse(Some(v)).is_ok(),
            encode: crate::thinking_temperature::encode,
            target: Target::Cell(&THINKING_TEMPERATURE), idle_only: false },
+    // Decode-priority prefill interleave (src/prefill_interleave.rs): decided
+    // per step at chunk and slice starts; a paused chunk keeps the pause
+    // points it started with, and a chunk paused when the flag turns off
+    // finishes its remaining layers in the next step (no state whose layout
+    // depends on the values).
+    Flag { name: "WW_PREFILL_INTERLEAVE", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&PREFILL_INTERLEAVE), idle_only: false },
+    Flag { name: "WW_PREFILL_INTERLEAVE_ROWS", accepts: "a multiple of 64 in 64..=16384 that divides the chunk",
+           valid: crate::model::prefill_interleave::valid_rows,
+           encode: crate::model::prefill_interleave::encode_rows,
+           target: Target::Cell(&PREFILL_INTERLEAVE_ROWS), idle_only: false },
+    Flag { name: "WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", accepts: "0..=60000",
+           valid: crate::model::prefill_interleave::valid_max_delay,
+           encode: crate::model::prefill_interleave::encode_max_delay,
+           target: Target::Cell(&PREFILL_INTERLEAVE_MAX_DELAY_MS), idle_only: false },
     // Observability: host timers only (the hop-fusion device timing stays boot-only).
     Flag { name: "WW_STEP_TIMING", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&STEP_TIMING), idle_only: false },
