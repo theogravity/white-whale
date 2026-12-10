@@ -253,7 +253,7 @@ impl Model {
                     }
                     receive
                 });
-                self.forward_layers_sliced(&mut items, ids, skip_decoder, source, Some(slice))?
+                self.forward_layers_sliced(&mut items, ids, skip_decoder, source, Some(&mut *slice))?
             }
             None if prefetch => {
                 let weights = self.rt.weights.clone();
@@ -263,7 +263,7 @@ impl Model {
                     |source| self.forward_layers_sliced(&mut items, ids, skip_decoder, Some(source), Some(&mut *slice)),
                 )?
             }
-            None => self.forward_layers_sliced(&mut items, ids, skip_decoder, None, Some(slice))?,
+            None => self.forward_layers_sliced(&mut items, ids, skip_decoder, None, Some(&mut *slice))?,
         };
         if slice.paused.is_some() {
             return Ok(Target { logits: None, features: None });
