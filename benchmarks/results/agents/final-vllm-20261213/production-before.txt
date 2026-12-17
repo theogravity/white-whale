@@ -1,0 +1,6 @@
+white-whale:latest sha256:4d332a96b83b7aac560334d289f13700b4202adf9cfce12d4a50c2e2481ffb62 ["serve","--host","0.0.0.0","--port","8001","--max-model-len","524288","--chunk-size","12288"] host nvidia
+/home/theo/llm/white-whale/plans -> /plans
+/home/theo/.cache/white-whale/prefix -> /prefix
+/mnt/models/dsv41-flash-exl3 -> /mnt/models/dsv41-flash-exl3
+/usr/local/cuda -> /usr/local/cuda
+

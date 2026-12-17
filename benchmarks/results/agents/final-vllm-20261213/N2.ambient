@@ -1,0 +1,22 @@
+timestamp, index, name, power.limit [W], power.draw [W], clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], temperature.gpu, memory.used [MiB], utilization.gpu [%], clocks_event_reasons.active
+2026/12/12 18:35:06.484, 1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 50.29 W, 262 MHz, 13365 MHz, 3090 MHz, 35, 20 MiB, 0 %, 0x0000000000000400
+2026/12/12 18:35:06.492, 2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 95.88 W, 2152 MHz, 13365 MHz, 3090 MHz, 35, 20 MiB, 0 %, 0x0000000000000400
+uptime:  18:35:06 up 10 days,  1:31,  1 user,  load average: 20.43, 22.62, 22.61
+               total        used        free      shared  buff/cache   available
+Mem:             246          11         138           0          98         235
+/dev/nvme1n1    1.8T  1.6T  161G  91% /home
+litellm_proxy ds4-litellm-context:1.109.0 Up 10 days
+litellm_db postgres:16-alpine Up 10 days (healthy)
+winnow winnow-inference:d4631fb Up 10 days (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 10 days
+searxng-core searxng/searxng:latest Up 10 days
+hmn-caddy caddy:2-alpine Up 10 days
+hmn-pgadmin dpage/pgadmin4 Up 10 days
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 10 days
+hmn-redis redis:7-alpine Up 10 days (healthy)
+hmn-postgres postgres:16-alpine Up 10 days (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 10 days
+gpu_uuid, pid, process_name, used_gpu_memory [MiB]
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 7139, /app/.build/bin/winnow-server, 11508 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 2703517, /opt/1Password/1password --type=gpu-process --ozone-platform=wayland --render-node-override=/dev/dri/renderD128 --crashpad-handler-pid=2703424 --enable-crash-reporter=5cc0e5c3-2cd8-4a76-b260-96a2918afa2b?no_channel --user-data-dir=/home/theo/.config/1Password --gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAA== --shared-files --field-trial-handle=3?i?17415716352494207907?10652094274984316920?262144 --enable-features=GlobalShortcutsPortalPreferredTrigger?PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding?LocalNetworkAccessChecks?ScreenAIOCREnabled?SpareRendererForSitePerProcess?TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7?i?1504641399576047283?8962817247451595763?4 --trace-process-track-uuid=3190708988185955192, 28 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 21129, /snap/snapd-desktop-integration/391/usr/bin/snapd-desktop-integration, 8 MiB

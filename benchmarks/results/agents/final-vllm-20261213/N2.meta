@@ -1,0 +1,55 @@
+start 2026-12-12T18:35:06-08:00 label=N2 engine=native
+image=white-whale:e2b992d image_id=sha256:4d332a96b83b7aac560334d289f13700b4202adf9cfce12d4a50c2e2481ffb62 revision=e2b992d15fd22bae0db531da0ed5b9f89e0ff963 args=WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 harness=ed7ccbd6
+xid_before=519
+boot_start 2026-12-12T18:35:06-08:00 home_free=161G
+serving 2026-12-12T18:36:35-08:00 home_free=161G
+vram_after_boot 1, 11782, 85560 2, 7116, 90226 
+phase_boot 2026-12-12T18:36:35-08:00 home_free=161G
+warmup 2026-12-12T18:36:36-08:00 home_free=161G
+prime_rc=0 2026-12-12T18:39:45-08:00
+prime_wall_s=188.999645572
+phase_prime 2026-12-12T18:39:45-08:00 home_free=151G
+coding_rc=0 2026-12-12T18:43:30-08:00
+phase_coding 2026-12-12T18:43:30-08:00 home_free=137G
+c1_rc=0 2026-12-12T18:43:41-08:00
+phase_c1 2026-12-12T18:43:41-08:00 home_free=137G
+25k_rc=0 2026-12-12T18:44:15-08:00
+phase_final25k 2026-12-12T18:44:15-08:00 home_free=137G
+nhash_rc=0 2026-12-12T18:44:34-08:00
+phase_nhash 2026-12-12T18:44:34-08:00 home_free=136G
+pwarm_rc=0 2026-12-12T18:44:36-08:00
+prompt_a_19000_rc=0 2026-12-12T18:44:42-08:00
+prompt_a_62000_rc=0 2026-12-12T18:44:58-08:00
+prompt_a_160000_rc=0 2026-12-12T18:45:39-08:00
+phase_prompts-a 2026-12-12T18:45:39-08:00 home_free=133G
+prompt_w_19000_rc=0 2026-12-12T18:45:39-08:00
+prompt_w_62000_rc=0 2026-12-12T18:45:39-08:00
+prompt_w_160000_rc=0 2026-12-12T18:45:40-08:00
+phase_prompts-w 2026-12-12T18:45:40-08:00 home_free=132G
+prompt_b_19000_rc=0 2026-12-12T18:45:45-08:00
+prompt_b_62000_rc=0 2026-12-12T18:46:01-08:00
+prompt_b_160000_rc=0 2026-12-12T18:46:44-08:00
+phase_prompts-b 2026-12-12T18:46:44-08:00 home_free=129G
+short_rc=0 2026-12-12T18:49:27-08:00
+phase_short 2026-12-12T18:49:27-08:00 home_free=127G
+essay_400k_rc=0 2026-12-12T18:53:08-08:00
+phase_essay-400k 2026-12-12T18:53:08-08:00 home_free=112G
+essay_400k2_rc=0 2026-12-12T18:53:46-08:00
+phase_essay-400k2 2026-12-12T18:53:46-08:00 home_free=112G
+needles_rc=0 2026-12-12T18:56:22-08:00
+phase_needles 2026-12-12T18:56:22-08:00 home_free=102G
+phase_app-ud1-before 2026-12-12T18:56:22-08:00 home_free=102G
+app_ud1_rc=0 2026-12-12T19:00:22-08:00
+phase_app-ud1-after 2026-12-12T19:00:22-08:00 home_free=101G
+phase_app-ud2-before 2026-12-12T19:00:22-08:00 home_free=101G
+app_ud2_rc=0 2026-12-12T19:04:18-08:00
+phase_app-ud2-after 2026-12-12T19:04:18-08:00 home_free=100G
+phase_app-plan-t0-before 2026-12-12T19:04:18-08:00 home_free=100G
+app_plan-t0_rc=0 2026-12-12T19:11:26-08:00
+phase_app-plan-t0-after 2026-12-12T19:11:26-08:00 home_free=100G
+phase_app-plan-t1-s1000-before 2026-12-12T19:11:26-08:00 home_free=100G
+app_plan-t1-s1000_rc=STOPPED 2026-12-12T19:13:06-08:00 (session V paused by user decision)
+62G	/home/theo/llm/white-whale/benchmarks/results/agents/final-vllm-20261213/prefix-scratch
+xid_after=519
+fatal_lines=0 moe_oom_retry_lines=57 exhausted=0 request_error_lines=1
+rc=paused end 2026-12-12T19:13:16-08:00 home_free=161G

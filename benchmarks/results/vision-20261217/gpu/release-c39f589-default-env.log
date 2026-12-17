@@ -1,0 +1,323 @@
+ww_build: 01:52:37 running in scope ww-build-223207-1797501157.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+    Finished `release` profile [optimized + debuginfo] target(s) in 43.16s
+ww_build: 01:53:22 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 01:53:24 starting after 2 s of waiting
+ww_build: 01:53:24 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 01:53:24 running in scope ww-build-229798-1797501202.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable tests/engine_top.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/2a38dbd7dd697e53/out/engine_top-2a38dbd7dd697e53)
+ww_build: 01:53:26 running in scope ww-build-229798-1797501202-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/engine_top.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/2a38dbd7dd697e53/out/engine_top-2a38dbd7dd697e53)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+ww_build: 01:53:29 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 01:53:31 starting after 2 s of waiting
+ww_build: 01:53:31 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 01:53:31 running in scope ww-build-230929-1797501209.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable tests/nvcc_cache.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/3e618b582c8bfeb0/out/nvcc_cache-3e618b582c8bfeb0)
+ww_build: 01:53:33 running in scope ww-build-230929-1797501209-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/nvcc_cache.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/3e618b582c8bfeb0/out/nvcc_cache-3e618b582c8bfeb0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+ww_build: 01:53:35 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 01:53:37 starting after 2 s of waiting
+ww_build: 01:53:37 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 01:53:37 running in scope ww-build-232138-1797501215.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable tests/hop_fusion_stage0.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/f6c1b8994cc4d9a5/out/hop_fusion_stage0-f6c1b8994cc4d9a5)
+ww_build: 01:53:39 running in scope ww-build-232138-1797501215-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+139 | impl Prompt {
+...
+249 |     pub fn encode(
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+1038 | pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
+
+32 | pub(crate) const MAX_MIN_CHAIN: usize = 2;
+
+232 | impl SkipState {
+233 |     pub(crate) fn skipping(&self) -> bool {
+
+312 | pub(crate) const RUNTIME_PROMPT_NUMERICS: &[&str] = &[
+
+110 |     fn ds4_markov_sample(
+
+78 | impl ImagePlan {
+...
+92 |     pub fn slot(&self, i: usize) -> SlotType {
+
+185 | pub struct Preprocessed {
+...
+191 |     pub digest: [u8; 32],
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/hop_fusion_stage0.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/f6c1b8994cc4d9a5/out/hop_fusion_stage0-f6c1b8994cc4d9a5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+ww_build: 01:53:41 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 01:53:43 starting after 2 s of waiting
+ww_build: 01:53:44 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 01:53:44 running in scope ww-build-233226-1797501221.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+2138 |         let mut feed = |events: Vec<Delta>, out: &mut Parsed| {
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable unittests src/main.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/e2b1cd6dbf356c0a/out/white_whale-e2b1cd6dbf356c0a)
+ww_build: 01:53:46 running in scope ww-build-233226-1797501221-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+2138 |         let mut feed = |events: Vec<Delta>, out: &mut Parsed| {
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.07s
+     Running unittests src/main.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/e2b1cd6dbf356c0a/out/white_whale-e2b1cd6dbf356c0a)
+
+running 9 tests
+test model::model_vision::gpu_tests::cuda_vision_restored_spans_need_no_encode ... model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 71303168 bytes (68.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 71303168 bytes (68.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+prefix tier: disk off, ram 1024 MiB
+prefill tokens=1305 reused=0 seconds=43.711
+prefix tier=ram tokens=1280
+prefill tokens=1305 reused=1280 seconds=0.074
+second request restored 1280 of 1305 rows (last image ends at 689)
+ok
+test model::model_vision::gpu_tests::cuda_vision_straddling_span_merges_like_one_chunk ... model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+prefix tier: disk off, ram 1024 MiB
+prefill tokens=705 reused=0 seconds=40.588
+1 of 2 spans straddle a 512-row chunk boundary in the prefill
+ok
+test model::model_vision::gpu_tests::cuda_vision_text_prompt_is_unchanged ... model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+prefix tier: disk off, ram 1024 MiB
+prefill tokens=3900 reused=0 seconds=38.100
+speculative source=learned rounds=1 proposed=2 accepted=2
+prefill tokens=3900 reused=0 seconds=8.170
+speculative source=learned rounds=1 proposed=2 accepted=2
+prefill tokens=3900 reused=0 seconds=4.477
+speculative source=learned rounds=1 proposed=2 accepted=2
+prefill tokens=3900 reused=0 seconds=4.439
+speculative source=learned rounds=1 proposed=2 accepted=2
+text prompt: layer-3 rows 3900, 0 off the host router; KV bytes differing (count, max): bare vs bare (0, 0), pinned vs bare (0, 0), pinned vs second bare (0, 0) of 12199520 bytes
+ok
+test model::model_vision::gpu_tests::cuda_vision_two_image_prompt_end_to_end ... model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+prefix tier: disk off, ram 1024 MiB
+two-image prompt: 705 tokens, spans [(51, 444, 17, 25), (500, 189, 11, 16)]
+prefill tokens=705 reused=0 seconds=41.688
+speculative source=learned rounds=147 proposed=735 accepted=350
+497 tokens in 59.3 s, encodes 2 (78.2 ms, 601 rows):
+1.  **分析请求：**
+    *   输入：两张图片。
+        *   图1：一堆胡萝卜。
+        *   图2：玉米棒（一根剥开露出黄色玉米粒，其他仍包裹在绿色苞叶中）。
+    *   任务：按“第一张、第二张”的顺序回答。
+        *   识别每张图片中的食材。
+        *   识别每种食材通常食用的部位。
+
+2.  **分析图1：**
+    *   食材：胡萝卜 (Carrot)。
+    *   植物学/烹饪食用部位：肉质直根 / 根 (taproot / root)。具体来说，是主根/肉质根。绿色顶部（茎/叶）通常不食用（或很少使用，但主要食用部位是根）。
+
+3.  **分析图2：**
+    *   食材：玉米 / 甜玉米 (Corn / Maize / Sweet corn)。
+    *   植物学/烹饪食用部位：颖果 / 籽粒 / 果实（种子）(caryopsis / kernels / seeds / fruit)。在烹饪术语中，是玉米粒（籽粒/果实），位于穗轴（玉米棒）上。绿色苞叶（苞叶/外皮）通常不食用（尽管有时用于包裹/蒸煮）。
+
+4.  **格式化输出：**
+    *   遵循要求的顺序：“第一张、第二张”。
+    *   清晰简洁的中文回答。
+    *   确保植物学准确性和常见烹饪术语。
+
+5.  **细化细节：**
+    *   第一张图：胡萝卜。食用部位：肉质根（主根/直根），即橙色部分；顶部的绿色茎叶一般不食用。
+    *   第二张图：玉米（甜玉米）。食用部位：籽粒（颖果/果实/种子），即黄色玉米粒；外面的绿色苞叶通常不食用（有时用于包裹蒸煮）。</think>**第一张图：**
+* **食材：** 胡萝卜
+* **通常食用部位：** 肉质直根（主根），即橙色的根部；顶部的绿色茎叶一般不食用。
+
+**第二张图：**
+* **食材：** 玉米（甜玉米）
+* **通常食用部位：** 籽粒（植物学上为颖果/果实兼种子），即黄色的玉米粒；外层的绿色苞叶通常不食用（有时仅用于包裹蒸煮）。
+layer 3: 705 rows, 0 differ from the bias_vl reference, 615 of 633 image rows route differently with bias
+ok
+test vision::encoder::tests::cuda_vision_encoder_large_grids_smoke ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+3x12279 patches (4093 aligner rows): scratch peak 451.9 MiB (estimate 451.9), 3714 ms (with read-back)
+3x12279 patches (4093 aligner rows): scratch peak 451.9 MiB (estimate 451.9), 3674 ms (with read-back)
+189x189 patches (3969 aligner rows): scratch peak 440.7 MiB (estimate 440.7), 3259 ms (with read-back)
+189x189 patches (3969 aligner rows): scratch peak 440.7 MiB (estimate 440.7), 3258 ms (with read-back)
+ok
+test vision::encoder::tests::cuda_vision_encoder_matches_goldens ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+corn_544: 39x39 patches, 169 rows: min cosine 0.992034, mean cosine 0.999777, max abs 0.01465, mean abs 0.000454 (reference noise: min cosine 0.893831, mean cosine 0.998995, mean abs 0.000768), scratch peak 229.9 MiB, 21.2 ms (with read-back)
+grid_11x17: 11x17 patches, 24 rows: min cosine 0.989148, mean cosine 0.998864, max abs 0.02930, mean abs 0.001248 (reference noise: min cosine 0.992782, mean cosine 0.999078, mean abs 0.001168), scratch peak 195.1 MiB, 27.5 ms (with read-back)
+grid_11x17 ViT: min cosine 0.471146, mean cosine 0.996183, max abs 0.03906, mean abs 0.000570 (reference noise: min cosine 0.618590, mean cosine 0.997040, mean abs 0.000555)
+grid_2x3: 2x3 patches, 1 rows: min cosine 0.999913, mean cosine 0.999913, max abs 0.00391, mean abs 0.000755 (reference noise: min cosine 0.999957, mean cosine 0.999957, mean abs 0.000569), scratch peak 190.4 MiB, 20.0 ms (with read-back)
+grid_2x3 ViT: min cosine 0.999872, mean cosine 0.999884, max abs 0.00439, mean abs 0.000318 (reference noise: min cosine 0.999936, mean cosine 0.999940, mean abs 0.000230)
+grid_39x39: 39x39 patches, 169 rows: min cosine 0.981789, mean cosine 0.999466, max abs 0.02661, mean abs 0.000809 (reference noise: min cosine 0.971021, mean cosine 0.999399, mean abs 0.000774), scratch peak 229.9 MiB, 17.8 ms (with read-back)
+grid_73x72: 73x72 patches, 600 rows: min cosine 0.898021, mean cosine 0.997184, max abs 0.05652, mean abs 0.001638 (reference noise: min cosine 0.859749, mean cosine 0.993994, mean abs 0.002588), scratch peak 275.8 MiB, 100.9 ms (with read-back)
+grid_8x8: 8x8 patches, 9 rows: min cosine 0.998358, mean cosine 0.999411, max abs 0.00977, mean abs 0.001136 (reference noise: min cosine 0.997917, mean cosine 0.999119, mean abs 0.001542), scratch peak 191.9 MiB, 19.6 ms (with read-back)
+grid_8x8 ViT: min cosine 0.986265, mean cosine 0.999350, max abs 0.01636, mean abs 0.000723 (reference noise: min cosine 0.986432, mean cosine 0.998698, mean abs 0.000943)
+grid_92x91: 92x91 patches, 961 rows: min cosine 0.995572, mean cosine 0.999779, max abs 0.00903, mean abs 0.000459 (reference noise: min cosine 0.900056, mean cosine 0.999516, mean abs 0.000609), scratch peak 307.0 MiB, 213.4 ms (with read-back)
+ok
+test vision::encoder::tests::cuda_vision_encoder_scratch_stays_under_the_cap_and_is_released ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+grid_92x91: tracked peak 307.0 MiB, pool + output after the encode 0.0 MiB, retained after trim 0.0 MiB
+ok
+test vision::encoder::tests::cuda_vision_encoder_streaming_is_deterministic_and_isolated ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+ok
+test vision::encoder::tests::cuda_vision_merge_round_trips_rows_and_delimiters ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1151 filtered out; finished in 244.65s
+
+exit 0

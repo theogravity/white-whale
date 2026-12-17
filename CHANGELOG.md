@@ -18,9 +18,11 @@ Each row of the table leads with the promoted flag or the change; the lines afte
 
 ## v1.3.0
 
-Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`) once tagged. Workstation image
-`white-whale:4aa2c23`, validated 2026-12-17: GPU tests, live checks against the vLLM stack, decode flat at ~4k
-([session vision](benchmarks/reports/vision-20261217.md)). Text-only requests are served as in 1.2.0.
+Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`). In production on the workstation as
+`white-whale:c39f589` since 2026-12-17 (built from this release's commit; the session image `white-whale:4aa2c23` carried the
+same engine except the per-request image metrics fields). Validated 2026-12-17: GPU tests on both images, live checks against the
+vLLM stack (identical answers), decode flat at ~4k ([session vision](benchmarks/reports/vision-20261217.md), "Release image").
+Text-only requests are served as in 1.2.0.
 
 - **Image input on the three wires:** OpenAI `image_url`, Responses `input_image` and Anthropic `image` blocks
   (base64 or URL, in any message and inside tool results) are model input instead of a text placeholder
