@@ -369,11 +369,11 @@ fn image_marker(index: usize) -> String {
     format!("{MARKER_OPEN}{index}{MARKER_CLOSE}")
 }
 
-/// A request string the vision renderer refuses: the placeholder spelling (a control token only an
-/// image block may produce) or an image marker code point.
-fn reserved_text(s: &str) -> bool {
+/// A request string the vision renderer refuses: an image marker code point, or (`spelling`) the
+/// placeholder spelling, a control token only an image block may produce.
+fn reserved_text(s: &str, spelling: bool) -> bool {
     use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
-    s.contains(MARK) || s.contains([MARKER_OPEN, MARKER_CLOSE])
+    s.contains([MARKER_OPEN, MARKER_CLOSE]) || (spelling && s.contains(MARK))
 }
 
 /// `v` holds `reserved_text` outside image blocks. Only an image block inside a content list (the
@@ -381,16 +381,28 @@ fn reserved_text(s: &str) -> bool {
 /// `in_content`) is
 /// skipped, never a message or item object that merely carries an image `type` (security review
 /// 2026-12-16, F4).
-fn holds_reserved(v: &Value, in_content: bool, is_block: fn(&Value) -> bool) -> bool {
+///
+/// `spelling` false (assistant-written messages and items): only the marker code points count. The
+/// model can sample id 129264, which detokenizes to the placeholder spelling; refusing it there would
+/// refuse the resent history every turn (security review 2026-12-16, L6). It renders as ordinary text
+/// (the plain tokenizer has no added vocabulary), never as an image.
+fn holds_reserved(v: &Value, in_content: bool, is_block: fn(&Value) -> bool, spelling: bool) -> bool {
     match v {
-        Value::String(s) => reserved_text(s),
-        Value::Array(items) => items.iter().any(|item| holds_reserved(item, in_content, is_block)),
+        Value::String(s) => reserved_text(s, spelling),
+        Value::Array(items) => items.iter().any(|item| holds_reserved(item, in_content, is_block, spelling)),
         Value::Object(fields) => {
             !(in_content && is_block(v))
-                && fields.iter().any(|(k, f)| holds_reserved(f, matches!(k.as_str(), "content" | "output"), is_block))
+                && fields
+                    .iter()
+                    .any(|(k, f)| holds_reserved(f, matches!(k.as_str(), "content" | "output"), is_block, spelling))
         }
         _ => false,
     }
+}
+
+/// A message or Responses item the model wrote: an assistant message, a reasoning item, a tool call.
+fn model_written(v: &Value) -> bool {
+    v["role"] == "assistant" || matches!(v["type"].as_str(), Some("reasoning" | "function_call" | "custom_tool_call"))
 }
 
 impl Images {
@@ -1042,11 +1054,13 @@ pub fn render_seeded(
 }
 
 /// The reference's `_validate_no_image_sp_tokens` and `_process_image_blocks` check, on every string
-/// of the conversation (system prompt, message text, reasoning, tool results, tool-call arguments)
-/// outside image blocks: the placeholder is a control token only an image block may produce.
+/// of the conversation (system prompt, message text, tool results) outside image blocks: the
+/// placeholder is a control token only an image block may produce. Text the model wrote (assistant
+/// content, reasoning, tool-call arguments) may hold the spelling as ordinary text (`holds_reserved`,
+/// L6; the reference refuses it there too). The marker code points are refused everywhere.
 fn reject_placeholder_text(req: &Value) -> Result<()> {
-    let holds = |v: &Value| holds_reserved(v, false, is_image);
-    let place = if holds_reserved(&req["system"], true, is_image) {
+    let holds = |v: &Value| holds_reserved(v, false, is_image, !model_written(v));
+    let place = if holds_reserved(&req["system"], true, is_image, true) {
         Some("system".to_owned())
     } else {
         req["messages"].as_array().and_then(|m| m.iter().position(holds)).map(|i| format!("messages[{i}]"))
@@ -1079,8 +1093,8 @@ pub fn reject_placeholder_in_responses(req: &Value) -> Result<()> {
     fn input_image(v: &Value) -> bool {
         matches!(v["type"].as_str(), Some("input_image"))
     }
-    let holds = |v: &Value| holds_reserved(v, false, input_image);
-    if holds_reserved(&req["instructions"], true, input_image) {
+    let holds = |v: &Value| holds_reserved(v, false, input_image, !model_written(v));
+    if holds_reserved(&req["instructions"], true, input_image, true) {
         return Err(placeholder_error("instructions".into()));
     }
     match &req["input"] {

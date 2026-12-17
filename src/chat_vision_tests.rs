@@ -121,8 +121,10 @@ fn tool_result_images_follow_call_order_on_every_wire() {
     }
 }
 
-/// The placeholder spelling in any text of the conversation is refused while vision is on (the
-/// reference's rule); with `WW_VISION=0` it is ordinary text, as before.
+/// The placeholder spelling in any text the client wrote is refused while vision is on (the
+/// reference's rule); with `WW_VISION=0` it is ordinary text, as before. Text the model wrote
+/// (assistant content, reasoning, tool-call arguments) keeps it as ordinary text (security review
+/// 2026-12-16, L6: a sampled id 129264 must not make the resent history a 400 every turn).
 #[test]
 fn literal_placeholder_text_is_refused_with_vision_on() {
     let lit = format!("see {MARK} here");
@@ -132,9 +134,6 @@ fn literal_placeholder_text_is_refused_with_vision_on() {
         ("user block", json!({"messages":[{"role":"user","content":[{"type":"text","text":lit}]}]})),
         ("system", json!({"system":lit,"messages":[{"role":"user","content":"q"}]})),
         ("system message", json!({"messages":[{"role":"system","content":lit},{"role":"user","content":"q"}]})),
-        ("assistant", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":lit},{"role":"user","content":"q"}]})),
-        ("reasoning", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning_content":lit},{"role":"user","content":"q"}]})),
-        ("tool arguments", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":call(json!({"x":lit}))},{"role":"tool","tool_call_id":"c","content":"r"}]})),
         ("tool result", json!({"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":lit}]}]}]})),
     ] {
         let e = format!("{:#}", render_vision(&req, true).err().unwrap_or_else(|| panic!("{label}: accepted")));
@@ -142,6 +141,21 @@ fn literal_placeholder_text_is_refused_with_vision_on() {
         let off = render_vision(&req, false).unwrap();
         assert!(off.images().is_empty(), "{label}");
         assert!(off.0.iter().all(|(s, control)| !control || s != MARK), "{label}: no placeholder control token");
+    }
+    for (label, req) in [
+        ("assistant", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":lit},{"role":"user","content":"q"}]})),
+        ("reasoning", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning_content":lit},{"role":"user","content":"q"}]})),
+        ("tool arguments", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":call(json!({"x":lit}))},{"role":"tool","tool_call_id":"c","content":"r"}]})),
+    ] {
+        let on = render_vision(&req, true).unwrap_or_else(|e| panic!("{label}: {e:#}"));
+        assert!(on.images().is_empty(), "{label}");
+        assert!(on.0.iter().all(|(s, control)| !control || s != MARK), "{label}: no placeholder control token");
+        // The template drops an earlier turn's reasoning; the other two keep the spelling as text.
+        let kept = on.0.iter().any(|(s, control)| !control && s.contains(MARK));
+        assert!(kept || label == "reasoning", "{label}: kept as text");
+        let mut forged = req.clone();
+        forged["messages"][1]["reasoning_content"] = json!("\u{FDD0}0\u{FDD1}");
+        assert!(render_vision(&forged, true).is_err(), "{label}: a marker code point in assistant text");
     }
     // An image block's own fields are not text: a data URL is never scanned.
     let req = json!({"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":format!("data:x;base64,{MARK}")}}]}]});
