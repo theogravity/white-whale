@@ -408,6 +408,17 @@ unsafe extern "C" {
         top_k: i32,
         out: *mut f32,
     ) -> i32;
+    // Vision: the prompt router with `bias_vl` on the masked rows (`vision::route`).
+    fn ds_moe_route_topk_vl(
+        logits: *const f32,
+        bias: *const f32,
+        bias_vl: *const f32,
+        image: *const u8,
+        batch: i32,
+        experts: i32,
+        top_k: i32,
+        out: *mut f32,
+    ) -> i32;
     fn ds_moe_route_topk_to(
         logits: *const f32,
         bias: *const f32,
@@ -3264,9 +3275,25 @@ fn router_upper_scores() -> &'static [f32] {
     })
 }
 
+/// `routes_vl` without image rows (tests and the TP2 reference).
+#[cfg(test)]
 fn routes<const E: usize, const K: usize>(
     logits: &[f32],
     bias: &[f32],
+    batch: usize,
+    parallel: bool,
+) -> Result<Vec<Route>> {
+    routes_vl::<E, K>(logits, bias, None, batch, parallel)
+}
+
+/// The routing bias of image rows (`vision::route`): `bias_vl` and one byte per row, set on image rows.
+type ImageBias<'a> = (&'a [f32], &'a [u8]);
+
+/// `routes` with the image rows of a prompt chunk biased by `bias_vl` (`None`: `routes`).
+fn routes_vl<const E: usize, const K: usize>(
+    logits: &[f32],
+    bias: &[f32],
+    image: Option<ImageBias<'_>>,
     batch: usize,
     parallel: bool,
 ) -> Result<Vec<Route>> {
@@ -3275,12 +3302,13 @@ fn routes<const E: usize, const K: usize>(
     let prune = parallel
         && batch >= 128
         && *BOUNDS.get_or_init(|| crate::env::var_os("WW_PREFILL_ROUTER_BOUNDS").is_some_and(|v| v == "1"));
-    route_rows::<E, K>(logits, bias, batch, parallel, prune)
+    route_rows::<E, K>(logits, bias, image, batch, parallel, prune)
 }
 
 fn route_rows<const E: usize, const K: usize>(
     logits: &[f32],
     bias: &[f32],
+    image: Option<ImageBias<'_>>,
     batch: usize,
     parallel: bool,
     prune: bool,
@@ -3290,8 +3318,18 @@ fn route_rows<const E: usize, const K: usize>(
         logits.len() == batch * E && bias.len() == E,
         "router shape mismatch"
     );
+    ensure!(
+        image.is_none_or(|(vl, rows)| vl.len() == E && rows.len() == batch),
+        "image router shape mismatch"
+    );
+    let text_bias = bias;
     let mut output = vec![Route::default(); batch * K];
     let assign = |(token, (scores, dest)): (usize, (&[f32; E], &mut [Route; K]))| {
+        // Vision: image rows add `bias_vl` (the reference's `torch.where`); the weights stay the raw scores.
+        let bias = match image {
+            Some((vl, rows)) if rows[token] != 0 => vl,
+            _ => text_bias,
+        };
         let mut top = [(f32::NEG_INFINITY, 0.0, 0); K];
         for (expert, &logit) in scores.iter().enumerate() {
             if let Some(table) = bounds {
@@ -8787,6 +8825,41 @@ pub fn prefetch_issue(rt: &mut Runtime, layer: usize) -> Result<()> {
     Ok(())
 }
 
+/// The GPU prompt router's top-k of `batch` rows of `logits` into `packed`: `ds_moe_route_topk`, or, when the call's
+/// rows hold image rows (`image`, `vision::route`), the same row body with `gate.bias_vl` on those rows.
+#[allow(clippy::too_many_arguments)]
+fn route_topk_prompt(
+    rt: &mut Runtime,
+    base: &str,
+    logits: &Dev,
+    bias_dev: *const f32,
+    batch: usize,
+    experts: usize,
+    top_k: usize,
+    image: bool,
+    packed: &mut Dev,
+) -> Result<()> {
+    if image {
+        let bias_vl = rt.vector_ptr(&format!("{base}.gate.bias_vl"), experts)?;
+        let rows = rt.image_rows_device(batch)?.context("image rows on the device")?;
+        return cuda(unsafe {
+            ds_moe_route_topk_vl(
+                logits.as_ptr(),
+                bias_dev,
+                bias_vl,
+                rows,
+                batch as i32,
+                experts as i32,
+                top_k as i32,
+                packed.as_mut_ptr(),
+            )
+        });
+    }
+    cuda(unsafe {
+        ds_moe_route_topk(logits.as_ptr(), bias_dev, batch as i32, experts as i32, top_k as i32, packed.as_mut_ptr())
+    })
+}
+
 pub fn prelaunch_router(rt: &mut Runtime, layer: usize, x: &Dev, batch: usize) -> Result<()> {
     let layer = Layer::Backbone(layer);
     let base = layer.base();
@@ -8801,16 +8874,8 @@ pub fn prelaunch_router(rt: &mut Runtime, layer: usize, x: &Dev, batch: usize) -
     let packed = if use_gpu_router {
         let bias_dev = rt.vector_ptr(&format!("{base}.gate.bias"), EXPERTS)?;
         let mut packed = rt.buffer(batch * TOP_K * 2)?;
-        cuda(unsafe {
-            ds_moe_route_topk(
-                logits.as_ptr(),
-                bias_dev,
-                batch as i32,
-                EXPERTS as i32,
-                TOP_K as i32,
-                packed.as_mut_ptr(),
-            )
-        })?;
+        let image = rt.image_rows_host(batch)?.is_some();
+        route_topk_prompt(rt, &base, &logits, bias_dev, batch, EXPERTS, TOP_K, image, &mut packed)?;
         let cache = rt.moe_cache.device(rt.device)?;
         cache.router.start(&packed, false)?;
         Some(packed)
@@ -9418,6 +9483,14 @@ fn forward<const E: usize, const K: usize>(
     // (the logits above are the segment's and stay valid).
     crate::decode_graph::discard_entry(graph_entry);
     let bias = rt.weights.vector(&format!("{base}.gate.bias"))?;
+    // Vision: the image rows of a prompt chunk and their bias (`vision::route`); `None` for every other call,
+    // which then routes exactly as before.
+    let image_rows = match layer {
+        Layer::Backbone(_) => rt.image_rows_host(batch)?.map(<[u8]>::to_vec),
+        _ => None,
+    };
+    let bias_vl = image_rows.as_ref().map(|_| rt.weights.vector(&format!("{base}.gate.bias_vl"))).transpose()?;
+    let image_bias = bias_vl.as_deref().zip(image_rows.as_deref());
     // Only router logits visit the CPU, which computes the checkpoint's top-k
     // and chooses mmap-backed expert weights for the GPU slot cache.
     let peer_table_ready = rt
@@ -9459,16 +9532,7 @@ fn forward<const E: usize, const K: usize>(
             None => {
                 let bias_dev = rt.vector_ptr(&format!("{base}.gate.bias"), E)?;
                 let mut packed = rt.buffer(batch * K * 2)?;
-                cuda(unsafe {
-                    ds_moe_route_topk(
-                        logits.as_ptr(),
-                        bias_dev,
-                        batch as i32,
-                        E as i32,
-                        K as i32,
-                        packed.as_mut_ptr(),
-                    )
-                })?;
+                route_topk_prompt(rt, &base, &logits, bias_dev, batch, E, K, image_bias.is_some(), &mut packed)?;
                 packed
             }
         };
@@ -9510,7 +9574,7 @@ fn forward<const E: usize, const K: usize>(
         let gpu_routes = routes_from_gpu::<E, K>(packed_host, batch)?;
         crate::runtime::phase::add(crate::runtime::phase::ROUTES, t);
         if router_verify() {
-            let reference = routes::<E, K>(&rt.to_host(&logits)?, &bias, batch, parallel_router)?;
+            let reference = routes_vl::<E, K>(&rt.to_host(&logits)?, &bias, image_bias, batch, parallel_router)?;
             compare_routes(&gpu_routes, &reference, layer, batch);
         }
         (gpu_routes, shared_out)
@@ -9534,14 +9598,14 @@ fn forward<const E: usize, const K: usize>(
         let t = crate::runtime::phase::start();
         let routes = {
             let _r = crate::runtime::phase::range(c"routes");
-            routes::<E, K>(scores, &bias, batch, parallel_router)?
+            routes_vl::<E, K>(scores, &bias, image_bias, batch, parallel_router)?
         };
         crate::runtime::phase::add(crate::runtime::phase::ROUTES, t);
         (routes, shared_out)
     } else {
         let logits_host = rt.to_host(&logits)?;
         stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
-        let routes = routes::<E, K>(&logits_host, &bias, batch, parallel_router)?;
+        let routes = routes_vl::<E, K>(&logits_host, &bias, image_bias, batch, parallel_router)?;
         (routes, shared(rt, &base, x, batch)?)
     };
     // Every branch above staged it; a path added later still stages before
@@ -11983,6 +12047,62 @@ mod tests {
         );
     }
 
+    /// Vision: image rows pick experts with `bias_vl`, text rows exactly as without a mask; the weights of every
+    /// row stay the raw scores' (the reference's `Gate.forward`), on the serial, parallel and pruned host routers.
+    #[test]
+    fn image_rows_route_with_the_vl_bias_and_text_rows_are_unchanged() {
+        let rows = 131;
+        let logits: Vec<f32> = (0..rows * EXPERTS)
+            .map(|i| ((i * 29 + i / EXPERTS) % 37) as f32 / 5. - 3.)
+            .collect();
+        let bias: Vec<f32> = (0..EXPERTS).map(|i| (i % 7) as f32 * 0.01).collect();
+        // A VL bias that forces experts 100..106 on image rows.
+        let bias_vl: Vec<f32> = (0..EXPERTS).map(|i| if (100..106).contains(&i) { 50. } else { 0. }).collect();
+        let mask: Vec<u8> = (0..rows).map(|r| u8::from(r % 5 == 1)).collect();
+        let plain = routes::<EXPERTS, TOP_K>(&logits, &bias, rows, false).unwrap();
+        let by_token = |routes: &[Route], t: usize| {
+            let mut r: Vec<Route> = routes.iter().filter(|r| r.token == t).copied().collect();
+            r.sort_by_key(|r| r.expert);
+            r
+        };
+        for (parallel, prune) in [(false, false), (true, false), (true, true)] {
+            let vl =
+                route_rows::<EXPERTS, TOP_K>(&logits, &bias, Some((&bias_vl, &mask)), rows, parallel, prune).unwrap();
+            assert_eq!(vl.len(), plain.len());
+            for t in 0..rows {
+                let got = by_token(&vl, t);
+                if mask[t] == 0 {
+                    assert_eq!(got, by_token(&plain, t), "text row {t}");
+                } else {
+                    assert_eq!(got.iter().map(|r| r.expert).collect::<Vec<_>>(), (100..106).collect::<Vec<_>>());
+                    // Weights: 1.5 * score / sum(scores) of the chosen experts' raw scores.
+                    let score = |e: usize| {
+                        let l = logits[t * EXPERTS + e];
+                        (l.max(0.) + (-l.abs()).exp().ln_1p()).sqrt()
+                    };
+                    let mut chosen: Vec<f32> = Vec::new();
+                    let ranked: Vec<usize> = {
+                        let mut e: Vec<usize> = (100..106).collect();
+                        e.sort_by(|a, b| (score(*b) + 50.).total_cmp(&(score(*a) + 50.)).then(a.cmp(b)));
+                        e
+                    };
+                    for &e in &ranked {
+                        chosen.push(score(e));
+                    }
+                    let norm = chosen.iter().sum::<f32>() + 1e-20;
+                    for r in &got {
+                        let want = 1.5 * score(r.expert) / norm;
+                        assert!((r.weight - want).abs() <= 1e-6 * want.abs().max(1.), "row {t} expert {}", r.expert);
+                    }
+                }
+            }
+        }
+        // No image row in the mask: the same routes as the text router.
+        let none = vec![0u8; rows];
+        assert_eq!(route_rows::<EXPERTS, TOP_K>(&logits, &bias, Some((&bias_vl, &none)), rows, false, false).unwrap(), plain);
+        assert!(route_rows::<EXPERTS, TOP_K>(&logits, &bias, Some((&bias_vl, &none[1..])), rows, false, false).is_err());
+    }
+
     #[test]
     fn wide_router_upper_bounds_preserve_every_expert_and_weight() {
         let table = router_upper_scores();
@@ -12007,10 +12127,10 @@ mod tests {
             })
             .collect();
         let bias: Vec<_> = (0..EXPERTS).map(|i| (i % 23) as f32 / 31. - 0.3).collect();
-        let reference = route_rows::<EXPERTS, TOP_K>(&input, &bias, 257, false, false).unwrap();
+        let reference = route_rows::<EXPERTS, TOP_K>(&input, &bias, None, 257, false, false).unwrap();
         assert_eq!(
             reference,
-            route_rows::<EXPERTS, TOP_K>(&input, &bias, 257, true, true).unwrap()
+            route_rows::<EXPERTS, TOP_K>(&input, &bias, None, 257, true, true).unwrap()
         );
     }
 

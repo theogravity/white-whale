@@ -18,6 +18,61 @@ use std::{
 };
 
 pub(crate) type Key = [u8; 32];
+
+/// Mixed into the key where an image span starts (design note §3 "Prefix key"): two images with the
+/// same grid have the same ids, so the digest of the raw bytes separates them. Bump it (with the
+/// `b"image v1"` tag) when the image path's numerics change; text-only keys never see it.
+pub(crate) const VISION_EPOCH: u32 = 1;
+
+/// The prompt ids a prefix key covers and the image spans among them (in prompt order). Text-only
+/// callers pass a plain id slice (`From<&[u32]>`, no spans), which keys exactly as before images;
+/// `Deref` lets the key code index the ids as a slice.
+#[derive(Clone, Copy)]
+pub(crate) struct KeyIds<'a> {
+    pub ids: &'a [u32],
+    pub images: &'a [crate::vision::intake::ImageSpan],
+}
+impl<'a> KeyIds<'a> {
+    pub(crate) fn new(ids: &'a [u32], images: &'a [crate::vision::intake::ImageSpan]) -> Self {
+        Self { ids, images }
+    }
+}
+impl std::ops::Deref for KeyIds<'_> {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] {
+        self.ids
+    }
+}
+impl<'a> From<&'a [u32]> for KeyIds<'a> {
+    fn from(ids: &'a [u32]) -> Self {
+        Self { ids, images: &[] }
+    }
+}
+impl<'a> From<&'a Vec<u32>> for KeyIds<'a> {
+    fn from(ids: &'a Vec<u32>) -> Self {
+        Self { ids, images: &[] }
+    }
+}
+impl<'a, const N: usize> From<&'a [u32; N]> for KeyIds<'a> {
+    fn from(ids: &'a [u32; N]) -> Self {
+        Self { ids, images: &[] }
+    }
+}
+impl<'a> From<&KeyIds<'a>> for KeyIds<'a> {
+    fn from(k: &KeyIds<'a>) -> Self {
+        *k
+    }
+}
+
+/// Hash what an image span adds to the key where it starts: the tag, `VISION_EPOCH`, the SHA-256 of
+/// the raw image bytes and the LLM grid `(n_llm_h, n_llm_w)`, integers as u32 little-endian.
+fn hash_image(state: &mut Sha256, span: &crate::vision::intake::ImageSpan) {
+    state.update(b"image v1");
+    state.update(VISION_EPOCH.to_le_bytes());
+    state.update(span.digest);
+    state.update((span.plan.n_llm_h as u32).to_le_bytes());
+    state.update((span.plan.n_llm_w as u32).to_le_bytes());
+}
 /// The snapshot namespace's magic (hashed into every key) and the file magic
 /// of a snapshot whose payload checksum is SHA-256.
 const MAGIC: &[u8; 8] = b"DS4KV004";
@@ -177,6 +232,11 @@ fn hex(key: &Key) -> String {
 /// |---|---|---|
 /// | 1 | 2026-12-13 | First epoch: the key covers the epoch and `PROMPT_NUMERICS_FLAGS` (docs/notes/code-review-prefix-2026-12-13.md, P1) |
 /// | 2 | 2026-12-14 | The 1214 pack: new weights, grounding markers as control tokens in assistant text, the pack fingerprint in the key (docs/notes/pack-1214-2026-12-14.md) |
+///
+/// Image input (2026-12-16, docs/notes/vision-design-2026-12-16.md §3) did not bump the epoch: text-only keys are
+/// byte-identical, and a prompt with images mixes `b"image v1"`, `VISION_EPOCH`, the image's SHA-256 and its grid
+/// into the running hash right before the id at each image span's start (`keys_at`, `hash_image`). A change of the
+/// image path's numerics bumps `VISION_EPOCH`, not this epoch.
 pub(crate) const PROMPT_PATH_EPOCH: u32 = 2;
 
 /// Every boot-read flag whose value can change the bytes a prompt chunk
@@ -1148,7 +1208,8 @@ impl PrefixCache {
 
     // Conservative admission probe. A present but unreadable blob can only
     // suppress a wait. Actual admission performs the normal validated restore.
-    pub(crate) fn best_present(&self, ids: &[u32], points: &[usize], span: usize) -> Result<usize> {
+    pub(crate) fn best_present<'t>(&self, ids: impl Into<KeyIds<'t>>, points: &[usize], span: usize) -> Result<usize> {
+        let ids: KeyIds = ids.into();
         for (pos, key) in self.keys_at(ids, points, span)?.into_iter().rev() {
             if self.ram.iter().any(|entry| entry.0 == key)
                 || self.inflight.iter().any(|entry| entry.key == key)
@@ -1184,7 +1245,8 @@ impl PrefixCache {
         f.lock()?;
         Ok(f)
     }
-    fn draft_key(&self, tokens: &[u32], pos: usize, span: usize) -> Result<Key> {
+    fn draft_key<'t>(&self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize) -> Result<Key> {
+        let tokens: KeyIds = tokens.into();
         ensure!(
             pos > 0 && pos.is_multiple_of(self.chunk),
             "invalid drafter cache boundary"
@@ -1202,7 +1264,8 @@ impl PrefixCache {
     /// `WW_PREFIX_SHARE`: the target keys of `tokens` at `positions`
     /// (ascending multiples of 64), exactly as `restore_at` and `store` key
     /// them.
-    pub(crate) fn chunk_keys(&self, tokens: &[u32], positions: &[usize], span: usize) -> Result<Vec<Key>> {
+    pub(crate) fn chunk_keys<'t>(&self, tokens: impl Into<KeyIds<'t>>, positions: &[usize], span: usize) -> Result<Vec<Key>> {
+        let tokens: KeyIds = tokens.into();
         Ok(self.keys_at(tokens, positions, span)?.into_iter().map(|(_, key)| key).collect())
     }
     /// `WW_PREFIX_SHARE`: a target snapshot under `key` is published: in the
@@ -1274,12 +1337,13 @@ impl PrefixCache {
         crate::model::prefix_share::set_pinned(targets);
         targets
     }
-    pub fn read_draft(
+    pub fn read_draft<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         pos: usize,
         span: usize,
     ) -> Result<Option<(Tier, Vec<u8>)>> {
+        let tokens: KeyIds = tokens.into();
         if !self.enabled() {
             return Ok(None);
         }
@@ -1316,14 +1380,15 @@ impl PrefixCache {
         }
         Ok(None)
     }
-    pub fn write_draft(
+    pub fn write_draft<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         pos: usize,
         span: usize,
         data: &[u8],
         ram_only: bool,
     ) -> Result<()> {
+        let tokens: KeyIds = tokens.into();
         if !self.enabled() {
             return Ok(());
         }
@@ -1350,11 +1415,13 @@ impl PrefixCache {
     }
     /// The sidecar key of a target checkpoint (`WW_PREFIX_STORE_ASYNC`:
     /// computed at the store point, written when the target lands).
-    pub(crate) fn draft_key_at(&self, tokens: &[u32], pos: usize, span: usize) -> Result<Key> {
+    pub(crate) fn draft_key_at<'t>(&self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize) -> Result<Key> {
+        let tokens: KeyIds = tokens.into();
         self.draft_key(tokens, pos, span)
     }
     #[cfg(test)]
-    fn keys(&self, tokens: &[u32], pos: usize, span: usize) -> Result<Vec<(usize, Key)>> {
+    fn keys<'t>(&self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize) -> Result<Vec<(usize, Key)>> {
+        let tokens: KeyIds = tokens.into();
         let positions: Vec<_> = (self.chunk..=pos).step_by(self.chunk).collect();
         self.keys_at(tokens, &positions, span)
     }
@@ -1381,12 +1448,13 @@ impl PrefixCache {
         }
         state
     }
-    fn keys_at(
+    fn keys_at<'t>(
         &self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         positions: &[usize],
         span: usize,
     ) -> Result<Vec<(usize, Key)>> {
+        let tokens: KeyIds = tokens.into();
         ensure!(
             self.chunk > 0 && (1..=128).contains(&span),
             "invalid prefix lookup"
@@ -1396,6 +1464,9 @@ impl PrefixCache {
         let mut output = Vec::with_capacity(positions.len());
         let mut cursor = 0;
         let mut previous = 0;
+        // Image spans (design note §3): each one's digest is mixed in right before the id at its
+        // start. Spans are in prompt order; a text-only prompt takes the plain loop below.
+        let mut images = tokens.images.iter().peekable();
         for &pos in positions {
             ensure!(
                 pos > previous
@@ -1404,8 +1475,24 @@ impl PrefixCache {
                     && pos.is_multiple_of(self.chunk),
                 "invalid prefix checkpoint position"
             );
-            for x in &tokens[cursor..pos] {
-                state.update(x.to_le_bytes());
+            if tokens.images.is_empty() {
+                for x in &tokens[cursor..pos] {
+                    state.update(x.to_le_bytes());
+                }
+            } else {
+                let mut at = cursor;
+                while at < pos {
+                    while let Some(image) = images.next_if(|s| s.start <= at) {
+                        if image.start == at {
+                            hash_image(&mut state, image);
+                        }
+                    }
+                    let end = images.peek().map_or(pos, |s| s.start.min(pos));
+                    for x in &tokens[at..end] {
+                        state.update(x.to_le_bytes());
+                    }
+                    at = end;
+                }
             }
             cursor = pos;
             previous = pos;
@@ -1587,7 +1674,8 @@ impl PrefixCache {
     /// they superseded a protected key, i.e. the protection moves to the
     /// newest snapshot of the conversation (review C1). The replay restored
     /// that key first; the restore kept its protection (`read_chain`).
-    fn chain_store(&mut self, tokens: &[u32], pos: usize, span: usize, ram_only: bool) -> Result<Key> {
+    fn chain_store<'t>(&mut self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize, ram_only: bool) -> Result<Key> {
+        let tokens: KeyIds = tokens.into();
         // Candidates: the positions of the tagged entries (RAM, in flight, or
         // keyed at a store point and not yet published) below `pos`: every
         // 64-token key block (`self.chunk` is `PREFIX_BLOCK_TOKENS` on a
@@ -1785,7 +1873,8 @@ impl PrefixCache {
     /// so that other prompts' checkpoints cannot evict it before its next
     /// turn restores it. Entries not in RAM are not pinned (nothing is read
     /// from disk). Returns the entries pinned.
-    pub(crate) fn pin_pending(&mut self, tokens: &[u32], pos: usize, span: usize, kind: PinKind) -> Result<usize> {
+    pub(crate) fn pin_pending<'t>(&mut self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize, kind: PinKind) -> Result<usize> {
+        let tokens: KeyIds = tokens.into();
         if self.ram_limit == 0 || pos == 0 {
             return Ok(0);
         }
@@ -2121,21 +2210,23 @@ impl PrefixCache {
         state
     }
     #[cfg(test)]
-    pub fn restore(
+    pub fn restore<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         max_pos: usize,
         span: usize,
     ) -> Result<Option<(usize, AttentionState, Option<Host>)>> {
+        let tokens: KeyIds = tokens.into();
         let positions: Vec<_> = (self.chunk..=max_pos).step_by(self.chunk).collect();
         self.restore_at(tokens, &positions, span)
     }
-    pub fn restore_at(
+    pub fn restore_at<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         positions: &[usize],
         span: usize,
     ) -> Result<Option<(usize, AttentionState, Option<Host>)>> {
+        let tokens: KeyIds = tokens.into();
         if self.ram_limit == 0 && self.dir.is_none() {
             return Ok(None);
         }
@@ -2252,13 +2343,14 @@ impl PrefixCache {
     /// started is joined. `readers`: the slot limit. Tests; `Model` calls
     /// `prefetch_with` (the same walk, plus `WW_PREFIX_QUEUE_PIN`).
     #[cfg(test)]
-    pub(crate) fn prefetch(
+    pub(crate) fn prefetch<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         positions: &[usize],
         span: usize,
         readers: usize,
     ) -> Result<restore_pool::Prefetch> {
+        let tokens: KeyIds = tokens.into();
         self.prefetch_with(tokens, positions, span, Some(readers), false)
     }
     /// `prefetch` with its two halves chosen: `readers` = `Some(limit)` reads
@@ -2272,14 +2364,15 @@ impl PrefixCache {
     /// `pin`, ready asynchronous stores are published first (`land(false)`,
     /// as every lookup does), so that the cap sees their real sizes; one
     /// still in flight counts at its bound (`queue_pin`).
-    pub(crate) fn prefetch_with(
+    pub(crate) fn prefetch_with<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         positions: &[usize],
         span: usize,
         readers: Option<usize>,
         pin: bool,
     ) -> Result<restore_pool::Prefetch> {
+        let tokens: KeyIds = tokens.into();
         use restore_pool::Prefetch;
         if positions.is_empty() || (self.dir.is_none() && !(pin && self.ram_limit > 0)) {
             return Ok(Prefetch::NotNeeded);
@@ -2341,14 +2434,15 @@ impl PrefixCache {
     pub(crate) fn restore_room(&self, readers: usize) -> bool {
         self.readers.has_room(readers)
     }
-    pub fn store(
+    pub fn store<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         pos: usize,
         span: usize,
         state: &AttentionState,
         ram_only: bool,
     ) -> Result<()> {
+        let tokens: KeyIds = tokens.into();
         let Some(key) = self.needs_encode(tokens, pos, span, ram_only, true)? else {
             return Ok(());
         };
@@ -2361,14 +2455,15 @@ impl PrefixCache {
     /// before) or has it in flight. `block`: land every in-flight store
     /// first (a synchronous store, which inserts now, must come after them
     /// in the LRU); an asynchronous store queues behind them instead.
-    pub(crate) fn needs_encode(
+    pub(crate) fn needs_encode<'t>(
         &mut self,
-        tokens: &[u32],
+        tokens: impl Into<KeyIds<'t>>,
         pos: usize,
         span: usize,
         ram_only: bool,
         block: bool,
     ) -> Result<Option<Key>> {
+        let tokens: KeyIds = tokens.into();
         if self.ram_limit == 0 && self.dir.is_none() {
             return Ok(None);
         }
@@ -2441,7 +2536,8 @@ impl PrefixCache {
     }
     /// The key of `tokens` at the 64-token block `pos` in the current domain
     /// (`WW_PREFIX_OWN_OUTPUT_KV`: the parent of an own-output snapshot).
-    pub(crate) fn key_at(&self, tokens: &[u32], pos: usize, span: usize) -> Result<Key> {
+    pub(crate) fn key_at<'t>(&self, tokens: impl Into<KeyIds<'t>>, pos: usize, span: usize) -> Result<Key> {
+        let tokens: KeyIds = tokens.into();
         Ok(self.keys_at(tokens, &[pos], span)?[0].1)
     }
     /// `WW_PREFIX_OWN_OUTPUT_KV`: the key of an own-output snapshot of the
@@ -3844,6 +3940,57 @@ mod tests {
         let all = cache.keys(&tokens, 768, 128)?;
         let sparse = cache.keys_at(&tokens, &[64, 256, 768], 128)?;
         assert_eq!(sparse, [all[0].clone(), all[3].clone(), all[11].clone()]);
+        Ok(())
+    }
+    /// Design note §3 "Prefix key": a prompt's image spans mix their digest and grid into the key where they
+    /// start; text-only keys (no spans) are the keys of the plain id slice, byte for byte.
+    #[test]
+    fn image_spans_mix_their_digest_into_the_keys_and_text_keys_stay_the_same() -> Result<()> {
+        use crate::vision::{plan::IMAGE_TOKEN_ID, session::tests::support::span_at};
+        let cache = PrefixCache::ram_only_for_tests(0);
+        // A 2 x 3 grid at 70: 10 positions, [70, 80).
+        let span = span_at(70, 2, 3, 0xab);
+        let mut ids: Vec<u32> = (0..200).collect();
+        ids[70..80].fill(IMAGE_TOKEN_ID);
+        let points = [64, 128, 192];
+        let text = cache.keys_at(&ids, &points, 128)?;
+        assert_eq!(cache.keys_at(KeyIds::new(&ids, &[]), &points, 128)?, text, "no spans: the plain keys");
+        let with = |spans: &[crate::vision::intake::ImageSpan]| cache.keys_at(KeyIds::new(&ids, spans), &points, 128);
+        let one = with(std::slice::from_ref(&span))?;
+        assert_eq!(one[0], text[0], "a key below the span's start does not see it");
+        assert_ne!(one[1], text[1]);
+        assert_ne!(one[2], text[2]);
+        // Equal ids, another image: other keys past the start. The same image: the same keys.
+        assert_ne!(with(&[span_at(70, 2, 3, 0xcd)])?[1], one[1]);
+        assert_eq!(with(&[span_at(70, 2, 3, 0xab)])?, one);
+        // A span starting exactly at a key position belongs to the next key only.
+        let at_point = with(&[span_at(128, 2, 3, 1)])?;
+        assert_eq!(at_point[..2], text[..2]);
+        assert_ne!(at_point[2], text[2]);
+        // The bytes: domain, span, ids up to the start, the image record, the rest.
+        let mut h = cache.domain();
+        h.update(128u32.to_le_bytes());
+        for x in &ids[..70] {
+            h.update(x.to_le_bytes());
+        }
+        h.update(b"image v1");
+        h.update(1u32.to_le_bytes());
+        h.update([0xab; 32]);
+        h.update(2u32.to_le_bytes());
+        h.update(3u32.to_le_bytes());
+        for x in &ids[70..128] {
+            h.update(x.to_le_bytes());
+        }
+        let want: Key = h.finalize().into();
+        assert_eq!(one[1], (128, want));
+        // Two spans in one key range, and the public paths that key through `keys_at`.
+        let two = [span_at(70, 2, 3, 0xab), span_at(100, 1, 1, 7)];
+        let both = with(&two)?;
+        assert_eq!(both[0], one[0]);
+        assert_ne!(both[1], one[1]);
+        assert_eq!(cache.chunk_keys(KeyIds::new(&ids, &two), &points, 128)?, both.iter().map(|k| k.1).collect::<Vec<_>>());
+        assert_eq!(cache.key_at(KeyIds::new(&ids, &two), 192, 128)?, both[2].1);
+        assert_ne!(cache.draft_key_at(KeyIds::new(&ids, &two), 128, 128)?, cache.draft_key_at(&ids, 128, 128)?);
         Ok(())
     }
     #[test]

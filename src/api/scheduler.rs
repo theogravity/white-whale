@@ -166,7 +166,12 @@ pub(super) trait BatchEngine {
     ) -> Result<Self::Session>;
     /// `WW_PREFIX_RESTORE_ASYNC`: start reading the disk restore `start`
     /// would make for this job, when it is queued (`Model::prefetch_restore`).
-    fn prefetch(&mut self, _ids: &[u32], _limit: usize) -> crate::prefix::restore_pool::Prefetch {
+    fn prefetch(
+        &mut self,
+        _ids: &[u32],
+        _images: &[crate::vision::intake::ImageSpan],
+        _limit: usize,
+    ) -> crate::prefix::restore_pool::Prefetch {
         crate::prefix::restore_pool::Prefetch::NotNeeded
     }
     /// A reader slot is free (`retry_restores`).
@@ -220,7 +225,15 @@ pub(super) trait BatchEngine {
     fn pending_prefix(_session: &Self::Session) -> Option<PendingPrefix<'_>> {
         None
     }
-    fn pending_shared_rows(&self, _ids: &[u32], _limit: usize, _donor: &Self::Session) -> usize { 0 }
+    fn pending_shared_rows(
+        &self,
+        _ids: &[u32],
+        _images: &[crate::vision::intake::ImageSpan],
+        _limit: usize,
+        _donor: &Self::Session,
+    ) -> usize {
+        0
+    }
     /// `WW_PREFIX_SHARE`: prompt rows the session skipped by share restores
     /// since admission (restored, not prefilled).
     fn share_restored(_session: &Self::Session) -> usize {
@@ -259,19 +272,16 @@ impl BatchEngine for ServingModel {
         temperature: f32,
         seed: Option<u64>,
     ) -> Result<Session> {
-        // The model path for images (encoder, merge, routing bias, Engram mask, prefix digests) is
-        // phase V3 of docs/notes/vision-design-2026-12-16.md. Until then an image prompt is refused
-        // here rather than run on the bare placeholder embeddings.
-        anyhow::ensure!(
-            images.is_empty(),
-            "image input is accepted but the model path for it is not built yet (vision phase V3); \
-             set WW_VISION=0 for the text-only placeholder"
-        );
         self.model.interrupt_tool_prefill(&ids);
-        self.model.start_request_seeded(ids, limit, temperature, seed)
+        self.model.start_request_images(ids, images, limit, temperature, seed)
     }
-    fn prefetch(&mut self, ids: &[u32], limit: usize) -> crate::prefix::restore_pool::Prefetch {
-        self.model.prefetch_restore(ids, limit)
+    fn prefetch(
+        &mut self,
+        ids: &[u32],
+        images: &[crate::vision::intake::ImageSpan],
+        limit: usize,
+    ) -> crate::prefix::restore_pool::Prefetch {
+        self.model.prefetch_restore(ids, images, limit)
     }
     fn restore_room(&self) -> bool {
         self.model.restore_room()
@@ -315,8 +325,14 @@ impl BatchEngine for ServingModel {
     fn pending_prefix(session: &Session) -> Option<PendingPrefix<'_>> {
         Some(session.pending_prefix())
     }
-    fn pending_shared_rows(&self, ids: &[u32], limit: usize, donor: &Session) -> usize {
-        self.model.pending_shared_rows(ids, limit, donor)
+    fn pending_shared_rows(
+        &self,
+        ids: &[u32],
+        images: &[crate::vision::intake::ImageSpan],
+        limit: usize,
+        donor: &Session,
+    ) -> usize {
+        self.model.pending_shared_rows(ids, images, limit, donor)
     }
     fn share_restored(session: &Session) -> usize {
         session.share_restored()
@@ -472,7 +488,7 @@ impl RestoreHold {
 /// Append a job to the waiting list, starting its disk restore read
 /// (`BatchEngine::prefetch`; nothing unless `WW_PREFIX_RESTORE_ASYNC=1`).
 fn enqueue<'t, E: BatchEngine>(engine: &mut E, waiting: &mut VecDeque<Waiting<'t, E::Session>>, mut job: Job) {
-    job.restore = RestoreHold::of(engine.prefetch(&job.input.ids, job.input.max_tokens));
+    job.restore = RestoreHold::of(engine.prefetch(&job.input.ids, &job.input.images, job.input.max_tokens));
     waiting.push_back(Waiting::New(job, Admission::New));
 }
 
@@ -487,7 +503,7 @@ fn retry_restores<E: BatchEngine>(engine: &mut E, waiting: &mut VecDeque<Waiting
         if !engine.restore_room() {
             return;
         }
-        job.restore = RestoreHold::of(engine.prefetch(&job.input.ids, job.input.max_tokens));
+        job.restore = RestoreHold::of(engine.prefetch(&job.input.ids, &job.input.images, job.input.max_tokens));
     }
 }
 
@@ -544,7 +560,7 @@ fn next_runnable<E: BatchEngine>(
                 // Even a long prose request is a competing producer. A short
                 // follower must not become an alternative donor for its peers.
                 let mut matches = slots.iter().flatten().filter(|a| a.ready).filter_map(|a| {
-                    let rows = engine.pending_shared_rows(&job.input.ids, job.input.max_tokens, &a.session);
+                    let rows = engine.pending_shared_rows(&job.input.ids, &job.input.images, job.input.max_tokens, &a.session);
                     (rows >= PREFIX_WAIT_MIN_ROWS).then_some((a, rows))
                 });
                 matches.next().filter(|(a, _)| a.prefix_donor && matches.next().is_none())
@@ -1261,6 +1277,10 @@ pub(super) fn schedule_with_flags<E: BatchEngine>(
                     } else {
                         step_failed = true;
                         let phase = if prefilling[index] { ErrorPhase::Prefill } else { ErrorPhase::Decode };
+                        // An image whose lazy pixel decode failed at its first chunk (src/model_vision.rs).
+                        if let Some(image) = e.downcast_ref::<crate::vision::error::ImageError>() {
+                            request_errors::record(&a.output.id, phase, ErrorClass::Image, &super::image_line(image, "failed"));
+                        }
                         request_errors::record_error(&a.output.id, phase, &e);
                     }
                     Err(e)
@@ -1388,6 +1408,7 @@ mod prefix_overlap_tests {
         let tokens = vec![7; 512];
         let prefix = |points, needs_draft| PendingPrefix {
             tokens: &tokens,
+            images: &[],
             points,
             needs_draft,
         };
@@ -1398,6 +1419,7 @@ mod prefix_overlap_tests {
             prefix(&[128, 256, 384], false),
             PendingPrefix {
                 tokens: &branch,
+                images: &[],
                 points: &[192, 256, 384],
                 needs_draft: true,
             },
@@ -1415,11 +1437,13 @@ mod prefix_overlap_tests {
         // The target cache key includes the prompt span below 128 tokens.
         let short = PendingPrefix {
             tokens: &tokens[..80],
+            images: &[],
             points: &[64],
             needs_draft: false,
         };
         let shorter = PendingPrefix {
             tokens: &tokens[..75],
+            images: &[],
             points: &[64],
             needs_draft: false,
         };

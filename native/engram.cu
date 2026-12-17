@@ -24,8 +24,8 @@ __device__ __forceinline__ float ldh(const float *p) { return *p; }
 __device__ __forceinline__ float ldh(const __nv_bfloat16 *p) { return __bfloat162float(*p); }
 __device__ __forceinline__ void sth(float *p, float v) { *p = v; }
 __device__ __forceinline__ void sth(__nv_bfloat16 *p, float v) { *p = __float2bfloat16_rn(v); }
-template <typename H = float>
-__global__ void apply(H *states, const float *kv, const float *q, const float *k) {
+template <typename H>
+__device__ __forceinline__ void apply_row(H *states, const float *kv, const float *q, const float *k) {
     const int tid = threadIdx.x, c = blockIdx.x, t = blockIdx.y;
     H *h = states + (size_t(t) * channels + c) * dim;
     const float *key = kv + (size_t(t) * (channels + 1) + c) * dim;
@@ -64,6 +64,17 @@ __global__ void apply(H *states, const float *kv, const float *q, const float *k
         sth(&h[i], __bfloat162float(__float2bfloat16_rn(updated)));
     }
 }
+template <typename H = float>
+__global__ void apply(H *states, const float *kv, const float *q, const float *k) {
+    apply_row(states, kv, q, k);
+}
+// Vision (docs/notes/vision-design-2026-12-16.md §3 "Engram"): a row whose `skip` byte is set is an image row; its
+// gate is 0, so its streams stay exactly as they are (the whole block returns before any work).
+template <typename H>
+__global__ void apply_masked(H *states, const float *kv, const float *q, const float *k, const uint8_t *skip) {
+    if (skip[blockIdx.y]) return;
+    apply_row(states, kv, q, k);
+}
 }
 
 extern "C" int ds_engram_unpack(int device, const uint8_t *host, uint8_t *packed,
@@ -94,5 +105,16 @@ extern "C" int ds_engram_apply_b(int device, void *h, const float *kv, const flo
     auto e = cudaSetDevice(device);
     if (e != cudaSuccess) return e;
     apply<<<dim3(channels, batch), 256, 0, ds_stream()>>>(static_cast<__nv_bfloat16 *>(h), kv, q, k);
+    return cudaGetLastError();
+}
+extern "C" int ds_engram_apply_masked(int device, void *h, int h_is_bf16, const float *kv, const float *q,
+                                      const float *k, const uint8_t *skip, int batch) {
+    auto e = cudaSetDevice(device);
+    if (e != cudaSuccess) return e;
+    if (!skip || batch <= 0) return int(cudaErrorInvalidValue);
+    if (h_is_bf16)
+        apply_masked<<<dim3(channels, batch), 256, 0, ds_stream()>>>(static_cast<__nv_bfloat16 *>(h), kv, q, k, skip);
+    else
+        apply_masked<<<dim3(channels, batch), 256, 0, ds_stream()>>>(static_cast<float *>(h), kv, q, k, skip);
     return cudaGetLastError();
 }
