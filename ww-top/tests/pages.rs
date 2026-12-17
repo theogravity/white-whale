@@ -2854,3 +2854,30 @@ fn images_line_requests_columns_and_image_failures() {
     assert_eq!(ww_top::app::event_level("vision.failures"), Some(ww_top::app::Level::Warn));
     assert_eq!(ww_top::app::event_level("vision.encodes"), None);
 }
+
+/// Page 6a: a live-KV swap tier that has never held a request says why it is empty, with the engine's slot
+/// count; once a request has been swapped out the note goes and the counters stand alone.
+#[test]
+fn swap_tier_idle_note() {
+    let note = "idle: used only when more than 6 requests run at once";
+    let mut app = app_with(LIVE_V2, false);
+    app.open(Page::Memory, 0);
+    let t = render_checked(&app, 120, 45);
+    assert!(t.contains(note) && t.contains("live-KV swap tier"), "{t}");
+    // The slot count comes from max_seqs.
+    let mut m: Value = serde_json::from_str(LIVE_V2).unwrap();
+    m["max_seqs"] = 4.into();
+    let mut app = app_delta(m, 1.0, false);
+    app.open(Page::Memory, 0);
+    let t = render_checked(&app, 120, 45);
+    assert!(t.contains("more than 4 requests"), "{t}");
+    // Used since boot, even if empty now: no note.
+    for (k, v) in [("rotations", 3), ("peak_swapped", 1)] {
+        let mut m: Value = serde_json::from_str(LIVE_V2).unwrap();
+        m[k] = v.into();
+        let mut app = app_delta(m, 1.0, false);
+        app.open(Page::Memory, 0);
+        let t = render_checked(&app, 120, 45);
+        assert!(!t.contains("idle: used only"), "{k}\n{t}");
+    }
+}

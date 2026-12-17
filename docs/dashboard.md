@@ -205,7 +205,7 @@ Pages 4 and 6 are split into subsections, the children of their page in the [tre
 |---|---|---|
 | 4 Steps & speculation | a speculation (opens first) | Tokens per step against [spec k](glossary.md#spec-k) + 1 as a gauge; accepted / proposed gauges; learned and [lookup](glossary.md#lookup) proposed / accepted / rounds with rates and an acceptance gauge each; the last step's split; `spec_sampling` and draft counters |
 | 4 Steps & speculation | b timing | Step percentiles, histogram, forward / draft / finish split (gauges: share of the step), queue, decode tok/s history (10 rows from 36 terminal rows) |
-| 6 Memory & prefix | a tiers | [Prefix tier](glossary.md#prefix-tier) and live-KV swap gauges and counters |
+| 6 Memory & prefix | a tiers | [Prefix tier](glossary.md#prefix-tier) and live-KV swap gauges and counters; while no request has been swapped since boot, the swap panel opens with `idle: used only when more than <max_seqs> requests run at once` |
 | 6 Memory & prefix | b prefix & restores | Prefix stores, restores by kind as bars against the largest kind, prefix share, own output |
 | 6 Memory & prefix | c expert cache | Slots used, hit ratio (interval and since boot), cold fills from cache as gauges, the counters |
 

@@ -1076,6 +1076,25 @@ pub fn memory(f: &mut Frame, area: Rect, app: &App) {
     }
     let mut s = kv_section("", sk, th);
     swap.append(&mut s.lines);
+    // Never used since boot: say why the panel is all zeros. Requests move here only when every GPU slot
+    // is busy and another request waits (the scheduler's rotation).
+    let used = [
+        "rotations",
+        "peak_swapped",
+        "swap.peak_ram_bytes",
+        "swap.peak_disk_bytes",
+        "swap.ram_writes",
+        "swap.disk_writes",
+    ]
+    .iter()
+    .any(|p| n(p).unwrap_or(0.0) > 0.0);
+    if m.get("swap").is_some() && !used {
+        let why = match n("max_seqs") {
+            Some(s) => format!("idle: used only when more than {s} requests run at once"),
+            None => "idle: used only when every GPU slot is busy".into(),
+        };
+        swap.insert(0, Line::styled(why, th.dim()));
+    }
     tiers.push(Section {
         title: "live-KV swap tier".into(),
         lines: swap,
