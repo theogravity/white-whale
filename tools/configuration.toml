@@ -2168,7 +2168,7 @@ kind = "path"
 default = "unset (file:// image URLs refused)"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path)."
+doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is a regular file under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path). The opened file is checked again (its path as the kernel opened it, its type, its size against WW_IMAGE_MAX_MIB) before it is read, so a path swapped after the check cannot escape the directory."
 note = "Must be an existing directory, else the boot fails (src/vision/intake.rs@@.with_context(|| format!(\"WW_IMAGE_LOCAL_PATH={p:?} is not an existing directory\"))?,@@). The path is inside the container. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_MIB]

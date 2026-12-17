@@ -425,3 +425,23 @@ fn image_errors_echo_at_most_120_characters_of_client_text() {
         assert!(!msg.contains(&"x".repeat(121)), "{}", &msg[..200]);
     }
 }
+
+/// L4 (security review 2026-12-16): the opened descriptor itself is checked, so a swap between the path
+/// check and the open cannot escape the root: a file outside the root, or a directory inside it, opened
+/// directly, is refused by `opened_under`; a regular file inside is accepted with its size.
+#[test]
+fn local_images_are_checked_through_the_opened_descriptor() {
+    let root = std::env::temp_dir().join(format!("ww-l4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("a.png"), png()).unwrap();
+    let outside = std::env::temp_dir().join(format!("ww-l4-out-{}.png", std::process::id()));
+    std::fs::write(&outside, png()).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    let open = |p: &std::path::Path| std::fs::File::open(p).unwrap();
+    assert_eq!(opened_under(&open(&root.join("a.png")), &root), Some(png().len() as u64));
+    assert_eq!(opened_under(&open(&outside), &root), None, "outside the root");
+    assert_eq!(opened_under(&open(&root.join("sub")), &root), None, "not a regular file");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_file(&outside);
+}

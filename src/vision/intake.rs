@@ -444,8 +444,19 @@ async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>>
     }
 }
 
-/// `file://`: only a path that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.
+/// `open(2)` flags for a local image: `O_NONBLOCK` (a FIFO swapped in after the path check opens at once
+/// instead of blocking, and is then refused as not a regular file) and `O_NOCTTY`. Linux values (the
+/// engine's only target).
+const LOCAL_OPEN_FLAGS: i32 = 0o4000 | 0o400;
+
+/// `file://`: only a regular file that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.
+/// The path is checked, then opened, then the opened file itself is checked (its path through
+/// `/proc/self/fd`, its type, its size against `WW_IMAGE_MAX_MIB`) and read through that descriptor:
+/// a directory swapped for a symbolic link between the check and the open cannot escape the root
+/// (security review 2026-12-16, L4).
 fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
     let Some(root) = &policy.local_path else {
         return Err(refused(
             "file:// image URLs are refused (WW_IMAGE_LOCAL_PATH unset)",
@@ -455,24 +466,42 @@ fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     let path = reqwest::Url::parse(url).ok().and_then(|u| u.to_file_path().ok()).ok_or_else(|| {
         fail(ImageErrorCode::InvalidImageUrl, "invalid file URL", format!("invalid file URL {}", truncate(url)))
     })?;
-    let resolved = std::fs::canonicalize(&path).ok();
-    match resolved {
-        Some(p) if p.starts_with(root) && p.is_file() => {
-            let unreadable = |e: std::io::Error| {
-                fail(
-                    ImageErrorCode::InvalidImageUrl,
-                    "file not readable under WW_IMAGE_LOCAL_PATH",
-                    format!("cannot read {}: {e}", truncate(&p.display().to_string())),
-                )
-            };
-            check_size(std::fs::metadata(&p).map_err(unreadable)?.len(), policy)?;
-            std::fs::read(&p).map_err(unreadable)
-        }
-        _ => Err(refused(
+    let outside = || {
+        refused(
             "file not readable under WW_IMAGE_LOCAL_PATH",
             format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", truncate(&path.display().to_string())),
-        )),
+        )
+    };
+    // The path check first: nothing outside the root (a device, a FIFO) is ever opened.
+    match std::fs::canonicalize(&path) {
+        Ok(p) if p.starts_with(root) && p.is_file() => {}
+        _ => return Err(outside()),
     }
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(LOCAL_OPEN_FLAGS).open(&path).map_err(|_| outside())?;
+    let len = opened_under(&file, root).ok_or_else(outside)?;
+    check_size(len, policy)?;
+    let unreadable = |e: std::io::Error| {
+        fail(
+            ImageErrorCode::InvalidImageUrl,
+            "file not readable under WW_IMAGE_LOCAL_PATH",
+            format!("cannot read {}: {e}", truncate(&path.display().to_string())),
+        )
+    };
+    let mut bytes = Vec::with_capacity(len as usize);
+    // A file that grows while it is read stops one byte past the cap (and is refused below).
+    let limit = policy.max_bytes.map_or(u64::MAX, |max| max + 1);
+    (&file).take(limit).read_to_end(&mut bytes).map_err(unreadable)?;
+    check_size(bytes.len() as u64, policy)?;
+    Ok(bytes)
+}
+
+/// The size of an opened local image when the descriptor is a regular file whose path (as the kernel
+/// resolved it at the open) lies under `root`; `None` otherwise.
+fn opened_under(file: &std::fs::File, root: &std::path::Path) -> Option<u64> {
+    use std::os::fd::AsRawFd as _;
+    let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+    let meta = file.metadata().ok()?;
+    (opened.starts_with(root) && meta.is_file()).then(|| meta.len())
 }
 
 /// One image of a request, ready for the session: the span its placeholder expands into.
