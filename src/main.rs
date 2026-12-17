@@ -39,6 +39,7 @@ mod thinking_temperature;
 #[allow(dead_code)]
 mod tokenizer_fast;
 mod tokenizer_mode;
+mod vision;
 mod weights;
 
 use anyhow::{anyhow, ensure, Result};
