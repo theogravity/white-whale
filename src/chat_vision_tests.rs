@@ -265,3 +265,30 @@ fn security_review_f4_a_typed_message_cannot_smuggle_the_placeholder() {
         }
     }
 }
+
+/// F4 (security review 2026-12-16): the marker code points are refused in request text like the
+/// placeholder spelling; a Responses item typed `input_image` does not skip the refusal either; a
+/// malformed marker reaching the parser is a 400 `invalid_image_placeholder`, never a panic.
+#[test]
+fn security_review_f4_marker_code_points_are_refused_and_malformed_markers_never_panic() {
+    use crate::vision::error::{ImageError, ImageErrorCode};
+    let image = json!({"type":"image_url","image_url":"data:image/png;base64,AA"});
+    for text in ["\u{FDD0}0\u{FDD1}", "a\u{FDD0}", "\u{FDD1}"] {
+        let req = json!({"messages":[{"role":"user","content":[image.clone(),{"type":"text","text":text}]}]});
+        let e = format!("{:#}", render_vision(&req, true).err().unwrap_or_else(|| panic!("{text:?}: accepted")));
+        assert!(e.contains("reserved image marker"), "{text:?}: {e}");
+    }
+    let smuggled = json!({"input":[{"role":"user","type":"input_image","content":[{"type":"input_text","text":MARK}]}]});
+    assert!(reject_placeholder_in_responses(&smuggled).is_err());
+    let images = vec![(image.clone(), "messages[0].content[0]".to_owned())];
+    for text in ["\u{FDD0}", "\u{FDD0}x\u{FDD1}", "\u{FDD0}7\u{FDD1}", "\u{FDD0}99999999999999999999999\u{FDD1}"] {
+        let mut p = Prompt::default();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.content(text, &images, false)));
+        let e = r.unwrap_or_else(|_| panic!("{text:?}: panicked")).expect_err("malformed marker accepted");
+        assert_eq!(e.downcast_ref::<ImageError>().map(|e| e.code), Some(ImageErrorCode::InvalidImagePlaceholder), "{text:?}");
+    }
+    // The placeholder spelling is no marker: with images in the request it stays ordinary text.
+    let mut p = Prompt::default();
+    p.content(&format!("{MARK}0{MARK}"), &images, false).unwrap();
+    assert!(p.images().is_empty() && p.0.iter().all(|(_, control)| !control));
+}
