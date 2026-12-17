@@ -34,6 +34,16 @@ unsafe extern "C" {
     fn ds_mirror_compare(dev: c_int, other: c_int, a: *const c_void, b: *const c_void, words: usize, first: *mut i64)
         -> c_int;
     fn cudaGetErrorString(code: c_int) -> *const std::os::raw::c_char;
+    fn ds_tp_halves_rows(batch: c_int, packed: c_int) -> c_int;
+}
+
+/// Whether a `rows`-row head-parallel `wo_b` takes the sliced concurrent halves path, the only one that mirrors
+/// (`WW_HALVES_CONCURRENT=1`, `WW_WOB_SLICES` > 1, ≥ 2048 rows).
+pub(crate) fn wob_sliced(rows: usize) -> bool {
+    let Ok(batch) = c_int::try_from(rows) else {
+        return false;
+    };
+    (unsafe { ds_tp_halves_rows(batch, 1) }) < batch
 }
 
 fn checked(code: c_int, op: &str) -> Result<()> {
@@ -165,6 +175,8 @@ pub(crate) struct Gate {
     pub graph: bool,
     pub defer_finish: bool,
     pub head_parallel: bool,
+    /// The head-parallel `wo_b` takes the sliced halves path ([`wob_sliced`]).
+    pub wob_sliced: bool,
     /// Layers 0–19 run on one device and layer 20 on the other (no session home).
     pub staged_devices: bool,
 }
@@ -183,6 +195,7 @@ pub(crate) fn eligible(g: &Gate) -> bool {
         && !g.graph
         && !g.defer_finish
         && g.head_parallel
+        && g.wob_sliced
         && g.staged_devices
 }
 
@@ -469,6 +482,7 @@ mod tests {
             graph: false,
             defer_finish: false,
             head_parallel: true,
+            wob_sliced: true,
             staged_devices: true,
         }
     }
@@ -484,7 +498,7 @@ mod tests {
     #[test]
     fn gate_requires_every_condition() {
         assert!(eligible(&gate()));
-        let cases: [fn(&mut Gate); 15] = [
+        let cases: [fn(&mut Gate); 16] = [
             |g| g.on = false,
             |g| g.target_prefill = false,
             |g| g.h_bf16 = false,
@@ -499,6 +513,7 @@ mod tests {
             |g| g.graph = true,
             |g| g.defer_finish = true,
             |g| g.head_parallel = false,
+            |g| g.wob_sliced = false,
             |g| g.staged_devices = false,
         ];
         for (i, case) in cases.iter().enumerate() {

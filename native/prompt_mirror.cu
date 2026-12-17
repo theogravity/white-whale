@@ -95,7 +95,8 @@ extern "C" int ds_mirror_pull(int peer, void *dst, int owner, const void *src, s
   if (s.settle_owner >= 0 && s.settle_owner != owner) return cudaErrorInvalidValue;
   DeviceRestore restore;
   auto rc = cudaSetDevice(peer);
-  const size_t per = (bytes / size_t(slices) + 255) / 256 * 256;
+  size_t per = (bytes / size_t(slices) + 255) / 256 * 256;
+  if (per == 0) per = 256;
   for (size_t off = 0; rc == cudaSuccess && off < bytes; off += per) {
     const size_t n = bytes - off < per ? bytes - off : per;
     rc = cudaMemcpyPeerAsync(static_cast<char *>(dst) + off, peer, static_cast<const char *>(src) + off, owner, n,

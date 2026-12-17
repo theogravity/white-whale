@@ -105,7 +105,6 @@ unsafe extern "C" {
         mx_tiles: i32,
     ) -> i32;
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn ds_tp_project_halves_mirror(
         link: *mut c_void,
         owner_ctx: *mut c_void,
@@ -136,6 +135,7 @@ unsafe extern "C" {
         mirror_land: *mut f32,
         mirrored: *mut i32,
     ) -> i32;
+    #[allow(clippy::too_many_arguments)]
     fn ds_tp_project_sliced(
         link: *mut c_void,
         owner_ctx: *mut c_void,

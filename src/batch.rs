@@ -837,6 +837,7 @@ impl Model {
                 graph: graph_bucket.is_some(),
                 defer_finish: moe::defer_finish(),
                 head_parallel: crate::runtime::head_parallel_prefill(),
+                wob_sliced: crate::prompt_mirror::wob_sliced(rows),
                 staged_devices: self.rt.device == self.rt.layer_device(0)
                     && self.rt.layer_device(crate::prompt_mirror::ADOPT_LAYER) == self.rt.peer_device(),
             };
@@ -1158,22 +1159,30 @@ impl Model {
                 let how = crate::prompt_mirror::tail(next, fuse_next, next_engram)?;
                 m.after_moe(&mut self.rt, layer, &y, how)?;
             }
-            if fuse_next {
-                prepared = Some(residual::expand_prepare(
-                    &mut self.rt,
-                    &format!("layers.{next}"),
-                    "attn",
-                    &mut h,
-                    &y,
-                    &mut mix,
-                    rows,
-                )?);
-                if defer {
-                    moe::flush_deferred_finish(&self.rt)?;
+            let update = (|| -> Result<()> {
+                if fuse_next {
+                    prepared = Some(residual::expand_prepare(
+                        &mut self.rt,
+                        &format!("layers.{next}"),
+                        "attn",
+                        &mut h,
+                        &y,
+                        &mut mix,
+                        rows,
+                    )?);
+                    if defer {
+                        moe::flush_deferred_finish(&self.rt)?;
+                    }
+                } else {
+                    residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
                 }
-            } else {
-                residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
+                Ok(())
+            })();
+            if update.is_err() {
+                // `WW_PROMPT_MIRROR_H`: a pull may still read `y`; drain before it drops.
+                drop(mirror.take());
             }
+            update?;
             if let Some(m) = mirror.as_mut() {
                 // Read by the pull: released once the owner's stream waited for it.
                 m.hold(y);
