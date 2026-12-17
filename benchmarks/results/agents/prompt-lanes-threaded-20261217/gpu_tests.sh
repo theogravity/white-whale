@@ -26,7 +26,7 @@ case ${1:-all} in
     same|all)
         run same model::prompt_lanes_forward::tests::cuda_same_session_lanes_matches_serial WW_PROMPT_LANES=2 || rc=1 ;;&
     cross|all)
-        run cross model::prompt_lanes_forward::tests::cuda_prompt_lanes_matches_serial WW_PROMPT_LANES=2 WW_PROMPT_LANES_THREADED=1 || rc=1 ;;
+        run cross model::prompt_lanes_forward::tests::cuda_prompt_lanes_matches_serial WW_PROMPT_LANES=2 WW_PROMPT_LANES_THREADED=1 WW_LANES_TEST_WARM=1 || rc=1 ;;
 esac
 git checkout -q -- src/api/testdata tests/fixtures/api ww-top/tests/fixtures 2>/dev/null
 log "gpu tests done rc=$rc; Xid $(journalctl -k -b 2>/dev/null | grep -ci xid)"
