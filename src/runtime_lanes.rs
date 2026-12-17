@@ -105,6 +105,234 @@ impl Drop for ThreadLane {
     }
 }
 
+// ---- Stage 2: threaded issue (`WW_PROMPT_LANES_THREADED=1`) -----------------
+//
+// docs/notes/prompt-lanes-threaded-2026-12-17.md §4. Lane A issues from the
+// engine thread, lane B from a scoped thread. The engine is one `&mut
+// Runtime` (expert slots, pools, lazily uploaded weights, the cold stream are
+// shared and host-serialised), so only the holder of the issue baton runs
+// engine code. A lane hands the baton over only where it holds no shared
+// state in flight: in a host wait (`wait_unlocked`: the router read-back, the
+// Engram rows), between two halves when the other lane is waiting
+// (`baton_yield`), and while it waits for the other lane's attention half
+// (same-session order, `baton_wait_attention`). On every take the lane's
+// resources are installed (`swap_lane_resources`) and its per-issue context
+// restored; on every hand-over that context is saved.
+
+/// The per-issue fields a lane sets that the other lane's code also writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct IssueContext {
+    pub(crate) device: i32,
+    pub(crate) moe_y_b16: bool,
+}
+
+#[derive(Debug, Default)]
+struct BatonState {
+    holder: Option<usize>,
+    wanting: [bool; 2],
+    /// Attention halves each lane has issued (same-session order).
+    issued: [usize; 2],
+    /// The lane failed or finished: never waited for again.
+    gone: [bool; 2],
+    ctx: [Option<IssueContext>; 2],
+}
+
+/// The issue baton of one threaded pair. CPU-only; `baton_*` below tie it to
+/// the runtime.
+#[derive(Default)]
+pub(crate) struct Baton {
+    state: std::sync::Mutex<BatonState>,
+    cv: std::sync::Condvar,
+}
+
+impl Baton {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BatonState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Block until `lane` holds the baton; returns the context it saved last.
+    pub(crate) fn take(&self, lane: usize) -> Option<IssueContext> {
+        let start = std::time::Instant::now();
+        let mut st = self.lock();
+        st.wanting[lane] = true;
+        while st.holder.is_some_and(|h| h != lane) {
+            st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        let handoff = st.ctx[lane].is_some();
+        st.holder = Some(lane);
+        st.wanting[lane] = false;
+        let ctx = st.ctx[lane];
+        drop(st);
+        if handoff {
+            crate::model::prompt_lanes::stats::baton_handoff();
+        }
+        crate::model::prompt_lanes::stats::baton_wait(lane, start.elapsed().as_micros() as u64);
+        ctx
+    }
+
+    /// Release the baton (`lane` must hold it), saving `ctx` for its next
+    /// take. A waiting other lane gets it directly (so a lane that gives and
+    /// takes again at once cannot starve the other).
+    pub(crate) fn give(&self, lane: usize, ctx: IssueContext) {
+        let mut st = self.lock();
+        debug_assert_eq!(st.holder, Some(lane), "baton released by a lane that does not hold it");
+        st.ctx[lane] = Some(ctx);
+        if st.holder == Some(lane) {
+            st.holder = st.wanting[lane ^ 1].then_some(lane ^ 1);
+        }
+        drop(st);
+        self.cv.notify_all();
+    }
+
+    /// Whether the other lane waits for the baton.
+    pub(crate) fn other_wants(&self, lane: usize) -> bool {
+        self.lock().wanting[lane ^ 1]
+    }
+
+    /// Same-session order: may `lane` issue its attention half of `layer`?
+    pub(crate) fn attention_ready(&self, lane: usize, layer: usize) -> bool {
+        let st = self.lock();
+        crate::model::prompt_lanes::attention_ready(lane, layer, st.issued, st.gone)
+    }
+
+    /// Block (without the baton) until `lane` may issue attention `layer`.
+    fn wait_attention(&self, lane: usize, layer: usize) {
+        let mut st = self.lock();
+        while !crate::model::prompt_lanes::attention_ready(lane, layer, st.issued, st.gone) {
+            st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// `lane` issued one more attention half.
+    pub(crate) fn note_attention(&self, lane: usize) {
+        self.lock().issued[lane] += 1;
+        self.cv.notify_all();
+    }
+
+    /// `lane` is done (finished or failed): release the baton if it holds
+    /// it and never be waited for again.
+    pub(crate) fn finish(&self, lane: usize) {
+        let mut st = self.lock();
+        st.gone[lane] = true;
+        st.wanting[lane] = false;
+        if st.holder == Some(lane) {
+            st.holder = st.wanting[lane ^ 1].then_some(lane ^ 1);
+        }
+        drop(st);
+        self.cv.notify_all();
+    }
+
+    #[cfg(test)]
+    fn holder(&self) -> Option<usize> {
+        self.lock().holder
+    }
+}
+
+thread_local! {
+    /// The baton this thread issues under and its lane (threaded pairs only).
+    static CURRENT: std::cell::Cell<Option<(*const Baton, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Marks the calling thread as lane `lane` of `baton` for its lifetime
+/// (`wait_unlocked` finds it). The baton outlives the guard (both live in
+/// the pair's thread scope).
+pub(crate) struct BatonThread;
+impl BatonThread {
+    pub(crate) fn enter(baton: &Baton, lane: usize) -> Self {
+        CURRENT.with(|c| c.set(Some((baton as *const Baton, lane))));
+        Self
+    }
+}
+impl Drop for BatonThread {
+    fn drop(&mut self) {
+        CURRENT.with(|c| c.set(None));
+    }
+}
+
+impl Runtime {
+    fn issue_context(&self) -> IssueContext {
+        IssueContext {
+            device: self.device,
+            moe_y_b16: self.moe_y_b16,
+        }
+    }
+
+    /// After a take: lane `lane`'s resources installed, its context back.
+    fn resume_lane(&mut self, lane: usize, ctx: Option<IssueContext>) -> Result<()> {
+        let installed = self.lanes.as_ref().context("prompt lanes not open")?.installed;
+        if installed != lane {
+            self.swap_lane_resources();
+        }
+        if let Some(ctx) = ctx {
+            self.device = ctx.device;
+            self.moe_y_b16 = ctx.moe_y_b16;
+        }
+        checked(unsafe { super::ds_set_device(self.device) })
+    }
+
+    /// Take the baton for `lane` (blocking) and resume its issue state.
+    pub(crate) fn baton_take(&mut self, baton: &Baton, lane: usize) -> Result<()> {
+        let ctx = baton.take(lane);
+        self.resume_lane(lane, ctx)
+    }
+
+    /// Between halves: hand the baton to the other lane if it waits.
+    pub(crate) fn baton_yield(&mut self, baton: &Baton, lane: usize) -> Result<()> {
+        if !baton.other_wants(lane) {
+            return Ok(());
+        }
+        baton.give(lane, self.issue_context());
+        self.baton_take(baton, lane)
+    }
+
+    /// Same-session order: wait (baton released) until `lane` may issue its
+    /// attention half of `layer`.
+    pub(crate) fn baton_wait_attention(&mut self, baton: &Baton, lane: usize, layer: usize) -> Result<()> {
+        if baton.attention_ready(lane, layer) {
+            return Ok(());
+        }
+        let start = std::time::Instant::now();
+        baton.give(lane, self.issue_context());
+        baton.wait_attention(lane, layer);
+        crate::model::prompt_lanes::stats::dep_wait(lane, start.elapsed().as_micros() as u64);
+        self.baton_take(baton, lane)
+    }
+
+    /// The lane is done: give the baton up for good.
+    pub(crate) fn baton_finish(&mut self, baton: &Baton, lane: usize) {
+        baton.finish(lane);
+    }
+
+}
+
+/// Whether this thread issues a lane of a threaded pair (`BatonThread`).
+pub(crate) fn on_threaded_lane() -> bool {
+    CURRENT.with(|c| c.get().is_some())
+}
+
+/// A host wait that needs no engine state (an event the lane recorded, a
+/// channel of its own worker). On a threaded pair's lane the baton is
+/// released for its duration, so the other lane issues meanwhile; anywhere
+/// else `wait` just runs. `rt` goes through the call on purpose: the other
+/// lane changes the runtime while this one waits.
+pub(crate) fn wait_unlocked<R>(rt: &mut Runtime, wait: impl FnOnce() -> R) -> R {
+    let Some((baton, lane)) = CURRENT.with(|c| c.get()) else {
+        return wait();
+    };
+    // SAFETY: `BatonThread` is dropped before the baton (same scope).
+    let baton = unsafe { &*baton };
+    let start = std::time::Instant::now();
+    baton.give(lane, rt.issue_context());
+    let out = wait();
+    crate::model::prompt_lanes::stats::unlocked_wait(lane, start.elapsed().as_micros() as u64);
+    let ctx = baton.take(lane);
+    if let Err(error) = rt.resume_lane(lane, ctx) {
+        // Only a failing cudaSetDevice; the next CUDA call reports it again.
+        eprintln!("prompt lanes: resuming lane {lane} after a released wait: {error:#}");
+    }
+    out
+}
+
 /// One lane's swappable resources (the set that is not installed).
 #[derive(Default)]
 pub(crate) struct LaneResources {
@@ -277,6 +505,11 @@ impl Runtime {
         out
     }
 
+    /// Lane B's grow-only buffers (`lane_bytes(1)`), for the pair metrics.
+    pub(crate) fn lane_b_bytes_now(&self) -> [usize; 2] {
+        self.lane_bytes(1)
+    }
+
     /// `WW_PROMPT_BUFFER_RELEASE=1`: free lane B's grow-only buffers above
     /// `floor` (the same classes and rules as lane A's) plus its attention
     /// workspace and peer picks. Between scheduler steps only (no pair in
@@ -361,6 +594,126 @@ mod tests {
             "prompt lanes ordering: fenced {} / unfenced {}; overlap {} ms for 2 x 100 ms; legacy barrier ok",
             fenced[0], unfenced[0], overlap[2] / 1_000_000
         );
+    }
+
+    #[test]
+    fn baton_hands_over_and_keeps_each_lanes_context() {
+        let baton = Baton::default();
+        assert_eq!(baton.take(0), None);
+        assert_eq!(baton.holder(), Some(0));
+        let a = IssueContext { device: 0, moe_y_b16: true };
+        let b = IssueContext { device: 1, moe_y_b16: false };
+        std::thread::scope(|s| {
+            let lane_b = s.spawn(|| {
+                // Blocks until lane A gives the baton up.
+                let ctx = baton.take(1);
+                assert_eq!(ctx, None);
+                baton.give(1, b);
+            });
+            // Wait until lane B asks, then hand over.
+            while !baton.other_wants(0) {
+                std::thread::yield_now();
+            }
+            baton.give(0, a);
+            lane_b.join().unwrap();
+        });
+        // Each lane gets back exactly the context it saved.
+        assert_eq!(baton.take(0), Some(a));
+        baton.give(0, a);
+        assert_eq!(baton.take(1), Some(b));
+        baton.finish(1);
+        assert_eq!(baton.holder(), None);
+    }
+
+    #[test]
+    fn baton_yield_hands_over_to_a_waiting_lane() {
+        // A lane that gives and takes again at once (the between-halves
+        // yield) must let the waiting lane run first.
+        let baton = Baton::default();
+        let ctx = IssueContext { device: 0, moe_y_b16: false };
+        baton.take(0);
+        let order = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            let b = s.spawn(|| {
+                baton.take(1);
+                order.lock().unwrap().push(1);
+                baton.give(1, ctx);
+            });
+            while !baton.other_wants(0) {
+                std::thread::yield_now();
+            }
+            baton.give(0, ctx);
+            baton.take(0);
+            order.lock().unwrap().push(0);
+            b.join().unwrap();
+        });
+        assert_eq!(order.into_inner().unwrap(), [1, 0]);
+    }
+
+    #[test]
+    fn baton_attention_order_alternates_and_never_waits_for_a_gone_lane() {
+        let baton = Baton::default();
+        // A0 first; B0 only after A0; A1 only after B0.
+        assert!(baton.attention_ready(0, 0));
+        assert!(!baton.attention_ready(1, 0));
+        baton.note_attention(0);
+        assert!(baton.attention_ready(1, 0));
+        assert!(!baton.attention_ready(0, 1));
+        baton.note_attention(1);
+        assert!(baton.attention_ready(0, 1));
+        // A failed lane releases the other one at once.
+        baton.finish(0);
+        assert!(baton.attention_ready(1, 5));
+    }
+
+    #[test]
+    fn threaded_lanes_issue_in_dependency_order_under_one_baton() {
+        // Two threads issue 20 layers of (attention, MoE) halves the way a
+        // threaded same-session pair does, yielding between halves; the
+        // shared log must show one holder at a time and the alternating
+        // attention order.
+        let baton = Baton::default();
+        let log = std::sync::Mutex::new(Vec::new());
+        let active = std::sync::atomic::AtomicUsize::new(0);
+        let lane = |l: usize| {
+            let ctx = IssueContext { device: l as i32, moe_y_b16: false };
+            baton.take(l);
+            for layer in 0..20 {
+                if !baton.attention_ready(l, layer) {
+                    baton.give(l, ctx);
+                    baton.wait_attention(l, layer);
+                    baton.take(l);
+                }
+                assert_eq!(active.fetch_add(1, std::sync::atomic::Ordering::SeqCst), 0, "two lanes issued at once");
+                log.lock().unwrap().push((l, layer, 'a'));
+                active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                baton.note_attention(l);
+                if baton.other_wants(l) {
+                    baton.give(l, ctx);
+                    baton.take(l);
+                }
+                assert_eq!(active.fetch_add(1, std::sync::atomic::Ordering::SeqCst), 0, "two lanes issued at once");
+                log.lock().unwrap().push((l, layer, 'm'));
+                active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            baton.finish(l);
+        };
+        std::thread::scope(|s| {
+            let b = s.spawn(|| lane(1));
+            lane(0);
+            b.join().unwrap();
+        });
+        let log = log.into_inner().unwrap();
+        assert_eq!(log.len(), 80);
+        let attn: Vec<(usize, usize)> = log.iter().filter(|e| e.2 == 'a').map(|e| (e.0, e.1)).collect();
+        let expect: Vec<(usize, usize)> = (0..20).flat_map(|l| [(0, l), (1, l)]).collect();
+        assert_eq!(attn, expect, "attention halves must alternate A0 B0 A1 B1 ...");
+        // Every MoE half follows its own attention half.
+        for (i, e) in log.iter().enumerate() {
+            if e.2 == 'm' {
+                assert!(log[..i].contains(&(e.0, e.1, 'a')));
+            }
+        }
     }
 
     #[test]

@@ -563,6 +563,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &PREFIX_RESTORE_ASYNC, &PREFIX_RESTORE_READERS, &PREFIX_CHECKSUM, &AGENT_TEXT_CACHE_MIB,
         &PREFIX_RESTORE_DIRECT, &PREFIX_RESTORE_CHUNK_MIB, &PREFIX_RESTORE_HASH_THREADS, &PREFIX_QUEUE_PIN,
         &PREFIX_PERSIST_THREADS, &PREFIX_PERSIST_QUEUE, &PREFIX_PERSIST_MIB, &PREFIX_DISK_TOUCH_S,
+        &PROMPT_LANES_SAME_SESSION, &PROMPT_LANES_THREADED,
     ] {
         assert_eq!(cell.get(), None);
     }
@@ -1467,6 +1468,49 @@ fn transient_floor_switches_at_runtime() {
     assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!(now(), boot);
     assert_eq!(TRANSIENT_FLOOR_MIB.get(), None);
+}
+
+// ---- docs/notes/prompt-lanes-threaded-2026-12-17.md ------------------------
+
+/// `WW_PROMPT_LANES_SAME_SESSION` / `WW_PROMPT_LANES_THREADED`: the per-step
+/// readers follow the cell with the boot's parse (exact "1"; unset = off) and
+/// return to the boot value on reset; a 1 is refused unless the boot created
+/// lane B (`WW_PROMPT_LANES=2`), so on this one-lane test process the store
+/// refuses it with the condition text and accepts 0; bad values get the 400.
+#[test]
+fn prompt_lanes_stage2_flags_switch_at_runtime_on_a_two_lane_boot() {
+    use crate::model::prompt_lanes::{same_session, threaded};
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let boot = (same_session(), threaded());
+    let cells: [(&Override, fn() -> bool, &str); 2] = [
+        (&PROMPT_LANES_SAME_SESSION, same_session, "WW_PROMPT_LANES_SAME_SESSION"),
+        (&PROMPT_LANES_THREADED, threaded, "WW_PROMPT_LANES_THREADED"),
+    ];
+    for (cell, read, name) in cells {
+        cell.set(Some(enc_one(Some("1"))));
+        assert!(read(), "{name}=1");
+        cell.set(Some(enc_one(Some("0"))));
+        assert!(!read(), "{name}=0");
+        cell.set(Some(enc_one(None)));
+        assert!(!read(), "{name} unset = off");
+        cell.set(None);
+        let view = move |n: &str| (n == name).then(|| "1".to_string());
+        let lanes2 = |n: &str| (n == "WW_PROMPT_LANES").then(|| "2".to_string());
+        let e = condition_refusal(&view, |_| None, None).expect("refused on a one-lane boot");
+        assert!(e.contains(name) && e.contains("WW_PROMPT_LANES=2"), "{e}");
+        assert!(condition_refusal(&view, lanes2, None).is_none(), "{name}=1 on a two-lane boot");
+        let e = global().parse(&set(&[(name, "1")])).unwrap_err();
+        assert!(e.contains("WW_PROMPT_LANES=2"), "{e}");
+        assert!(matches!(adopt_global(&[(name, "0")], true), Outcome::Applied { .. }), "not idle-only");
+        assert!(!read());
+        for bad in ["2", "true", "on"] {
+            let e = global().parse(&set(&[(name, bad)])).unwrap_err();
+            assert!(e.starts_with(&format!("{name}={bad:?} is invalid")), "{e}");
+        }
+    }
+    assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!((same_session(), threaded()), boot);
+    assert_eq!((PROMPT_LANES_SAME_SESSION.get(), PROMPT_LANES_THREADED.get()), (None, None));
 }
 
 // ---- docs/notes/burst-ttft-and-share-extents-2026-12-13.md ----------------

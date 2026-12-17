@@ -524,6 +524,18 @@ fn plan_step(pos: usize, prompt: usize, stop: Option<usize>, rule: StepRule, dec
     }
 }
 
+/// `WW_PROMPT_LANES_SAME_SESSION`: the two chunk plans of a double step
+/// (`plan.n == 2 * chunk`, `plan_step` with `pipeline`). They are the plans
+/// the serial schedule gives the same rows (`same_session_double_steps_split_
+/// into_the_serial_chunks`): the first chunk skips its decoder (the second
+/// follows with more than 128 rows) and is never the drafter's observed or
+/// last chunk; the second keeps the double step's decisions.
+pub(super) fn split_double(plan: ChunkPlan, chunk: usize) -> (ChunkPlan, ChunkPlan) {
+    let a = ChunkPlan { n: chunk, last: false, skip_decoder: true, observe: false, clip: false, ..plan };
+    let b = ChunkPlan { pos: plan.pos + chunk, n: plan.n - chunk, ..plan };
+    (a, b)
+}
+
 fn prefill_rows(pos: usize, prompt: usize, chunk: usize, next_checkpoint: Option<usize>) -> usize {
     let rows = chunk.min(prompt - pos);
     next_checkpoint
@@ -1591,6 +1603,11 @@ impl Model {
         let lanes = prompt_lanes::configured()?;
         if lanes.lanes == 2 {
             prompt_lanes::check_refusals()?;
+        }
+        // Stage 2 (`WW_PROMPT_LANES_SAME_SESSION`, `WW_PROMPT_LANES_THREADED`):
+        // on only with lane B.
+        if let Some(why) = prompt_lanes::stage2_refusal(&prompt_lanes::env, lanes.lanes) {
+            anyhow::bail!("{why}");
         }
         // `WW_PREFIX_SHARE`: a bad value fails the boot; in effect only on an
         // active grid (decided once the prefix tier is open, below).
@@ -3587,6 +3604,13 @@ impl Model {
         }
     }
 
+    /// `WW_PROMPT_LANES_SAME_SESSION=1` in effect this step: two lanes, not
+    /// the boot warm-up. The step rule then plans double steps and
+    /// `prefill_run` runs them as same-session pairs.
+    fn same_session_now(&self) -> bool {
+        self.lanes_now() == 2 && !self.warming && prompt_lanes::same_session()
+    }
+
     /// `WW_PROMPT_LANES=2`: the step's prompt chunks (`run`, in issue order):
     /// prepare each (prefix stores as `prefill_step` does them), pair the
     /// pairable ones (`prompt_lanes::group`), run pairs as two lanes and the
@@ -3621,8 +3645,10 @@ impl Model {
                 return Some(out);
             }
         }
+        // A same-session double step (`WW_PROMPT_LANES_SAME_SESSION`) is
+        // its own pair (`prefill_run`): never paired with another session.
         let pairable: Vec<bool> = (0..sessions.len())
-            .map(|i| plans[i].as_ref().is_some_and(|p| self.chunk_pairable(sessions[i], p)))
+            .map(|i| plans[i].as_ref().is_some_and(|p| p.n <= self.chunk && self.chunk_pairable(sessions[i], p)))
             .collect();
         for group in prompt_lanes::group(&live, |i| pairable[i]) {
             let singles: Vec<usize> = match group {
@@ -3826,7 +3852,7 @@ impl Model {
         StepRule {
             chunk: self.chunk,
             replay: self.bounded_replay && self.chunk > 128,
-            pipeline: batch::pipeline_prefill(),
+            pipeline: batch::pipeline_prefill() || self.same_session_now(),
             prune: self.prune_prefill_decoder,
             draft: session.draft.is_some(),
             interruptible,
@@ -3908,6 +3934,11 @@ impl Model {
 
     /// `prefill_step` after `prefill_prepare`: one chunk alone.
     fn prefill_run(&mut self, session: &mut Session, plan: ChunkPlan) -> Result<Step> {
+        // `WW_PROMPT_LANES_SAME_SESSION=1`: a double step (the pipeline step
+        // rule) runs as two lanes of this session, or as its two chunks in turn.
+        if plan.n == 2 * self.chunk && self.same_session_now() && !batch::pipeline_prefill() {
+            return self.prefill_same(session, plan);
+        }
         // Security review 2026-12-16, F3: the inference thread never waits on a pixel decode. A chunk
         // whose image spans are still decoding does nothing this step (the scheduler usually deferred
         // the session already, `images_waiting`; a share restore can jump past its window).
@@ -4684,6 +4715,56 @@ mod tests {
         assert_eq!(target_only.publishable_boundary(&donor, None, |_| true), Some(32768));
     }
     use super::*;
+
+    /// `WW_PROMPT_LANES_SAME_SESSION`: every double step of the pipeline step
+    /// rule splits (`split_double`) into exactly the plans the serial schedule
+    /// runs, for the benchmark prompts and a sweep of lengths, with and without
+    /// the drafter; and the benchmark prompts get the pair counts the design
+    /// note expects (docs/notes/prompt-lanes-threaded-2026-12-17.md §3.1).
+    #[test]
+    fn same_session_double_steps_split_into_the_serial_chunks() {
+        let chunk = 12288;
+        let schedule = |prompt: usize, points: &[usize], rule: StepRule| {
+            let (mut pos, mut next, mut out) = (0, 0, Vec::new());
+            while pos < prompt {
+                if points.get(next) == Some(&pos) {
+                    next += 1;
+                }
+                let plan = plan_step(pos, prompt, next_stop(points.get(next).copied(), &[], pos), rule, false);
+                assert!(plan.n > 0);
+                pos += plan.n;
+                out.push(plan);
+            }
+            out
+        };
+        // (prompt tokens, pairs): the cold-prompt fixtures of session cmp-1214
+        // (seed sets a and b), then a sweep.
+        let fixtures = [(60_050, Some(1)), (195_738, Some(6)), (504_976, Some(19)), (60_165, Some(1)), (195_668, Some(6)), (505_339, Some(19))];
+        let sweep = (0..300).map(|i| (300 + (i * 7919 + i * i * 13) % 600_000, None));
+        for (prompt, want_pairs) in fixtures.into_iter().chain(sweep) {
+            for draft in [false, true] {
+                let points = checkpoints(prompt, chunk);
+                let rule = StepRule { chunk, replay: true, pipeline: false, prune: true, draft, interruptible: false };
+                let serial = schedule(prompt, &points, rule);
+                let double = schedule(prompt, &points, StepRule { pipeline: true, ..rule });
+                let mut expanded = Vec::new();
+                let mut pairs = 0;
+                for plan in double {
+                    if plan.n == 2 * chunk {
+                        let (a, b) = split_double(plan, chunk);
+                        expanded.extend([a, b]);
+                        pairs += 1;
+                    } else {
+                        expanded.push(plan);
+                    }
+                }
+                assert_eq!(expanded, serial, "prompt {prompt} draft {draft}");
+                if let (Some(want), false) = (want_pairs, draft) {
+                    assert_eq!(pairs, want, "pairs of a {prompt}-token prompt");
+                }
+            }
+        }
+    }
 
     #[test]
     fn replay_preserves_encoder_chunks_and_short_final_dependencies() {

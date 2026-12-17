@@ -3424,6 +3424,24 @@ source = "src/prompt_lanes.rs"
 doc = "2 pairs two sessions' prompt chunks per step and issues layers 0–19 on separate CUDA streams; 1 keeps one chunk at a time."
 note = "Empty also means 1; other values fail Model::open. Setting it (any value) adds prompt_lanes to /metrics. Ledger: go-on failed, not promoted."
 
+[flags.WW_PROMPT_LANES_SAME_SESSION]
+group = "prefill"
+kind = "bool"
+default = "0 (off)"
+status = "experimental"
+source = "src/prompt_lanes.rs"
+doc = "With WW_PROMPT_LANES=2: a prompt step carries two consecutive chunks of one session (the WW_PIPELINE_PREFILL step rule) and runs them as prompt lanes A and B, chunk B one attention half behind chunk A. Chunk B uses its own indexer picks, rotary table and peer flash pages. Chunks that cannot pair run one after the other, as with the flag off."
+note = "Needs a boot with WW_PROMPT_LANES=2 (src/prompt_lanes.rs@@pub(crate) fn stage2_refusal(view: &dyn Fn(&str) -> Option<String>, boot_lanes: usize) -> Option<String> {@@): set to 1 without it fails the boot and is refused by /admin/flags. Runtime-switchable; read once per prompt step (src/model.rs@@fn same_session_now(&self) -> bool {@@). Not a prompt-numerics flag: the chunks keep the serial row split and arithmetic (bit identity is the gate). Design: docs/notes/prompt-lanes-threaded-2026-12-17.md."
+
+[flags.WW_PROMPT_LANES_THREADED]
+group = "prefill"
+kind = "bool"
+default = "0 (off)"
+status = "experimental"
+source = "src/prompt_lanes.rs"
+doc = "With WW_PROMPT_LANES=2: lane B of a prompt pair is issued from its own host thread. One issue baton serialises the engine; a lane hands it over while it waits for its router read-back or Engram rows and between halves, so one lane's host wait no longer stalls the other lane's issue."
+note = "Needs a boot with WW_PROMPT_LANES=2 (src/prompt_lanes.rs@@pub(crate) fn stage2_refusal(view: &dyn Fn(&str) -> Option<String>, boot_lanes: usize) -> Option<String> {@@). Runtime-switchable; read once per pair (src/prompt_lanes_forward.rs@@let mode = PairMode { same: false, threaded: prompt_lanes::threaded() };@@). The thread is a scoped thread per pair (no thread lives across steps). Issue order only: outputs unchanged by construction. Design: docs/notes/prompt-lanes-threaded-2026-12-17.md."
+
 [flags.WW_PROMPT_LOOKUP]
 group = "draft"
 kind = "bool"

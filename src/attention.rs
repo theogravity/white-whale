@@ -1198,6 +1198,29 @@ pub struct AttentionState {
     /// `WW_PEER_PAGES=1`: per compressed source, the peer's copy of its flash
     /// pages and how many rows it holds; lives for one prompt's prefill.
     peer_pages: HashMap<usize, PeerPages>,
+    /// Prompt lanes of one session (`WW_PROMPT_LANES_SAME_SESSION=1`,
+    /// docs/notes/prompt-lanes-threaded-2026-12-17.md §2): the other chunk's
+    /// copies of the caches that `select` / `device_freqs` / the peer pages
+    /// write at one layer and later layers of the group read. Swapped in
+    /// around lane B's attention (`swap_lane_local`); `None` everywhere else.
+    lane_local: Option<Box<LaneLocal>>,
+}
+
+/// The cross-layer caches of one chunk's attention (`AttentionState`
+/// fields of the same names). Two chunks of one session in flight at once
+/// each need their own: the indexer's picks are written at the source owner
+/// layer (2, 8, 14, 20, 24, ...) and read by the group's later layers, so a
+/// second chunk's owner layer issued in between would hand its selection to
+/// the first chunk (the 2026-11-30 `WW_PIPELINE_PREFILL` divergence at layer 3).
+#[derive(Default)]
+pub(crate) struct LaneLocal {
+    selected: Vec<Vec<i32>>,
+    picks: HashMap<i32, GpuBuffer>,
+    device_blocks: Option<GpuBuffer>,
+    width: usize,
+    freqs: HashMap<(i32, bool), (usize, usize, GpuBuffer)>,
+    blocks: Vec<Vec<usize>>,
+    peer_pages: HashMap<usize, PeerPages>,
 }
 
 /// A peer page store and the rows it holds; its bytes count against the
@@ -1221,6 +1244,34 @@ impl Drop for PeerPages {
 }
 
 impl AttentionState {
+    /// Exchange the chunk-local caches (indexer picks and selection, rotary
+    /// tables, peer flash pages) with the second set. Prompt lanes of one
+    /// session call it around lane B's attention half, so each chunk keeps
+    /// its own; calling it twice restores the first set. No CUDA call.
+    pub(crate) fn swap_lane_local(&mut self) {
+        let other = self.lane_local.get_or_insert_with(Default::default);
+        std::mem::swap(&mut self.selected, &mut other.selected);
+        std::mem::swap(&mut self.picks, &mut other.picks);
+        std::mem::swap(&mut self.device_blocks, &mut other.device_blocks);
+        std::mem::swap(&mut self.width, &mut other.width);
+        std::mem::swap(&mut self.freqs, &mut other.freqs);
+        std::mem::swap(&mut self.blocks, &mut other.blocks);
+        std::mem::swap(&mut self.peer_pages, &mut other.peer_pages);
+    }
+
+    /// Drop the second set (its device buffers free through the deferred,
+    /// all-stream fenced path like any attention buffer). After a session's
+    /// last paired chunk.
+    pub(crate) fn drop_lane_local(&mut self) {
+        self.lane_local = None;
+    }
+
+    /// Whether a second chunk-local set exists.
+    #[cfg(test)]
+    pub(crate) fn has_lane_local(&self) -> bool {
+        self.lane_local.is_some()
+    }
+
     /// Start a speculative target forward. The device ring retains the prior
     /// window and every tentative row until the caller commits an accepted prefix.
     pub fn begin_verify(&mut self, pos: usize, batch: usize) -> Result<()> {
@@ -5852,6 +5903,32 @@ mod tests {
     include!("attention_fast_v3_tests.rs");
     include!("attention_qkv_prep_tests.rs");
     use super::*;
+
+    /// Two chunks of one session in flight (`WW_PROMPT_LANES_SAME_SESSION`,
+    /// `WW_PIPELINE_PREFILL`): lane B's indexer selection, rotary tables and
+    /// peer pages are a second set. What one set holds is invisible from the
+    /// other, and swapping twice restores the first exactly (no CUDA call).
+    #[test]
+    fn lane_local_caches_are_a_separate_set() {
+        let mut s = AttentionState::default();
+        s.selected = vec![vec![1, 2]];
+        s.width = 7;
+        s.blocks = vec![vec![3]];
+        assert!(!s.has_lane_local());
+        s.swap_lane_local();
+        assert!(s.has_lane_local());
+        assert!(s.selected.is_empty() && s.width == 0 && s.blocks.is_empty(), "lane B starts with its own empty set");
+        s.selected = vec![vec![9]];
+        s.width = 3;
+        s.swap_lane_local();
+        assert_eq!((s.selected.clone(), s.width, s.blocks.clone()), (vec![vec![1, 2]], 7, vec![vec![3]]));
+        s.swap_lane_local();
+        assert_eq!((s.selected.clone(), s.width), (vec![vec![9]], 3));
+        s.swap_lane_local();
+        s.drop_lane_local();
+        assert!(!s.has_lane_local());
+        assert_eq!(s.width, 7, "dropping lane B's set keeps lane A's");
+    }
 
     #[test]
     fn attention_growth_retries_only_failed_malloc() {

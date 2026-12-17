@@ -2,11 +2,13 @@
 // Run tests/run_moe_pressure.sh PATH/TO/libwhitewhale.a. No device is opened.
 #include "../native/cpuexp.cu" // initialize its publisher without starting the CPU runtime
 #include "../native/moe_types.cuh"
+#include <atomic>
 #include <cassert>
 #include <cstdlib>
 #include <cublas_v2.h>
 #include <string>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -2233,7 +2235,37 @@ static void prompt_lanes_protocol() {
     const int before = drains;
     assert(ds_prompt_lanes_drain() == 0 && drains == before + 4 && device == 0);
     launch_log = nullptr; record_log = nullptr; wait_log = nullptr;
-    std::fprintf(stderr, "prompt lanes: stream protocol, publish fence, fenced slot free, lane tags, join, drain ok\n");
+
+    // Stage 2 (`WW_PROMPT_LANES_THREADED`, docs/notes/prompt-lanes-threaded-2026-12-17.md §4): each issuing
+    // thread enters its own lane once. The lane and its streams are thread-local, so two threads hold lanes A
+    // and B at the same time, each sees only its own streams and slot, and the main thread stays outside.
+    {
+        std::atomic<int> step{0};
+        cudaStream_t seen[2][2] = {};
+        int current[2] = {-2, -2}, slot_of[2] = {-2, -2}, nested[2] = {0, 0};
+        auto body = [&](int l) {
+            assert(ds_prompt_lane_enter(l) == 0);
+            step.fetch_add(1);
+            while (step.load() < 2) std::this_thread::yield(); // both lanes entered at once
+            for (int d = 0; d < 2; ++d) seen[l][d] = ds_capture_streams[d];
+            current[l] = ds_prompt_lane_current();
+            slot_of[l] = ds_prompt_lanes_test_slot();
+            nested[l] = ds_prompt_lane_enter(l ^ 1); // a thread holds one lane only
+            step.fetch_add(1);
+            while (step.load() < 4) std::this_thread::yield(); // neither left while the other read
+            ds_prompt_lane_exit();
+        };
+        std::thread ta(body, 0), tb(body, 1);
+        ta.join();
+        tb.join();
+        for (int l = 0; l < 2; ++l) {
+            assert(current[l] == l && slot_of[l] == l && nested[l] == cudaErrorInvalidValue);
+            for (int d = 0; d < 2; ++d) assert(seen[l][d] == lane[l][d]);
+        }
+        assert(ds_prompt_lane_current() == -1 && ds_capture_streams[0] == nullptr && ds_capture_streams[1] == nullptr);
+    }
+    std::fprintf(stderr, "prompt lanes: stream protocol, publish fence, fenced slot free, lane tags, join, drain, "
+                         "two issuing threads ok\n");
 }
 
 // ---- docs/notes/prompt-owner-rebalance-2026-12-08.md: stream/event protocols ----

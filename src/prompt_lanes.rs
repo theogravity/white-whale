@@ -63,6 +63,60 @@ pub(crate) fn configured() -> Result<Config> {
         .map_err(anyhow::Error::msg)
 }
 
+/// `WW_PROMPT_LANES_SAME_SESSION=1` (runtime flag; needs `WW_PROMPT_LANES=2`
+/// at boot): a prompt step carries two consecutive chunks of one session
+/// (the `WW_PIPELINE_PREFILL` step rule) and they run as lanes A and B
+/// (docs/notes/prompt-lanes-threaded-2026-12-17.md §3). Read once per prompt
+/// step (the step rule and the executor of that step).
+pub(crate) fn same_session() -> bool {
+    if let Some(on) = crate::runtime_flags::PROMPT_LANES_SAME_SESSION.flag() {
+        return on;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::env::var("WW_PROMPT_LANES_SAME_SESSION").as_deref() == Ok("1"))
+}
+
+/// `WW_PROMPT_LANES_THREADED=1` (runtime flag; needs `WW_PROMPT_LANES=2` at
+/// boot): a pair's lane B is issued from its own host thread under the issue
+/// baton (`runtime::lanes::Baton`, note §4). Read once per pair.
+pub(crate) fn threaded() -> bool {
+    if let Some(on) = crate::runtime_flags::PROMPT_LANES_THREADED.flag() {
+        return on;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::env::var("WW_PROMPT_LANES_THREADED").as_deref() == Ok("1"))
+}
+
+/// The runtime-flag condition (`runtime_flags::condition_refusal`) and the
+/// boot check: the two stage-2 switches act only on a boot that created lane
+/// B (`WW_PROMPT_LANES=2`).
+pub(crate) fn stage2_refusal(view: &dyn Fn(&str) -> Option<String>, boot_lanes: usize) -> Option<String> {
+    for name in ["WW_PROMPT_LANES_SAME_SESSION", "WW_PROMPT_LANES_THREADED"] {
+        if view(name).as_deref().map(str::trim) == Some("1") && boot_lanes != 2 {
+            return Some(format!("{name}=1 needs a boot with WW_PROMPT_LANES=2 (lane B's streams and objects exist only then)"));
+        }
+    }
+    None
+}
+
+/// Same-session pairs (`WW_PROMPT_LANES_SAME_SESSION`): may lane `lane` issue
+/// its attention half of `layer` now? Lane B's layer L reads what lane A's
+/// layer L wrote (window ring, compressed rows, index keys), so it waits for A
+/// to have issued it; lane A's layer L+1 waits for B's layer L, so attention
+/// halves alternate (A0 B0 A1 B1 ...) and every shared buffer sees one total
+/// order (note §3.2). `issued[l]` = attention halves lane `l` has issued;
+/// `gone[l]` = lane `l` failed or finished (never waited for).
+pub(crate) fn attention_ready(lane: usize, layer: usize, issued: [usize; 2], gone: [bool; 2]) -> bool {
+    let other = lane ^ 1;
+    if gone[other] {
+        return true;
+    }
+    // Lane A (0) at layer L needs B's L-1 (none at layer 0); lane B (1) at
+    // layer L needs A's L.
+    let need = if lane == 0 { layer } else { layer + 1 };
+    issued[other] >= need
+}
+
 /// Settings the two-lane path has not been audited with (each one adds a
 /// per-device singleton or a second issuing thread on the prompt path, or
 /// keeps device state that both lanes would write). `WW_PROMPT_LANES=2`
@@ -182,6 +236,13 @@ pub(crate) mod stats {
     static BOOT_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     static LANE_B_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     static LANE_B_PEAK: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    static SAME_SESSION_PAIRS: AtomicU64 = AtomicU64::new(0);
+    static SAME_SESSION_SERIAL: AtomicU64 = AtomicU64::new(0);
+    static THREADED_PAIRS: AtomicU64 = AtomicU64::new(0);
+    static BATON_HANDOFFS: AtomicU64 = AtomicU64::new(0);
+    static BATON_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    static UNLOCKED_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    static DEP_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
     pub(crate) fn enable(lanes: usize) {
         ENABLED.store(true, Relaxed);
@@ -205,6 +266,37 @@ pub(crate) mod stats {
         STEPS_TWO.fetch_add(1, Relaxed);
         PAIR_ROWS.fetch_add(rows as u64, Relaxed);
         PAIR_MS_SUM.fetch_add(elapsed.as_millis() as u64, Relaxed);
+    }
+    /// A same-session pair (two consecutive chunks of one session) ran.
+    pub(crate) fn same_session_pair() {
+        SAME_SESSION_PAIRS.fetch_add(1, Relaxed);
+    }
+    /// A same-session double step ran its two chunks one after the other
+    /// (not pairable, or admission refused).
+    pub(crate) fn same_session_serial() {
+        SAME_SESSION_SERIAL.fetch_add(1, Relaxed);
+    }
+    /// A pair was issued from two host threads.
+    pub(crate) fn threaded_pair() {
+        THREADED_PAIRS.fetch_add(1, Relaxed);
+    }
+    /// The issue baton changed hands (`runtime::lanes::Baton`).
+    pub(crate) fn baton_handoff() {
+        BATON_HANDOFFS.fetch_add(1, Relaxed);
+    }
+    /// Lane `lane` waited `us` for the baton while ready to issue.
+    pub(crate) fn baton_wait(lane: usize, us: u64) {
+        BATON_WAIT_US[lane & 1].fetch_add(us, Relaxed);
+    }
+    /// Lane `lane` spent `us` in a host wait with the baton released (router
+    /// read-back, Engram rows).
+    pub(crate) fn unlocked_wait(lane: usize, us: u64) {
+        UNLOCKED_WAIT_US[lane & 1].fetch_add(us, Relaxed);
+    }
+    /// Lane `lane` waited `us` for the other lane's attention half
+    /// (same-session order, `attention_ready`).
+    pub(crate) fn dep_wait(lane: usize, us: u64) {
+        DEP_WAIT_US[lane & 1].fetch_add(us, Relaxed);
     }
     /// A chunk ran alone in a two-lane engine (odd one out, not pairable,
     /// admission refused).
@@ -255,6 +347,18 @@ pub(crate) mod stats {
         pub fenced_slot_frees: u64,
         pub lane_tag_violations: u64,
         pub enter_refusals: u64,
+        /// Stage 2 (`WW_PROMPT_LANES_SAME_SESSION`, `WW_PROMPT_LANES_THREADED`):
+        /// same-session pairs, same-session double steps run serially,
+        /// pairs issued from two threads, baton hand-overs, and per lane the
+        /// time waiting for the baton, in released host waits and waiting
+        /// for the other lane's attention half (µs).
+        pub same_session_pairs: u64,
+        pub same_session_serial: u64,
+        pub threaded_pairs: u64,
+        pub baton_handoffs: u64,
+        pub baton_wait_us: [u64; 2],
+        pub unlocked_wait_us: [u64; 2],
+        pub dep_wait_us: [u64; 2],
     }
 
     pub(crate) fn stats() -> Option<Stats> {
@@ -279,6 +383,13 @@ pub(crate) mod stats {
             fenced_slot_frees: native[6],
             lane_tag_violations: native[5],
             enter_refusals: native[7],
+            same_session_pairs: SAME_SESSION_PAIRS.load(Relaxed),
+            same_session_serial: SAME_SESSION_SERIAL.load(Relaxed),
+            threaded_pairs: THREADED_PAIRS.load(Relaxed),
+            baton_handoffs: BATON_HANDOFFS.load(Relaxed),
+            baton_wait_us: load2(&BATON_WAIT_US),
+            unlocked_wait_us: load2(&UNLOCKED_WAIT_US),
+            dep_wait_us: load2(&DEP_WAIT_US),
         })
     }
 }
@@ -327,6 +438,41 @@ pub(crate) fn admission_bytes(lane_a: [usize; 2], lane_b: [usize; 2]) -> [usize;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_session_attention_order_alternates() {
+        let ready = |lane, layer, issued, gone| attention_ready(lane, layer, issued, gone);
+        // A0 needs nothing; B0 needs A0; A1 needs B0; B1 needs A1.
+        assert!(ready(0, 0, [0, 0], [false; 2]));
+        assert!(!ready(1, 0, [0, 0], [false; 2]));
+        assert!(ready(1, 0, [1, 0], [false; 2]));
+        assert!(!ready(0, 1, [1, 0], [false; 2]));
+        assert!(ready(0, 1, [1, 1], [false; 2]));
+        assert!(!ready(1, 1, [1, 1], [false; 2]));
+        // A lane that is gone (failed or finished) is never waited for.
+        assert!(ready(1, 7, [2, 0], [true, false]));
+        assert!(ready(0, 9, [0, 1], [false, true]));
+    }
+
+    #[test]
+    fn stage2_switches_need_two_lanes_at_boot() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
+        };
+        for name in ["WW_PROMPT_LANES_SAME_SESSION", "WW_PROMPT_LANES_THREADED"] {
+            let on: &'static [(&str, &str)] = if name.ends_with("SESSION") {
+                &[("WW_PROMPT_LANES_SAME_SESSION", "1")]
+            } else {
+                &[("WW_PROMPT_LANES_THREADED", "1")]
+            };
+            let why = stage2_refusal(&env(on), 1).expect("refused on a one-lane boot");
+            assert!(why.contains(name) && why.contains("WW_PROMPT_LANES=2"), "{why}");
+            assert_eq!(stage2_refusal(&env(on), 2), None);
+        }
+        // Off or unset is always fine.
+        assert_eq!(stage2_refusal(&env(&[("WW_PROMPT_LANES_THREADED", "0")]), 1), None);
+        assert_eq!(stage2_refusal(&env(&[]), 1), None);
+    }
     use crate::model::prompt_order::{Order, Scheduler};
 
     #[test]

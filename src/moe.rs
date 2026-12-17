@@ -1583,6 +1583,23 @@ impl RouterRead {
     }
 }
 
+/// `WW_PROMPT_LANES_THREADED=1`: on a threaded prompt lane, wait for this
+/// device's router read-back with the issue baton released, so the other
+/// lane issues meanwhile (`runtime::lanes::wait_unlocked`); `scores` then
+/// finds the event complete. Everywhere else nothing happens here.
+fn router_wait_released(rt: &mut Runtime) -> Result<()> {
+    if !crate::runtime::lanes::on_threaded_lane() {
+        return Ok(());
+    }
+    let ready = rt.moe_cache.device(rt.device)?.router.ready;
+    if ready.is_null() {
+        return Ok(());
+    }
+    crate::decode_graph::host_sync(crate::decode_graph::HostSync::RouteReadBack)?;
+    let code = crate::runtime::lanes::wait_unlocked(rt, || unsafe { ds_moe_router_wait(ready) });
+    cuda(code)
+}
+
 /// `WW_UPLOAD_STREAM=attn,route`, `forward`'s decode branches: the read-back
 /// of an arena slice (`packed` / `logits`) runs on the copy stream, so a
 /// return between its start and the host wait (`scores`) must not let the
@@ -9641,8 +9658,9 @@ fn forward<const E: usize, const K: usize>(
         let t = crate::runtime::phase::start();
         let shared_out = shared(rt, &base, x, batch)?;
         crate::runtime::phase::add(crate::runtime::phase::SHARED, t);
-        let read = &rt.moe_cache.device(rt.device)?.router;
         let t = crate::runtime::phase::start();
+        router_wait_released(rt)?;
+        let read = &rt.moe_cache.device(rt.device)?.router;
         let packed_host = read.scores(batch * K * 2)?;
         RouterDrain::disarm(drain);
         crate::runtime::phase::add(crate::runtime::phase::ROUTER_WAIT, t);
@@ -9663,10 +9681,11 @@ fn forward<const E: usize, const K: usize>(
         let t = crate::runtime::phase::start();
         let shared_out = shared(rt, &base, x, batch)?;
         crate::runtime::phase::add(crate::runtime::phase::SHARED, t);
-        let read = &rt.moe_cache.device(rt.device)?.router;
         let t = crate::runtime::phase::start();
         let scores = {
             let _r = crate::runtime::phase::range(c"router_wait");
+            router_wait_released(rt)?;
+            let read = &rt.moe_cache.device(rt.device)?.router;
             read.scores(logits.len())?
         };
         RouterDrain::disarm(drain);

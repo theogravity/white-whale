@@ -87,13 +87,14 @@ The indexer runs only at the source owner layers and its result is reused by the
 - Chunk A gets `skip_decoder = true`, as its serial run does (`skip_replay_chunk`: the next chunk follows with
   ≥ 128 rows). Chunk B gets the step's own decision (128-row decoder tail before a store point).
 - Store points cut steps, so a prefix store never falls inside a pair; it runs in `prefill_prepare` before it.
-- Pairs per prompt (checkpoints at chunk × 2^k, `last_compute`, `last_prefix`; chunk 12288):
+- Pairs per prompt (checkpoints at chunk × 2^k, `last_compute`, `last_prefix`; chunk 12288; the cold-prompt
+  fixtures of session cmp-1214, seed set a; checked by `same_session_double_steps_split_into_the_serial_chunks`):
 
-| Prompt | Full chunks | Paired | Pairs |
+| Prompt (tokens) | Full chunks | Paired | Pairs |
 |---|---:|---:|---:|
-| 60k | 5 | 2 | 1 (24,576–49,152) |
-| 196k | 16 | 14 | 7 |
-| 505k | 41 | 38 | 19 |
+| 60k (60,050) | 4 | 2 | 1 (24,576–49,152) |
+| 196k (195,738) | 15 | 12 | 6 |
+| 505k (504,976) | 41 | 38 | 19 |
 
 - In a step with several prefilling sessions, a same-session double is never paired across sessions (its rows would
   change GEMM shapes); it runs as its own pair.
@@ -171,10 +172,10 @@ derating by a third gives ~0.87. Per prompt (chunk times from the r78 profile, 0
 | Prompt | Pairs | Saved, simulated | Saved, derated | TTFT today | Expected |
 |---|---:|---:|---:|---:|---:|
 | 60k | 1 | 0.35–0.40 s | ~0.24 s | 4.57 s | 4.2–4.3 s (−5 to −8 %) |
-| 196k | 7 | 2.5–2.9 s | ~1.8 s | 14.71 s | 11.8–12.9 s (−12 to −20 %) |
+| 196k | 6 | 2.1–2.5 s | ~1.6 s | 14.71 s | 12.2–13.1 s (−11 to −17 %) |
 | 505k | 19 | 7.5–8.7 s | ~5.5 s | 39.59 s | 31–34 s (−14 to −22 %) |
 
-- The 60k prompt cannot reach the 10 % win bar: only 2 of its 5 full chunks can pair (store points at 12,288 and
+- The 60k prompt cannot reach the 10 % win bar: only 2 of its 4 full chunks can pair (store points at 12,288 and
   24,576). 196k and 505k can.
 - The six-client prime (the fallback measurement, cross-session pairs) keeps the stage-1 estimate: −25 to −35 s of
   ~204 s.

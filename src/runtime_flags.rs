@@ -536,6 +536,11 @@ pub(crate) fn condition_refusal(
     if let Some(why) = prompt_order_refusal(view, &boot) {
         return Some(why);
     }
+    // Prompt lanes stage 2: only on a boot that created lane B.
+    let boot_lanes = boot("WW_PROMPT_LANES").and_then(|v| crate::model::prompt_lanes::parse(Some(v.as_str())).ok()).unwrap_or(1);
+    if let Some(why) = crate::model::prompt_lanes::stage2_refusal(view, boot_lanes) {
+        return Some(why);
+    }
     // The fast tokenizer exists only when the boot could build it for its tokenizer.json.
     if let Some(why) = crate::tokenizer_mode::refusal(view("WW_TOKENIZER").as_deref()) {
         return Some(why);
@@ -613,6 +618,10 @@ pub(crate) static SPLIT_ARGMAX: Override = Override::new();
 pub(crate) static CONFIDENCE_THRESHOLD: Override = Override::new();
 pub(crate) static CONFIDENCE_BATCH_DELTA: Override = Override::new();
 pub(crate) static STEP_TIMING: Override = Override::new();
+/// `WW_PROMPT_LANES_SAME_SESSION` / `WW_PROMPT_LANES_THREADED`
+/// (src/prompt_lanes.rs `same_session`, `threaded`).
+pub(crate) static PROMPT_LANES_SAME_SESSION: Override = Override::new();
+pub(crate) static PROMPT_LANES_THREADED: Override = Override::new();
 /// `WW_TREE_LOWCONF*` (src/spec_tree.rs): on/off, width, depth, and the
 /// score bound (`f32::to_bits`, or `spec_tree::MAX_CONF_UNSET`).
 pub(crate) static TREE_LOWCONF: Override = Override::new();
@@ -902,7 +911,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 103] = [
+pub(crate) static FLAGS: [Flag; 105] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1116,6 +1125,12 @@ pub(crate) static FLAGS: [Flag; 103] = [
     // Observability: host timers only (the hop-fusion device timing stays boot-only).
     Flag { name: "WW_STEP_TIMING", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&STEP_TIMING), idle_only: false },
+    // Prompt lanes stage 2 (docs/notes/prompt-lanes-threaded-2026-12-17.md):
+    // read once per prompt step / pair; need a boot with WW_PROMPT_LANES=2.
+    Flag { name: "WW_PROMPT_LANES_SAME_SESSION", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&PROMPT_LANES_SAME_SESSION), idle_only: false },
+    Flag { name: "WW_PROMPT_LANES_THREADED", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&PROMPT_LANES_THREADED), idle_only: false },
     // ---- docs/notes/runtime-flags-2026-12-11.md --------------------------
     // Confidence gate policy: the gate is rebuilt per draft call
     // (`Gate::configured`); the parsed policy is republished at adoption.

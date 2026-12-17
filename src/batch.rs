@@ -40,8 +40,22 @@ pub(crate) fn reset_target_batch_stats() {
 /// peer GPU's expert work of one chunk overlaps the owner's attention of the
 /// other and the host's router waits overlap queued kernels.
 pub(crate) fn pipeline_prefill() -> bool {
+    #[cfg(test)]
+    match FORCE_PIPELINE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => return false,
+        2 => return true,
+        _ => {}
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::env::var("WW_PIPELINE_PREFILL").as_deref() == Ok("1"))
+}
+
+/// Test hook: 0 = the environment, 1 = `WW_PIPELINE_PREFILL` off, 2 = on.
+#[cfg(test)]
+static FORCE_PIPELINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+#[cfg(test)]
+pub(crate) fn force_pipeline_for_test(on: Option<bool>) {
+    FORCE_PIPELINE.store(on.map_or(0, |on| if on { 2 } else { 1 }), std::sync::atomic::Ordering::Relaxed);
 }
 
 pub(super) fn decode_pipeline() -> bool {
@@ -91,6 +105,45 @@ fn attend(
         })
         .collect::<Vec<_>>();
     attention::forward_group(rt, layer, x, &mut spans)
+}
+
+/// `WW_PIPELINE_PREFILL`: chunk B of a two-chunk step runs its attention
+/// with the session's second chunk-local set (`AttentionState::swap_lane_local`).
+/// Tests can turn the swap off (`shared_picks_for_test`) to reproduce the
+/// 2026-11-30 divergence.
+struct LaneB(bool);
+impl LaneB {
+    fn enter(cache: &mut attention::AttentionState) -> Self {
+        let on = !shared_picks();
+        if on {
+            cache.swap_lane_local();
+        }
+        Self(on)
+    }
+    fn leave(self, cache: &mut attention::AttentionState) {
+        if self.0 {
+            cache.swap_lane_local();
+        }
+    }
+}
+
+#[cfg(test)]
+static SHARED_PICKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Test hook: `true` = the pre-2026-12-17 behaviour (both chunks share one
+/// set of indexer picks).
+#[cfg(test)]
+pub(crate) fn shared_picks_for_test(on: bool) {
+    SHARED_PICKS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+fn shared_picks() -> bool {
+    #[cfg(test)]
+    {
+        SHARED_PICKS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
 }
 
 impl Model {
@@ -649,14 +702,17 @@ impl Model {
             };
             if layer + 1 == attention::FIRST_LOCAL_DECODER {
                 let retain = if skip_decoder { 0 } else { 128 };
-                attention::write_last_source(
+                let lane_b = LaneB::enter(item.cache);
+                let written = attention::write_last_source(
                     &mut self.rt,
                     item.cache,
                     pos_b,
                     rows_b,
                     &x_b,
                     retain,
-                )?;
+                );
+                lane_b.leave(item.cache);
+                written?;
                 if retain == 0 {
                     break;
                 }
@@ -671,7 +727,12 @@ impl Model {
             let t = crate::runtime::phase::start();
             let y_b = {
                 let _r = crate::runtime::phase::range(c"attention");
-                attention::forward_dev(&mut self.rt, item.cache, layer, pos_b, &x_b, rows_b)?
+                // B's own indexer picks, rotary table and peer pages: A's later
+                // layers of the group read A's (the 2026-11-30 divergence).
+                let lane_b = LaneB::enter(item.cache);
+                let y = attention::forward_dev(&mut self.rt, item.cache, layer, pos_b, &x_b, rows_b);
+                lane_b.leave(item.cache);
+                y?
             };
             crate::runtime::phase::add(crate::runtime::phase::ATTENTION, t);
             self.rt
@@ -1295,6 +1356,92 @@ mod tests {
     /// CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 WW_TEST_PACK=<pack> \
     ///   cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
     ///   cuda_prefill_copy_hide_matches -- --ignored --nocapture
+    /// `cuda_pipeline_prefill_selection` (GPU agent; weights pack): locates the
+    /// 2026-11-30 `WW_PIPELINE_PREFILL` divergence
+    /// (docs/notes/prompt-lanes-threaded-2026-12-17.md §2). One prompt with two
+    /// double steps, four arms on one model: serial, pipelined with the old
+    /// shared indexer picks, pipelined with lane B's own set, serial. The two
+    /// serial arms must agree; the per-lane arm must equal them bit for bit
+    /// (KV snapshot at every checkpoint, first tokens); the shared arm is
+    /// expected to differ and its result is reported, not asserted (it was
+    /// the defect). Run with `WW_ACT_TRACE=1` and keep stderr for the
+    /// per-layer traces (labels `A attention layer N` / `B attention layer N`
+    /// in the pipelined arms, `attention layer N` in the serial ones):
+    ///   set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR
+    ///   env -u SHELLOPTS bash tools/test_gpu.sh cuda_pipeline_prefill_selection -- --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
+    fn cuda_pipeline_prefill_selection() -> Result<()> {
+        use crate::prefix::PrefixCache;
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        ensure!(
+            crate::env::var("WW_PROMPT_LANES").map_or(true, |v| v != "2"),
+            "run without WW_PROMPT_LANES=2 (the old two-chunk path)"
+        );
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = crate::env::int_or("WW_LANES_TEST_CHUNK", 12288) as usize;
+        let chunks = crate::env::int_or("WW_LANES_TEST_CHUNKS", 6) as usize;
+        let mut model = Model::open(&pack, &tok, [0, 1], 131072, chunk)?;
+        let text: String = (0..12000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = chunks * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>)>);
+        let mut arm = |label: &str, pipeline: bool, shared: bool| -> Result<Arm> {
+            eprintln!("act-trace arm {label}");
+            super::force_pipeline_for_test(Some(pipeline));
+            super::shared_picks_for_test(shared);
+            let fresh = PrefixCache::new(&pack, chunk, 131072)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let mut session = model.start_request(ids.clone(), 4, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _)| *p == pos) {
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?));
+                }
+            }
+            Ok((tokens, snapshots))
+        };
+        let serial = arm("serial", false, false);
+        let shared = arm("pipeline-shared", true, true);
+        let lanes = arm("pipeline-lane-local", true, false);
+        let serial2 = arm("serial2", false, false);
+        super::force_pipeline_for_test(None);
+        super::shared_picks_for_test(false);
+        let (serial, shared, lanes, serial2) = (serial?, shared?, lanes?, serial2?);
+        ensure!(serial == serial2, "the two serial arms differ: the harness is not deterministic");
+        ensure!(!serial.1.is_empty(), "no checkpoint compared");
+        let first_diff = |x: &Arm| x.1.iter().zip(&serial.1).find(|(a, b)| a != b).map(|(a, _)| a.0);
+        eprintln!(
+            "pipeline selection: shared picks: tokens {} first differing checkpoint {:?}; lane-local picks: tokens {} first differing checkpoint {:?}",
+            if shared.0 == serial.0 { "equal" } else { "differ" },
+            first_diff(&shared),
+            if lanes.0 == serial.0 { "equal" } else { "differ" },
+            first_diff(&lanes),
+        );
+        ensure!(lanes.1.len() == serial.1.len() && first_diff(&lanes).is_none(), "lane-local picks: KV differs from serial");
+        ensure!(lanes.0 == serial.0, "lane-local picks: tokens differ: {:?} vs {:?}", lanes.0, serial.0);
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
     fn cuda_prefill_copy_hide_matches() -> Result<()> {
