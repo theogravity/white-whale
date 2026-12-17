@@ -862,7 +862,7 @@ mod tests {
         );
         ensure!(crate::env::var("WW_PROMPT_LANES").as_deref() == Ok("2"), "set WW_PROMPT_LANES=2");
         ensure!(
-            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
             "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
         );
         let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
@@ -987,7 +987,7 @@ mod tests {
         );
         ensure!(crate::env::var("WW_PROMPT_LANES").as_deref() == Ok("2"), "set WW_PROMPT_LANES=2");
         ensure!(
-            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
             "unset WW_PREFIX_DIR: a disk prefix would let the later arm restore"
         );
         let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);

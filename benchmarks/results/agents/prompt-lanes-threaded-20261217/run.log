@@ -1,0 +1,13 @@
+2026-12-17T14:44:24-08:00 GPU job lock busy
+2026-12-17T14:47:24-08:00 session start (pid 2730132); Xid 0; power cap 225000000; /home free  926G
+2026-12-17T14:47:24-08:00 stage DOWN
+2026-12-17T14:47:24-08:00 tools/ww down
+2026-12-17T14:47:33-08:00 tools/ww down rc=0
+2026-12-17T14:47:33-08:00 stage SH:gpu_tests.sh all
+2026-12-17T14:48:44-08:00 divergence rc=101 in 71 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:48:54-08:00 same rc=101 in 10 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:49:24-08:00 cross rc=101 in 30 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:49:24-08:00 gpu tests done rc=1; Xid 0
+2026-12-17T14:49:24-08:00 SH:gpu_tests.sh all rc=1
+2026-12-17T14:49:24-08:00 ATTENTION: SH:gpu_tests.sh all rc=1 (queue moved to queue.held)
+2026-12-17T14:49:24-08:00 queue empty: waiting (up to 5400s)

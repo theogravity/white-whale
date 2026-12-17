@@ -1,0 +1,4 @@
+2026-12-17T14:48:44-08:00 divergence rc=101 in 71 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:48:54-08:00 same rc=101 in 10 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:49:24-08:00 cross rc=101 in 30 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
+2026-12-17T14:49:24-08:00 gpu tests done rc=1; Xid 0

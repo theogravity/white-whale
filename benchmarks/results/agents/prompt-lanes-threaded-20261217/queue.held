@@ -1,0 +1,6 @@
+SH:pairs.sh P
+SH:nsys.sh
+SH:cold.sh C1 white-whale:latest
+SH:coldx.sh X white-whale:2493dc9 WW_PROMPT_LANES=2 WW_PROMPT_LANES_SAME_SESSION=1 WW_PROMPT_LANES_THREADED=1
+SH:coldc.sh C2 white-whale:2493dc9
+END
