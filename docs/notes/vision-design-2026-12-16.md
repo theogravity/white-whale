@@ -128,23 +128,33 @@ Each unit has one purpose and a narrow interface. New code lives in `src/vision/
 
 ## 7. Errors
 
-Every client-side image failure is a 400. OpenAI and Responses bodies carry a machine-readable `code` and the block's
-path in `param` (`messages[3].content[1]`, `input[2].content[0]`); the Anthropic body has no code field, so the code
-and path are appended to the message (`(code: invalid_image_url, at messages[3].content[1])`). Added after review on
-2026-12-16 (user request); OpenAI uses the same codes for images, vLLM answers 422 for a failed fetch where the engine
-keeps 400.
+Clients resend the whole conversation every turn, so a per-image failure must not fail the request: the image is
+replaced by text and the failure is relayed (user requirement, 2026-12-16; vLLM rejects the request each time
+instead). Request-level failures stay 400s. OpenAI and Responses bodies carry a machine-readable `code` and the
+block's path in `param` (`messages[3].content[1]`, `input[2].content[0]`); the Anthropic body has no code field, so
+the code and path are appended to the message. vLLM answers 422 for a failed fetch; the engine keeps 400.
 
-| Condition | Status | `code` |
+| Condition | Default (`WW_IMAGE_ON_ERROR=placeholder`) | `code` |
 |---|---|---|
-| Undecodable bytes, unsupported or unrecognised format, empty image | 400 | `invalid_image_format` |
-| Over `WW_IMAGE_MAX_PIXELS` or `WW_IMAGE_MAX_MIB` (header, content length or read cap) | 400 | `image_too_large` |
+| Undecodable bytes, unsupported or unrecognised format, empty image | Substituted, warned | `invalid_image_format` |
+| Over `WW_IMAGE_MAX_PIXELS` or `WW_IMAGE_MAX_MIB` (header, content length or read cap) | Substituted, warned | `image_too_large` |
+| URL refused by policy (`WW_IMAGE_URL_FETCH=0`, host outside `WW_IMAGE_URL_DOMAINS` on any redirect hop, `file://` outside `WW_IMAGE_LOCAL_PATH`), unsupported source (Responses `file_id`, non-base64 data URL, unknown scheme), fetch failure (DNS, TLS, timeout, non-2xx, oversize response) | Substituted, warned | `invalid_image_url` |
 | More than `WW_IMAGE_MAX_PER_REQUEST` images | 400 | `too_many_images` |
-| URL refused by policy (`WW_IMAGE_URL_FETCH=0`, host outside `WW_IMAGE_URL_DOMAINS` on any redirect hop, `file://` outside `WW_IMAGE_LOCAL_PATH`), unsupported source (Responses `file_id`, non-base64 data URL, unknown scheme) | 400 | `invalid_image_url` |
-| Fetch failure: DNS, TLS, timeout, non-2xx, oversize response | 400 | `invalid_image_url` |
 | Literal `<｜deepseek_image｜>` in a text field (the reference's rule) | 400 | `invalid_image_placeholder` |
 | Expanded spans overflow the window | 400 | `context_length_exceeded` (existing path) |
 | `WW_VISION=0` | 200: images become the text placeholder as today; `/metrics` `vision.enabled` false | — |
 | Encoder failure at run time (CUDA error) | 500 `api_error`, the existing chunk-failure path | — |
+
+Substitution and relay:
+
+| Part | Detail |
+|---|---|
+| Prompt text | `[image could not be processed: <code>: <reason>]` in the block's place, ordinary text, no span; the reason is deterministic for the same input and settings, so the prefix cache stays stable across turns |
+| Header | `X-White-Whale-Image-Warnings: <n>` on every response of the request (known before streaming starts) |
+| Body | Non-streaming: top-level `warnings: [{code, param, message}]` on all three wires (SDKs ignore unknown top-level fields) |
+| Stream | One SSE comment line per warning before the first event (`: white-whale warning ...`); SSE parsers ignore comments |
+| Log and metrics | One log line per failed image; `/metrics` `vision.failures`, `vision.substituted` |
+| `WW_IMAGE_ON_ERROR=reject` | Every per-image failure is a 400 with its code and param (vLLM-like) |
 
 ## 8. Tests and validation
 
