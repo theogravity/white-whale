@@ -8091,9 +8091,13 @@ pub(crate) mod route_capture {
     static ARMED: Mutex<Option<usize>> = Mutex::new(None);
     static CALLS: Mutex<Vec<Call>> = Mutex::new(Vec::new());
 
+    /// Arm `Some(layer)`: drop earlier calls and capture that layer from now on. `None`: stop capturing and keep
+    /// what was captured for `take` (a disarm that cleared it lost every call, review of V3).
     pub(crate) fn arm(layer: Option<usize>) {
+        if layer.is_some() {
+            CALLS.lock().unwrap().clear();
+        }
         *ARMED.lock().unwrap() = layer;
-        CALLS.lock().unwrap().clear();
     }
     pub(crate) fn take() -> Vec<Call> {
         std::mem::take(&mut CALLS.lock().unwrap())
@@ -8870,6 +8874,26 @@ pub fn prefetch_issue(rt: &mut Runtime, layer: usize) -> Result<()> {
         result?;
     }
     Ok(())
+}
+
+/// `forward`'s host router (the overlapped read-back and the synchronous one): `routes_vl` on the call's logits.
+/// Test builds record the call for `route_capture` here, the one point every host-routed FFN call passes.
+fn host_router<const E: usize, const K: usize>(
+    layer: Layer,
+    logits: &[f32],
+    bias: &[f32],
+    image: Option<ImageBias<'_>>,
+    batch: usize,
+    parallel: bool,
+) -> Result<Vec<Route>> {
+    let routes = routes_vl::<E, K>(logits, bias, image, batch, parallel)?;
+    #[cfg(test)]
+    if route_capture::wants(layer) {
+        route_capture::record(logits.to_vec(), routes.clone(), batch);
+    }
+    #[cfg(not(test))]
+    let _ = layer;
+    Ok(routes)
 }
 
 /// The GPU prompt router's top-k of `batch` rows of `logits` into `packed`: `ds_moe_route_topk`, or, when the call's
@@ -9650,23 +9674,19 @@ fn forward<const E: usize, const K: usize>(
         let t = crate::runtime::phase::start();
         let routes = {
             let _r = crate::runtime::phase::range(c"routes");
-            routes_vl::<E, K>(scores, &bias, image_bias, batch, parallel_router)?
+            host_router::<E, K>(layer, scores, &bias, image_bias, batch, parallel_router)?
         };
         crate::runtime::phase::add(crate::runtime::phase::ROUTES, t);
         (routes, shared_out)
     } else {
         let logits_host = rt.to_host(&logits)?;
         stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
-        let routes = routes_vl::<E, K>(&logits_host, &bias, image_bias, batch, parallel_router)?;
+        let routes = host_router::<E, K>(layer, &logits_host, &bias, image_bias, batch, parallel_router)?;
         (routes, shared(rt, &base, x, batch)?)
     };
     // Every branch above staged it; a path added later still stages before
     // the consumer below looks for the early copy.
     stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
-    #[cfg(test)]
-    if !use_gpu_router && route_capture::wants(layer) {
-        route_capture::record(rt.to_host(&logits)?, routes.clone(), batch);
-    }
     if let Layer::Backbone(index) = layer {
         expert_stats::record(index, routes.iter().map(|r| r.expert), rt.target_prefill);
     }
@@ -12157,6 +12177,25 @@ mod tests {
         let none = vec![0u8; rows];
         assert_eq!(route_rows::<EXPERTS, TOP_K>(&logits, &bias, Some((&bias_vl, &none)), rows, false, false).unwrap(), plain);
         assert!(route_rows::<EXPERTS, TOP_K>(&logits, &bias, Some((&bias_vl, &none[1..])), rows, false, false).is_err());
+    }
+
+    /// The route capture of the vision GPU tests: the host router records an armed backbone layer's calls, other
+    /// layers and disarmed calls are not recorded, and disarming keeps the capture for `take`.
+    #[test]
+    fn the_host_router_reaches_the_route_capture() {
+        let rows = 3;
+        let logits: Vec<f32> = (0..rows * EXPERTS).map(|i| (i % 11) as f32 / 4. - 1.).collect();
+        let bias = vec![0f32; EXPERTS];
+        route_capture::arm(Some(3));
+        let routes = host_router::<EXPERTS, TOP_K>(Layer::Backbone(3), &logits, &bias, None, rows, false).unwrap();
+        host_router::<EXPERTS, TOP_K>(Layer::Backbone(4), &logits, &bias, None, rows, false).unwrap();
+        route_capture::arm(None);
+        host_router::<EXPERTS, TOP_K>(Layer::Backbone(3), &logits, &bias, None, rows, false).unwrap();
+        let calls = route_capture::take();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].batch, calls[0].logits.len()), (rows, logits.len()));
+        assert_eq!(calls[0].routes, routes.iter().map(|r| (r.token, r.expert, r.weight)).collect::<Vec<_>>());
+        assert!(route_capture::take().is_empty());
     }
 
     #[test]
