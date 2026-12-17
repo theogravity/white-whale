@@ -53,6 +53,9 @@ pub struct Policy {
     pub max_pixels: u64,
     /// `WW_IMAGE_MAX_MIB` in bytes; None = no cap on the raw bytes (default).
     pub max_bytes: Option<u64>,
+    /// `WW_IMAGE_URL_INSECURE_TLS` (default 0): `https` image fetches accept invalid certificates
+    /// (self-signed, expired, another host's). Plain `http` is unaffected.
+    pub insecure_tls: bool,
 }
 
 impl Default for Policy {
@@ -66,6 +69,7 @@ impl Default for Policy {
             max_per_request: DEFAULT_MAX_PER_REQUEST,
             max_pixels: DEFAULT_MAX_PIXELS,
             max_bytes: None,
+            insecure_tls: false,
         }
     }
 }
@@ -82,7 +86,12 @@ impl Policy {
                     .with_context(|| format!("WW_IMAGE_LOCAL_PATH={p:?} is not an existing directory"))?,
             ),
         };
+        let insecure_tls = crate::env::bool01_or("WW_IMAGE_URL_INSECURE_TLS", false);
+        if insecure_tls {
+            eprintln!("warning: image URL fetch accepts invalid TLS certificates (WW_IMAGE_URL_INSECURE_TLS=1)");
+        }
         Ok(Self {
+            insecure_tls,
             enabled: crate::env::bool01_or("WW_VISION", true),
             url_fetch: crate::env::bool01_or("WW_IMAGE_URL_FETCH", true),
             url_domains: parse_domains(&crate::env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
@@ -225,6 +234,15 @@ fn host_allowed(domains: &[String], url: &reqwest::Url) -> bool {
     domains.is_empty() || url.host_str().is_some_and(|h| domains.iter().any(|d| d.eq_ignore_ascii_case(h)))
 }
 
+/// The fetch client's settings from the policy: the timeout and, with `WW_IMAGE_URL_INSECURE_TLS=1`,
+/// no certificate or host-name verification.
+fn client_builder(policy: &Policy) -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder()
+        .timeout(policy.fetch_timeout)
+        .danger_accept_invalid_certs(policy.insecure_tls)
+        .danger_accept_invalid_hostnames(policy.insecure_tls)
+}
+
 /// `http(s)`: fetched with redirects followed (each hop checked against the domain list), within
 /// `WW_IMAGE_FETCH_TIMEOUT_S`, the body capped by `WW_IMAGE_MAX_MIB` when set.
 fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
@@ -241,8 +259,7 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     let domains = policy.url_domains.clone();
     let hop_refused = Arc::new(AtomicBool::new(false));
     let flag = hop_refused.clone();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(policy.fetch_timeout)
+    let client = client_builder(policy)
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 10 {
                 attempt.error("too many redirects")
@@ -498,6 +515,8 @@ pub mod stats {
     pub struct Vision {
         /// `WW_VISION`.
         pub enabled: bool,
+        /// `WW_IMAGE_URL_INSECURE_TLS`: `https` fetches skip certificate verification.
+        pub insecure_tls: bool,
         /// Images of admitted (non-counting) requests, and the prompt positions their spans took.
         pub images: u64,
         pub image_tokens: u64,
@@ -509,9 +528,10 @@ pub mod stats {
         pub decode_ms_total: f64,
     }
 
-    pub fn stats(enabled: bool) -> Vision {
+    pub fn stats(enabled: bool, insecure_tls: bool) -> Vision {
         Vision {
             enabled,
+            insecure_tls,
             images: IMAGES.load(Ordering::Relaxed),
             image_tokens: IMAGE_TOKENS.load(Ordering::Relaxed),
             failures: FAILURES.load(Ordering::Relaxed),

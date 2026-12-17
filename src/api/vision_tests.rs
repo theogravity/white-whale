@@ -186,6 +186,7 @@ async fn metrics_report_the_vision_block() {
     let m = call(Engine::default(), "GET", "/metrics", None, true).await.json();
     let v = &m["vision"];
     assert_eq!(v["enabled"], true, "{v}");
+    assert_eq!(v["insecure_tls"], false, "{v}");
     // Process-wide counters: other tests add to them concurrently.
     assert!(v["images"].as_u64().unwrap() >= 1 && v["image_tokens"].as_u64().unwrap() >= span_len() as u64, "{v}");
     for k in ["failures", "url_refused"] {

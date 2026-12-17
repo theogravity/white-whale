@@ -2207,6 +2207,15 @@ source = "src/vision/intake.rs"
 doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
 note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
+[flags.WW_IMAGE_URL_INSECURE_TLS]
+group = "server"
+kind = "bool"
+default = "0 (certificates verified)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "1: https image fetches accept invalid TLS certificates (self-signed, expired, issued for another host). Security caveat: the server then cannot tell a real image host from a man-in-the-middle; use only for trusted internal hosts. Plain http is unaffected; 0 verifies as usual."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@let insecure_tls = crate::env::bool01_or(\"WW_IMAGE_URL_INSECURE_TLS\", false);@@). The boot logs one warning line when it is on; /metrics vision.insecure_tls reports it. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
 [flags.WW_INDEX_SCORE_EPILOGUE]
 group = "attention"
 kind = "enum"

@@ -219,7 +219,7 @@ fn image_sources_decode_lazily_and_once() {
     assert!(!src.decoded());
     let (_, spans) = expand(vec![IMAGE_TOKEN_ID], &images).unwrap();
     assert!(!spans[0].source.decoded(), "expand reads only the plan");
-    let before = stats::stats(true).decode_ms_total;
+    let before = stats::stats(true, false).decode_ms_total;
     let ptrs: Vec<usize> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..8).map(|_| s.spawn(|| src.preprocessed().unwrap() as *const Preprocessed as usize)).collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
@@ -229,7 +229,7 @@ fn image_sources_decode_lazily_and_once() {
     let got = src.preprocessed().unwrap();
     assert_eq!((got.plan, &got.patches, got.digest), (want.plan, &want.patches, want.digest));
     assert_eq!(src.digest, want.digest);
-    assert!(stats::stats(true).decode_ms_total > before);
+    assert!(stats::stats(true, false).decode_ms_total > before);
     // prefetch after the decode is a no-op; on a fresh source it decodes in the background once.
     src.prefetch();
     let fresh = Arc::new(ImageSource::new(bytes.clone(), DEFAULT_MAX_PIXELS).unwrap());
@@ -243,4 +243,18 @@ fn image_sources_decode_lazily_and_once() {
     let broken = ImageSource::new(png, DEFAULT_MAX_PIXELS).unwrap();
     let e1 = broken.preprocessed().err().unwrap().to_string();
     assert_eq!(broken.preprocessed().err().unwrap().to_string(), e1);
+}
+
+/// `WW_IMAGE_URL_INSECURE_TLS`: off by default; on, the fetch client is built without certificate
+/// and host-name verification (the builder's settings; no HTTPS fixture). The parse is the registry's
+/// strict 0/1 switch.
+#[test]
+fn insecure_tls_reaches_the_client_builder() {
+    assert!(!Policy::default().insecure_tls);
+    let off = format!("{:?}", client_builder(&Policy::default()));
+    assert!(!off.contains("danger_accept_invalid"), "{off}");
+    let on = format!("{:?}", client_builder(&Policy { insecure_tls: true, ..Policy::default() }));
+    assert!(on.contains("danger_accept_invalid_certs") && on.contains("danger_accept_invalid_hostnames"), "{on}");
+    assert_eq!(crate::env::parse_bool01(Some("1")), Ok(Some(true)));
+    assert!(crate::env_registry::BOOL01.contains(&"WW_IMAGE_URL_INSECURE_TLS"));
 }

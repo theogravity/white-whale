@@ -1369,7 +1369,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.image = live::Image { label, revision };
     sample.expert_cache = crate::moe::expert_cache_stats();
     sample.prefix_tier = crate::prefix::tier_stats::tier();
-    sample.vision = crate::vision::intake::stats::stats(s.config.vision.enabled);
+    sample.vision = crate::vision::intake::stats::stats(s.config.vision.enabled, s.config.vision.insecure_tls);
     sample.engine = ENGINE_NAME;
     sample.model_pack = crate::pack::current().cloned();
     (sample.multi_target_passes, sample.peak_target_batch) =
