@@ -1,7 +1,8 @@
 # Prompt
 
 The prompt that produced this sample, verbatim. `diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000` ran on the White Whale engine v1.2.0, with reasoning
-effort `max`, in Oh My Pi with the superpowers skills. Full details: [README](README.md).
+effort `max`, in Oh My Pi with the superpowers skills. The prompt is by u/pzarevich, from their
+[r/DeepSeek post](https://www.reddit.com/r/DeepSeek/s/eLyWcPk2m6). Full details: [README](README.md).
 
 ---
 

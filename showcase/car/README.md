@@ -9,7 +9,8 @@ How it was made:
   Rust + CUDA inference engine, on two RTX PRO 6000 Blackwell GPUs.
 - **Reasoning effort:** `max`.
 - **Harness:** Oh My Pi with the superpowers skills.
-- **Prompt:** [PROMPT.md](PROMPT.md).
+- **Prompt:** [PROMPT.md](PROMPT.md), by u/pzarevich, from their
+  [r/DeepSeek post](https://www.reddit.com/r/DeepSeek/s/eLyWcPk2m6).
 
 ## Gallery
 
