@@ -1,0 +1,23 @@
+{
+ "case": "grid_8x8",
+ "n_vit_h": 8,
+ "n_vit_w": 8,
+ "n_llm_h": 3,
+ "n_llm_w": 3,
+ "input": {
+  "kind": "synthetic",
+  "seed": 2,
+  "sha256": "1e4b88b089deb9cd643a5bb4f2c37b427316756db4e7ba93572a39bab964a238"
+ },
+ "output": {
+  "file": "grid_8x8.out.bin",
+  "rows": 9,
+  "row_stride": 1,
+  "sha256": "2af31b3343c2ce50ecb3600bf00cfb6299753d17c0b57c49ec2b29d43c2ef60a"
+ },
+ "vit": {
+  "file": "grid_8x8.vit.bin",
+  "rows": 64,
+  "sha256": "99e9b84215153ef85faeb9c498f67eee06a40a132bbbe0eb7fa3ae45b6e5dcb7"
+ }
+}

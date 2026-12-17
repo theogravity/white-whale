@@ -1,0 +1,18 @@
+{
+ "case": "grid_92x91",
+ "n_vit_h": 92,
+ "n_vit_w": 91,
+ "n_llm_h": 31,
+ "n_llm_w": 31,
+ "input": {
+  "kind": "synthetic",
+  "seed": 6,
+  "sha256": "ded0d79f1e1af79e76198c12cbe2175530ddf31073b8755276a7f9bf613775f7"
+ },
+ "output": {
+  "file": "grid_92x91.out.bin",
+  "rows": 961,
+  "row_stride": 4,
+  "sha256": "f17ea558da5317fc7600714e393e917487ecfd9c6503a5f95f424958a8f48508"
+ }
+}

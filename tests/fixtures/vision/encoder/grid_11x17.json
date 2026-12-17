@@ -1,0 +1,23 @@
+{
+ "case": "grid_11x17",
+ "n_vit_h": 11,
+ "n_vit_w": 17,
+ "n_llm_h": 4,
+ "n_llm_w": 6,
+ "input": {
+  "kind": "synthetic",
+  "seed": 3,
+  "sha256": "9da307d8bd726f576c9fd9371d16b391747957dceb559439c17a3cf7104101d4"
+ },
+ "output": {
+  "file": "grid_11x17.out.bin",
+  "rows": 24,
+  "row_stride": 1,
+  "sha256": "d1419c0edb023d2b246b8db3ff24bf8b061b55a7a70a9541f736f99c127a72fd"
+ },
+ "vit": {
+  "file": "grid_11x17.vit.bin",
+  "rows": 187,
+  "sha256": "3f1c6af308fe87c07fbc91cd27d258231caae59ee33fab265272a87aefab37e2"
+ }
+}

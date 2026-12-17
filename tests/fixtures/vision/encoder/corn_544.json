@@ -1,0 +1,18 @@
+{
+ "case": "corn_544",
+ "n_vit_h": 39,
+ "n_vit_w": 39,
+ "n_llm_h": 13,
+ "n_llm_w": 13,
+ "input": {
+  "kind": "stored",
+  "file": "corn_544.patches.bin",
+  "sha256": "89c502062180ce38c8ba3007a94af5a42259cd3a97aa653cacf4b1b1779399e7"
+ },
+ "output": {
+  "file": "corn_544.out.bin",
+  "rows": 169,
+  "row_stride": 1,
+  "sha256": "189035bc56efeb194da494a74c34e8f5122901f1ee691bd7163a208feb36ee6d"
+ }
+}

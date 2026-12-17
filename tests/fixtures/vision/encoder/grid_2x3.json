@@ -1,0 +1,23 @@
+{
+ "case": "grid_2x3",
+ "n_vit_h": 2,
+ "n_vit_w": 3,
+ "n_llm_h": 1,
+ "n_llm_w": 1,
+ "input": {
+  "kind": "synthetic",
+  "seed": 1,
+  "sha256": "13a63148d737223538cbf82bdece731848fb506345312ca044f6018190db5692"
+ },
+ "output": {
+  "file": "grid_2x3.out.bin",
+  "rows": 1,
+  "row_stride": 1,
+  "sha256": "96a36c25608b4a51b116362e49d1f4ee13cfe7fac86be348e67d6a282208e828"
+ },
+ "vit": {
+  "file": "grid_2x3.vit.bin",
+  "rows": 6,
+  "sha256": "ae92a57eecdfc785188d19f223d1868fc096ee8757f615dc316b83bea6ca5f67"
+ }
+}
