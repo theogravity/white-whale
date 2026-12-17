@@ -1386,7 +1386,8 @@ mod tests {
     }
 
     /// `WW_COLD_PREFETCH_LAYERS` model identity (docs/notes/cold-prefetch-copy-hide-2026-12-17.md): the same
-    /// 3 x 12288 + 77-token prompt with the flag at 0, 1, 2, 0 (runtime cell, one model) must give the same greedy
+    /// 3 x 12288 + 77-token prompt with the flag at 0, 1, 2, 0 (runtime cell, one model; after one discarded pass)
+    /// must give the same greedy
     /// tokens and the same KV + DSpark snapshot at every prefix checkpoint; the on arms must have read prefetched
     /// experts (hits: the second and third chunks predict from the first) and the off arms must leave the counters
     /// alone. Fresh RAM prefix cache per arm, no restore. Run with production settings (cold plan, cold prompt
@@ -1447,6 +1448,9 @@ mod tests {
             }
             Ok((tokens, snapshots, before, raw_stats()))
         };
+        // One discarded pass first: the first prompt after the load can take another expert path (rank shards
+        // built, then dropped under memory pressure: session cold-prefetch-copy-hide's first run of this test).
+        arm(0)?;
         let arms = [0u64, 1, 2, 0].map(|lead| (lead, arm(lead)));
         COLD_PREFETCH_LAYERS.set(None);
         let mut out = Vec::new();

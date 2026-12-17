@@ -13,8 +13,10 @@ for step in "$@"; do
     if [ "$step" = G ]; then
         log "begin G (GPU identity test)"
         x0=$(xid_count)
-        ( set -a; . "$REPO/benchmarks/harness/production.env"; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR
-          export WW_COLD_PLAN="$REPO/plans/cold-planning-1214.json" WW_PREFIX_TURN_STEPS=0
+        # The production plan pins 61 GiB of cold experts, over tools/ww_build.sh's 32 GiB test cap (session cmp-1214):
+        # a 336-expert subset (layers 0-20, 4.4 GiB) and no hot pin (which would not fit beside a small plan).
+        ( set -a; . "$REPO/benchmarks/harness/production.env"; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
+          export WW_COLD_PLAN="$D/cold-test-plan.json" WW_PREFIX_TURN_STEPS=0
           export WW_FLASHINFER_DIR="${WW_FLASHINFER_DIR:-$HOME/.cache/flashinfer-946200de-handoff}"
           cd "$REPO" && env -u SHELLOPTS bash tools/test_gpu.sh cuda_cold_prefetch_matches -- --nocapture ) > "$OUT/G.log" 2>&1
         rc=$?
