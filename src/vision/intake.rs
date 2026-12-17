@@ -437,9 +437,7 @@ pub struct ImageSpan {
     pub len: usize,
     pub plan: ImagePlan,
     /// SHA-256 of the raw image bytes (the prefix key mixes it in, design note §3).
-    #[allow(dead_code)] // read by the model path (vision phase V3)
     pub digest: [u8; 32],
-    #[allow(dead_code)] // read by the model path (vision phase V3)
     pub source: Arc<ImageSource>,
 }
 
@@ -495,7 +493,6 @@ impl ImageSource {
     }
 
     /// Start the decode on the rayon pool unless it has started or finished (idempotent).
-    #[allow(dead_code)] // called at admission by the model path (vision phase V3)
     pub fn prefetch(self: &Arc<Self>) {
         if self.cell.get().is_some() || self.prefetching.swap(true, Ordering::AcqRel) {
             return;
@@ -631,6 +628,11 @@ pub mod stats {
     static URL_REFUSED: AtomicU64 = AtomicU64::new(0);
     static SUBSTITUTED: AtomicU64 = AtomicU64::new(0);
     static DECODE_US: AtomicU64 = AtomicU64::new(0);
+    static PINNED_BYTES: AtomicU64 = AtomicU64::new(0);
+    static ENCODES: AtomicU64 = AtomicU64::new(0);
+    static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+    static ENCODE_ROWS: AtomicU64 = AtomicU64::new(0);
+    static RESTORED_SPANS: AtomicU64 = AtomicU64::new(0);
 
     #[derive(Clone, Debug, Default, serde::Serialize)]
     pub struct Vision {
@@ -649,6 +651,16 @@ pub mod stats {
         pub substituted: u64,
         /// Wall time of the pixel decodes that ran (`ImageSource::preprocessed`), summed, ms.
         pub decode_ms_total: f64,
+        /// The encoder weights pinned in host RAM at boot (0 with `WW_VISION=0`), MiB.
+        pub pinned_mib: f64,
+        /// Encoder runs (one per image span whose rows a prompt chunk computed), their summed wall time
+        /// (the device work included) and the aligner rows they produced.
+        pub encodes: u64,
+        pub encode_ms_total: f64,
+        pub encode_rows: u64,
+        /// Image spans of admitted requests whose every row the prefix restore covered: never decoded
+        /// nor encoded.
+        pub restored_spans: u64,
     }
 
     pub fn stats(enabled: bool, insecure_tls: bool) -> Vision {
@@ -661,6 +673,11 @@ pub mod stats {
             url_refused: URL_REFUSED.load(Ordering::Relaxed),
             substituted: SUBSTITUTED.load(Ordering::Relaxed),
             decode_ms_total: DECODE_US.load(Ordering::Relaxed) as f64 / 1e3,
+            pinned_mib: PINNED_BYTES.load(Ordering::Relaxed) as f64 / (1u64 << 20) as f64,
+            encodes: ENCODES.load(Ordering::Relaxed),
+            encode_ms_total: ENCODE_US.load(Ordering::Relaxed) as f64 / 1e3,
+            encode_rows: ENCODE_ROWS.load(Ordering::Relaxed),
+            restored_spans: RESTORED_SPANS.load(Ordering::Relaxed),
         }
     }
     pub(super) fn decoded(took: Duration) {
@@ -678,6 +695,20 @@ pub mod stats {
         if refused {
             URL_REFUSED.fetch_add(1, Ordering::Relaxed);
         }
+    }
+    /// The encoder weights were pinned at boot (`Encoder::pin`).
+    pub fn pinned(bytes: usize) {
+        PINNED_BYTES.store(bytes as u64, Ordering::Relaxed);
+    }
+    /// One encode of `rows` aligner rows took `took` (issue and device work).
+    pub fn encoded(rows: usize, took: Duration) {
+        ENCODES.fetch_add(1, Ordering::Relaxed);
+        ENCODE_ROWS.fetch_add(rows as u64, Ordering::Relaxed);
+        ENCODE_US.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
+    }
+    /// `spans` image spans of an admission were covered by its prefix restore.
+    pub fn restored(spans: usize) {
+        RESTORED_SPANS.fetch_add(spans as u64, Ordering::Relaxed);
     }
     /// A request with `images` images and `tokens` image positions was admitted.
     pub fn admitted(images: usize, tokens: usize) {

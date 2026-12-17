@@ -904,7 +904,9 @@ pub(crate) mod phase {
     /// the uploads, mallocs and evictions a bracket reads per step.
     pub(crate) const SLOT_MALLOCS: usize = 38;
     pub(crate) const SLOT_EVICTIONS: usize = 39;
-    const NAMES: [&str; 40] = [
+    /// Image spans of the chunk: pixel decode wait, encoder and merge (`vision`).
+    pub(crate) const VISION: usize = 40;
+    const NAMES: [&str; 41] = [
         "attention",
         "moe",
         "router_wait",
@@ -945,8 +947,9 @@ pub(crate) mod phase {
         "tail",
         "slot_mallocs_x1000",
         "slot_evictions_x1000",
+        "vision",
     ];
-    static NS: [AtomicU64; 40] = [const { AtomicU64::new(0) }; 40];
+    static NS: [AtomicU64; 41] = [const { AtomicU64::new(0) }; 41];
     /// Counts appear in the report divided by 1000 (`uploads_x1000_ms` = count).
     pub(crate) fn count(id: usize) {
         if start().is_some() {
@@ -1834,6 +1837,9 @@ pub struct Runtime {
     /// One-shot (`WW_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
     pub(crate) moe_y_b16: bool,
+    /// The image rows of the prompt chunk in flight (`vision::route`): set by the model only for a chunk that
+    /// holds image rows; the prompt routers then add `gate.bias_vl` on those rows.
+    pub(crate) image_rows: Option<crate::vision::route::RouteMask>,
     pub(crate) tp_index: bool,
     peer_prefill_boundary: bool,
     /// `WW_HOME=<0|1>`: every layer runs on this device (the session home);
@@ -2024,6 +2030,7 @@ impl Runtime {
             verification: false,
             target_prefill: false,
             moe_y_b16: false,
+            image_rows: None,
             home: match crate::env::var("WW_HOME").as_deref() {
                 Ok("0") => Some(devices[0]),
                 Ok("1") => Some(devices[1]),
@@ -5061,6 +5068,7 @@ impl Runtime {
             verification: false,
             target_prefill: false,
             moe_y_b16: false,
+            image_rows: None,
             tp_index: false,
             peer_prefill_boundary: false,
             home: None,

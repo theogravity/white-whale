@@ -2,7 +2,7 @@ use crate::{
     attention::AttentionState,
     draft::{self, DraftInput, DraftState},
     engram::Engram,
-    prefix::{PrefixCache, PREFIX_BLOCK_TOKENS},
+    prefix::{KeyIds, PrefixCache, PREFIX_BLOCK_TOKENS},
     restore_timing::{timed, Host},
     runtime::{Dev, Runtime},
     swap::{SwapHandle, SwapStore},
@@ -28,6 +28,8 @@ pub(crate) mod own_output;
 pub(crate) mod prompt_lanes;
 #[path = "prompt_lanes_forward.rs"]
 mod prompt_lanes_forward;
+#[path = "model_vision.rs"]
+mod model_vision;
 #[path = "residual.rs"]
 pub(crate) mod residual;
 #[path = "spec_width.rs"]
@@ -1028,6 +1030,10 @@ struct ForwardItem<'a> {
     /// still on the device (`ids` holds placeholders there); the embedding
     /// scatters them and the Engram gather waits for them (`spec_feed`).
     feed: Option<spec_feed::Slot>,
+    /// Vision: the image spans this prompt chunk computes rows of, with their
+    /// encoded rows (merged into `h` right after the embedding). `None` for a
+    /// text chunk and for every decode item.
+    images: Option<crate::vision::session::ChunkImages<'a, Dev>>,
 }
 
 /// One request's model state. After the last prefill chunk, ids[pos] is the
@@ -1100,6 +1106,9 @@ pub(crate) struct Session {
     /// the last prefix restore of this request (admission or share) and the
     /// rows its restores skipped (`Restore`).
     restore: Restore,
+    /// Vision: the prompt's image spans and the encoded rows of the spans in
+    /// progress (src/vision/session.rs). Empty for a text prompt.
+    images: crate::vision::session::SessionImages<Dev>,
 }
 
 /// One prompt chunk's shape and replay decisions (`Model::prefill_prepare`).
@@ -1141,6 +1150,9 @@ pub(crate) struct Finished {
 /// Borrowed canonical checkpoint candidates while this foreground prompt is resident.
 pub(crate) struct PendingPrefix<'a> {
     pub tokens: &'a [u32],
+    /// The prompt's image spans: two prompts share a prefix only where their
+    /// images are the same too (the prefix key mixes their digests).
+    pub images: &'a [crate::vision::intake::ImageSpan],
     pub points: &'a [usize],
     pub needs_draft: bool,
 }
@@ -1155,7 +1167,9 @@ impl PendingPrefix<'_> {
             if peer.points.binary_search(&point).is_err() {
                 continue;
             }
-            if self.tokens[matched..point] != peer.tokens[matched..point] {
+            if self.tokens[matched..point] != peer.tokens[matched..point]
+                || !crate::vision::session::same_images(self.images, peer.images, matched, point)
+            {
                 break;
             }
             matched = point;
@@ -1178,9 +1192,16 @@ impl Session {
     pub(crate) fn pending_prefix(&self) -> PendingPrefix<'_> {
         PendingPrefix {
             tokens: &self.ids[..self.prompt_len],
+            images: self.images.spans(),
             points: &self.points[self.next_point..],
             needs_draft: self.draft.is_some(),
         }
+    }
+
+    /// The prompt's ids with its image spans, as every prefix key of this
+    /// session is computed (src/prefix.rs `KeyIds`).
+    fn key_ids(&self) -> KeyIds<'_> {
+        KeyIds::new(&self.ids[..self.prompt_len], self.images.spans())
     }
 
     /// Number of committed target input positions currently in this request's KV.
@@ -1459,6 +1480,9 @@ pub struct Model {
     /// the pinned slots are freed; `prefix` above lands its workers first.)
     store_pending: Vec<crate::prefix_store::GpuPending>,
     store_stager: crate::prefix_store::Stager,
+    /// `WW_VISION=1` (default): the pinned vision encoder (src/vision/encoder.rs);
+    /// `None` with `WW_VISION=0`, when no image span ever reaches the model.
+    vision: Option<Arc<crate::vision::encoder::Encoder>>,
 }
 impl Model {
     pub fn open(
@@ -1628,10 +1652,20 @@ impl Model {
             prompt_release_collect: 0,
             store_stager: Default::default(),
             store_pending: Vec::new(),
+            vision: None,
         };
         // Pin the token embedding table before serving so the first prompt
         // does not pay for it.
         residual::warm_embed_table(&model.rt)?;
+        let mut model = model;
+        // `WW_VISION` (default 1): pin the vision encoder's weights in host RAM
+        // (design note §3 "Encoder weights"; nothing stays in VRAM).
+        if crate::env::bool01_or("WW_VISION", true) {
+            let encoder = crate::vision::encoder::Encoder::pin(&model.rt.weights)
+                .context("pinning the vision encoder (WW_VISION=0 serves text only)")?;
+            crate::vision::intake::stats::pinned(encoder.pinned_bytes());
+            model.vision = Some(Arc::new(encoder));
+        }
         eprintln!("{}", model.prefix.boot_line());
         // `WW_PROMPT_LANES=2`: the second lane's streams and objects. Any
         // failure serves with one lane (logged, never a boot failure).
@@ -1986,11 +2020,17 @@ impl Model {
         }
     }
 
-    pub(crate) fn pending_shared_rows(&self, ids: &[u32], limit: usize, donor: &Session) -> usize {
+    pub(crate) fn pending_shared_rows(
+        &self,
+        ids: &[u32],
+        images: &[crate::vision::intake::ImageSpan],
+        limit: usize,
+        donor: &Session,
+    ) -> usize {
         let limit = limit.min(self.max_ctx.saturating_sub(ids.len()));
         let needs_draft = self.spec_k > 0 && limit > 2;
         let points = self.foreground_points(ids.len(), limit);
-        let entrant = PendingPrefix { tokens: ids, points: &points, needs_draft };
+        let entrant = PendingPrefix { tokens: ids, images, points: &points, needs_draft };
         // A cold draft needs a complete attention window at the boundary.
         // A donor restored with its sidecar can also publish a nearer point.
         let draft_from = donor.draft.as_ref().map(|draft| {
@@ -1998,7 +2038,7 @@ impl Model {
         });
         let Some(boundary) = entrant.publishable_boundary(&donor.pending_prefix(), draft_from,
             |at| self.prefix.can_publish(at, needs_draft)) else { return 0 };
-        self.prefix.best_present(ids, &points, ids.len().min(128))
+        self.prefix.best_present(KeyIds::new(ids, images), &points, ids.len().min(128))
             .map_or(0, |present| boundary.saturating_sub(present))
     }
 
@@ -2039,7 +2079,12 @@ impl Model {
     /// `WW_PREFIX_QUEUE_PIN`: when the admission's deepest present snapshot
     /// is in RAM, pin it there until the job is admitted or dropped (with or
     /// without `WW_PREFIX_RESTORE_ASYNC`).
-    pub(crate) fn prefetch_restore(&mut self, ids: &[u32], limit: usize) -> crate::prefix::restore_pool::Prefetch {
+    pub(crate) fn prefetch_restore(
+        &mut self,
+        ids: &[u32],
+        images: &[crate::vision::intake::ImageSpan],
+        limit: usize,
+    ) -> crate::prefix::restore_pool::Prefetch {
         use crate::prefix::restore_pool::{self, Prefetch};
         let prompt_len = ids.len();
         let (read, pin) = (restore_pool::async_now(), restore_pool::queue_pin_now());
@@ -2055,7 +2100,7 @@ impl Model {
         let (_, _, candidates) = self.restore_candidates(ids, limit);
         cached(
             self.prefix.prefetch_with(
-                ids,
+                KeyIds::new(ids, images),
                 &candidates,
                 prompt_len.min(128),
                 read.then(restore_pool::readers_now),
@@ -2093,6 +2138,26 @@ impl Model {
         temperature: f32,
         seed: Option<u64>,
     ) -> Result<Session> {
+        self.start_request_images(ids, Vec::new(), limit, temperature, seed)
+    }
+
+    /// `start_request_seeded` with the prompt's image spans (`ids` holds each
+    /// span's expanded image ids, src/vision/intake.rs `expand`): the spans
+    /// key the prefix lookup with their digests, start the pixel decode of the
+    /// spans the restore does not cover, and ride with the session to the
+    /// chunks that compute their rows (src/model_vision.rs).
+    pub(crate) fn start_request_images(
+        &mut self,
+        ids: Vec<u32>,
+        images: Vec<crate::vision::intake::ImageSpan>,
+        limit: usize,
+        temperature: f32,
+        seed: Option<u64>,
+    ) -> Result<Session> {
+        if !images.is_empty() {
+            ensure!(self.vision.is_some(), "image input needs the vision encoder (WW_VISION=1)");
+            model_vision::check_spans(&ids, &images)?;
+        }
         ensure!(
             self.gpu_fault.is_none(),
             "CUDA runtime is unavailable after a prior cache snapshot/restore failure: {}",
@@ -2118,9 +2183,14 @@ impl Model {
             // of the same conversation would.
             self.drop_superseded_own(&ids);
             // Round 3: which conversation the prompt continues, and whether
-            // it re-sent the predicted rendering (replay or not).
-            own_conv = self.own_admission_check(&ids);
+            // it re-sent the predicted rendering (replay or not). A prompt
+            // with images takes no part in own-output reuse (its keys and
+            // replays are text-only).
+            if images.is_empty() {
+                own_conv = self.own_admission_check(&ids);
+            }
         }
+        let key_ids = KeyIds::new(&ids, &images);
         let (mut points, clips, candidates) = self.restore_candidates(&ids, limit);
         let ends = if self.turn_ends { self.own_tokens.eos } else { None };
         let span = prompt_len.min(128);
@@ -2133,7 +2203,7 @@ impl Model {
             self.prefix.burst_admit();
         }
         let (mut pos, mut cache, mut timing) = (!candidates.is_empty())
-            .then(|| cached(self.prefix.restore_at(&ids, &candidates, span), "restore").flatten())
+            .then(|| cached(self.prefix.restore_at(key_ids, &candidates, span), "restore").flatten())
             .flatten()
             .unwrap_or_default();
         // `requests[].restore_disk_ms`: the disk read of this restore, if any.
@@ -2160,7 +2230,7 @@ impl Model {
             let saved = if below.is_empty() {
                 if matches!(kind, Kind::Grid | Kind::Turn | Kind::OwnExact) { pos } else { 0 }
             } else {
-                grid_rows_saved(pos, cached(self.prefix.best_present(&ids, &below, span), "grid probe").unwrap_or(0))
+                grid_rows_saved(pos, cached(self.prefix.best_present(key_ids, &below, span), "grid probe").unwrap_or(0))
             };
             restore_line = Some((kind, saved));
         }
@@ -2169,7 +2239,7 @@ impl Model {
         // block of). Read at admission: the finish stores one only if it was
         // on here. A session restored from one is derived: it stores only its
         // `last_prefix`, in the derived domain, and shares nothing.
-        let own_kv = !self.idle_admission && !points.is_empty() && own_output::kv_on();
+        let own_kv = !self.idle_admission && !points.is_empty() && images.is_empty() && own_output::kv_on();
         let mut own_hit = None;
         if own_kv {
             if let Some((n, state, window, parent)) =
@@ -2243,7 +2313,7 @@ impl Model {
             }
         } else if pos > 0 && draft.is_some() && !grid_only {
             let (sidecar, read_time) =
-                timed(timing.is_some(), || self.prefix.read_draft(&ids, pos, span));
+                timed(timing.is_some(), || self.prefix.read_draft(key_ids, pos, span));
             if let Some(profile) = &mut timing {
                 profile.draft_read(read_time);
             }
@@ -2277,7 +2347,7 @@ impl Model {
                 Some(_) if !points.is_empty() && !self.idle_admission && own_hit.is_none() && pos < prompt_len => {
                     let last_compute = (prompt_len - 1) / self.chunk * self.chunk;
                     let at: Vec<usize> = (self.chunk..=last_compute).step_by(self.chunk).collect();
-                    cached(self.prefix.chunk_keys(&ids, &at, span), "share keys").unwrap_or_default()
+                    cached(self.prefix.chunk_keys(key_ids, &at, span), "share keys").unwrap_or_default()
                 }
                 _ => Vec::new(),
             },
@@ -2287,13 +2357,16 @@ impl Model {
         // above the last full chunk (turn clips, `last_prefix`).
         if !share.keys.is_empty() && prefix_share::extent_step() {
             let at = share_step_ends(prompt_len, self.chunk, &clips);
-            if let Some(keys) = cached(self.prefix.chunk_keys(&ids, &at, span), "share step-end keys") {
+            if let Some(keys) = cached(self.prefix.chunk_keys(key_ids, &at, span), "share step-end keys") {
                 share.ends = at.into_iter().zip(keys).collect();
             }
         }
         // The lookup configuration in effect at admission (runtime overrides
         // included); the request keeps it to its end.
         let lookup = prompt_lookup::PromptLookup::new(&ids, prompt_lookup::current(&self.lookup));
+        // The spans the restore covers are never decoded; the others start
+        // their pixel decode now (design note §5 step 3).
+        let images = crate::vision::session::SessionImages::new(images, pos);
         cache.begin_prefill_with_limit(prompt_len, prompt_len + limit);
         if let Some(profile) = timing {
             cache.profile_restore(profile.probe(pos));
@@ -2338,6 +2411,7 @@ impl Model {
                 disk_us: restore_disk.map(|d| d.as_micros() as u64),
                 ..Restore::admission(restore_line.map(|(kind, _)| kind), pos, restore_line.map_or(0, |(_, saved)| saved))
             },
+            images,
         })
     }
 
@@ -2443,6 +2517,11 @@ impl Model {
     /// resident or waiting. With both own-output flags off this is
     /// `finished_tool` for tool turns, as before.
     pub(crate) fn finished_response(&mut self, session: Session, finish: Finished) {
+        // A prompt with images takes no part in idle replays or own-output
+        // reuse: those re-run or key the ids without the image spans.
+        if !session.images.is_empty() {
+            return;
+        }
         self.rt.set_home(session.home);
         // Without tools a thinking response's reasoning is dropped from the
         // re-sent history: neither option could hit (review 2026-12-12, F2).
@@ -2603,7 +2682,8 @@ impl Model {
 
     pub(crate) fn finished_tool(&mut self, mut session: Session) {
         self.rt.set_home(session.home);
-        if session.pos > self.idle_tool_limit()
+        if !session.images.is_empty()
+            || session.pos > self.idle_tool_limit()
             || !self.prefix.can_warm(session.pos)
             || !session.finished
             || session.emitted >= session.limit
@@ -2822,6 +2902,9 @@ impl Model {
         if let Some(draft) = session.draft.take() {
             draft.release_device();
         }
+        // Vision: encoded rows of a span in progress give their device memory
+        // back; the next chunk that needs them encodes again.
+        session.images.drop_encoded();
         Ok(())
     }
 
@@ -3430,7 +3513,7 @@ impl Model {
         let len = session.prompt_len;
         let span = len.min(128);
         let Some((pos, mut cache, _)) =
-            cached(self.prefix.restore_at(&session.ids[..len], &[at], span), "share restore").flatten()
+            cached(self.prefix.restore_at(session.key_ids(), &[at], span), "share restore").flatten()
         else {
             return Ok(false);
         };
@@ -3441,7 +3524,7 @@ impl Model {
             // A turn clip (`WW_PREFIX_SHARE_EXTENT=step`) reads the sidecar as
             // admission does: the tail after it observes fewer than 128 rows.
             if checkpoints(len, self.chunk).contains(&pos) || session.clips.contains(&pos) {
-                if let Some((_, bytes)) = cached(self.prefix.read_draft(&session.ids[..len], pos, span), "DSpark restore").flatten() {
+                if let Some((_, bytes)) = cached(self.prefix.read_draft(session.key_ids(), pos, span), "DSpark restore").flatten() {
                     match DraftState::restore(&mut self.rt, pos, &bytes) {
                         Ok(state) => {
                             eprintln!("prefix DSpark tokens={pos}");
@@ -3486,7 +3569,7 @@ impl Model {
     /// its last full-chunk checkpoint and its final checkpoint (stored or
     /// restored) in the RAM prefix tier (`pin_targets`).
     fn pin_finished_prompt(&mut self, session: &Session) {
-        let prompt = &session.ids[..session.prompt_len];
+        let prompt = session.key_ids();
         let targets = pin_targets(&session.points[..session.next_point], prompt.len(), self.chunk, self.turn.is_some());
         self.with_domain(session.own_derived, |m| {
             for (point, kind) in targets {
@@ -3613,7 +3696,7 @@ impl Model {
             }
         }
         let pos = session.pos;
-        let prompt = &session.ids[..session.prompt_len];
+        let prompt = session.key_ids();
         let span = prompt.len().min(128);
         if cached(
             self.prefix
@@ -3646,7 +3729,7 @@ impl Model {
     /// target lands.
     fn store_prefill_async(&mut self, session: &Session, ram_only: bool) -> Result<bool> {
         let pos = session.pos;
-        let prompt = &session.ids[..session.prompt_len];
+        let prompt = session.key_ids();
         let span = prompt.len().min(128);
         let Some(key) = self.prefix.needs_encode(prompt, pos, span, ram_only, false)? else {
             // Review N5: a store of the key is in flight or issued this step
@@ -3832,9 +3915,21 @@ impl Model {
         crate::runtime::phase::reset();
         crate::runtime::phase::mark_chunk_start();
         let chunk_timer = crate::runtime::phase::start();
-        self.rt.target_prefill = true;
         let ChunkPlan { pos, n, last, observe, skip_decoder, .. } = plan;
+        self.rt.target_prefill = true;
+        // Vision: the spans this chunk computes rows of are encoded before it
+        // (once per span; a share restore may have jumped past earlier ones).
+        if !session.images.is_empty() {
+            session.images.release_before(pos);
+            if let Err(error) = self.encode_chunk_images(session, pos, n) {
+                self.rt.target_prefill = false;
+                return Err(error);
+            }
+        }
         let prompt = &session.ids[..session.prompt_len];
+        let images = session.images.chunk(pos, n);
+        // The routing mask exists only for a chunk with image rows.
+        self.rt.image_rows = model_vision::chunk_mask(&prompt[pos..pos + n], images.is_some());
         let target = self.forward_prefill(
             ForwardItem {
                 home: session.home,
@@ -3845,9 +3940,11 @@ impl Model {
                 logit_rows: usize::from(last),
                 capture_features: observe,
                 feed: None,
+                images,
             },
             skip_decoder,
         );
+        self.rt.image_rows = None;
         self.rt.target_prefill = false;
         session.cache.replay_fresh_window = false;
         if !self.store_pending.is_empty() {
@@ -3866,7 +3963,12 @@ impl Model {
             ),
         );
         crate::runtime::phase::mark_chunk_end();
-        self.prefill_finish(session, &plan, target)
+        let step = self.prefill_finish(session, &plan, target);
+        // Encoded rows of the spans whose last row this chunk computed.
+        if !session.images.is_empty() {
+            session.images.release_before(session.pos);
+        }
+        step
     }
 
     fn learned_proposals(
@@ -3986,6 +4088,7 @@ impl Model {
                     logit_rows: w.plan.rows,
                     capture_features: w.session.draft.is_some(),
                     feed,
+                    images: None,
                 }
             })
             .collect();
@@ -4564,8 +4667,8 @@ mod tests {
     fn prefix_wait_requires_a_pending_publishable_target_and_draft_boundary() {
         let ids = vec![5; 32769];
         let points = [8192, 16384, 32768];
-        let candidate = super::PendingPrefix { tokens: &ids, points: &points, needs_draft: true };
-        let donor = super::PendingPrefix { tokens: &ids, points: &points[1..], needs_draft: true };
+        let candidate = super::PendingPrefix { tokens: &ids, images: &[], points: &points, needs_draft: true };
+        let donor = super::PendingPrefix { tokens: &ids, images: &[], points: &points[1..], needs_draft: true };
         assert_eq!(candidate.publishable_boundary(&donor, None, |_| true), None);
         assert_eq!(candidate.publishable_boundary(&donor, Some(16385), |at| at <= 16384), None);
         assert_eq!(candidate.publishable_boundary(&donor, Some(16384), |at| at <= 16384), Some(16384));
@@ -5343,6 +5446,7 @@ mod tests {
             own_parent: None,
             own_conv: None,
             restore: Restore::default(),
+            images: Default::default(),
             ids,
         }
     }

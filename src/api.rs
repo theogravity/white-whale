@@ -2552,7 +2552,12 @@ mod tests {
                 restore: self.restore,
             })
         }
-        fn prefetch(&mut self, ids: &[u32], _: usize) -> crate::prefix::restore_pool::Prefetch {
+        fn prefetch(
+            &mut self,
+            ids: &[u32],
+            _: &[crate::vision::intake::ImageSpan],
+            _: usize,
+        ) -> crate::prefix::restore_pool::Prefetch {
             let id = *ids.last().unwrap();
             match self.slow_reads.remove(&id) {
                 Some((gate, ok)) => self.reads.start([id as u8; 32], 6, move || {
@@ -2625,7 +2630,13 @@ mod tests {
         fn restore(s: &TestSession) -> crate::model::Restore {
             s.restore
         }
-        fn pending_shared_rows(&self, ids: &[u32], _: usize, donor: &TestSession) -> usize {
+        fn pending_shared_rows(
+            &self,
+            ids: &[u32],
+            _: &[crate::vision::intake::ImageSpan],
+            _: usize,
+            donor: &TestSession,
+        ) -> usize {
             if donor.prefix == ids[0] { 16384usize.saturating_sub(self.reused) } else { 0 }
         }
         fn suspend(&mut self, s: &mut TestSession) -> Result<()> {

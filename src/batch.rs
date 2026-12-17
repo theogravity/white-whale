@@ -267,6 +267,7 @@ impl Model {
         // `WW_SPEC_SAMPLING_DEVICE`: `decode_group` resolves fed rounds before
         // a forward that takes the lanes (`Model::feed_on_device`).
         ensure!(items.iter().all(|s| s.feed.is_none()), "device-fed draft ids reached the decode lanes");
+        ensure!(items.iter().all(|s| s.images.is_none()), "image rows reached the decode lanes");
         let (first, second) = items.split_at_mut(split);
         let rows_first: usize = first.iter().map(|s| s.rows).sum();
         ensure!(rows_first <= ids.len(), "lane rows exceed ids");
@@ -559,6 +560,11 @@ impl Model {
         let mut h_a = Some(residual::embed(&mut self.rt, ids_a)?);
         let mut mix_a = Some(residual::initial_mix(&mut self.rt, na)?);
         let mut h_b = residual::embed(&mut self.rt, ids_b)?;
+        // Vision: each half merges its own sub-range of the chunk's image rows.
+        if let Some(images) = &item.images {
+            self.merge_chunk_images(h_a.as_mut().expect("embedded above"), pos, na, images)?;
+            self.merge_chunk_images(&mut h_b, pos + na, nb, images)?;
+        }
         let mut mix_b = residual::initial_mix(&mut self.rt, nb)?;
         let mut gathered: Option<EngramRows> = None;
         for layer in 0..40 {
@@ -635,6 +641,7 @@ impl Model {
                         mix_a.as_mut().unwrap(),
                         na,
                     )?;
+                    self.route_window(0, na)?;
                     moe::prelaunch_router(&mut self.rt, layer, &xa, na)?;
                     x_a_ffn = Some(xa);
                 }
@@ -676,6 +683,7 @@ impl Model {
             // MoE of A then B.
             let t = crate::runtime::phase::start();
             if let (Some(h), Some(m), Some(x_a)) = (h_a.as_mut(), mix_a.as_mut(), x_a_ffn.take()) {
+                self.route_window(0, na)?;
                 let y_a = {
                     let _r = crate::runtime::phase::range(c"moe");
                     moe::forward_dev(&mut self.rt, layer, &x_a, na)?
@@ -684,6 +692,7 @@ impl Model {
                 residual::expand(&self.rt, h, &y_a, m, na)?;
             }
             let x_b = residual::prepare(&mut self.rt, &stem, "ffn", &h_b, &mut mix_b, rows_b)?;
+            self.route_window(pos_b - pos, rows_b)?;
             let y_b = {
                 let _r = crate::runtime::phase::range(c"moe");
                 moe::forward_dev(&mut self.rt, layer, &x_b, rows_b)?
@@ -754,6 +763,16 @@ impl Model {
         } else {
             residual::embed(&mut self.rt, ids)?
         };
+        // Vision: a prompt chunk's image rows replace their token embeddings
+        // (src/model_vision.rs). Only a single prompt item carries spans.
+        match &*items {
+            [s] => {
+                if let Some(images) = &s.images {
+                    self.merge_chunk_images(&mut h, s.pos, rows, images)?;
+                }
+            }
+            _ => ensure!(items.iter().all(|s| s.images.is_none()), "image rows in a batched forward"),
+        }
         let mut mix = residual::initial_mix(&mut self.rt, rows)?;
         // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
         // chunks): a fused boundary's side-stream tail reads h and writes
@@ -878,6 +897,8 @@ impl Model {
                 s.pos += skip;
                 s.rows = retain;
                 rows = retain;
+                // The routing mask follows the rows that continue.
+                self.route_window(skip, retain)?;
             }
             moe::lookahead_route(&mut self.rt, layer, &x, rows)?;
             moe::prefetch_start(&mut self.rt, layer, &x, rows)?;
@@ -1186,6 +1207,7 @@ mod tests {
             logit_rows: 1,
             capture_features: false,
             feed: None,
+            images: None,
         };
         assert_eq!(history(&item).unwrap(), [40]);
         item.pos = 3;

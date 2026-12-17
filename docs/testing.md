@@ -313,6 +313,26 @@ Four ignored tests (docs/notes/tree-speculation-lowconf-2026-12-09.md §8). Comm
 - Every arm commits the same tokens and leaves the same target attention snapshot (window rows, compressed sources, pending pair rows) and drafter snapshot as the control.
 - Every tree arm fires with a later branch winning (the commit moves ran), the 2x2 arm with child hits.
 
+### Image input: the model path (vision phase V3)
+
+Four ignored tests (docs/notes/vision-design-2026-12-16.md §8, §9 "V3 model path"), all on the checkpoint and both
+inference GPUs, in `src/model_vision_gpu_tests.rs`. The encoder's own tests (`cuda_vision_encoder_*`,
+`cuda_vision_merge_*`) match the same filter.
+
+```sh
+env -u SHELLOPTS bash tools/test_gpu.sh vision -- --nocapture
+```
+
+| Test | Checks |
+|---|---|
+| `cuda_vision_two_image_prompt_end_to_end` | The pack's two-image prompt finishes, names carrots and corn, encodes each image once; layer 3 routes image rows with `bias_vl` (equal to the host reference with `bias_vl`, different from the plain bias) |
+| `cuda_vision_straddling_span_merges_like_one_chunk` | Spans cut by chunk boundaries merge into the same residual rows as in one piece |
+| `cuda_vision_restored_spans_need_no_encode` | A second identical request restores both spans: no decode, no encode, `restored_spans` + 2 |
+| `cuda_vision_text_prompt_is_unchanged` | A text prompt: the same tokens and KV snapshot with and without the pinned encoder, no encode, layer 3 equal to the plain host router |
+
+- `tools/test_gpu.sh`'s environment routes prompt chunks on the host router (512-row chunks).
+- For the GPU router and TP2 paths, export `benchmarks/harness/production.env` first (command in the file's header).
+
 ### Six resident 404k-token code reviews
 
 With the candidate profile running on an idle native endpoint, use its API key in `DSV41_API_KEY` or `LITELLM_MASTER_KEY`. Each invocation generates a fresh seed and submits six distinct Python modules concurrently in one pass.

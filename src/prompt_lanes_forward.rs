@@ -55,6 +55,7 @@ fn pair_chunk<'a>(s: &'a mut Session, p: &ChunkPlan) -> PairChunk<'a> {
             logit_rows: usize::from(p.last),
             capture_features: p.observe,
             feed: None,
+            images: None,
         },
     }
 }
@@ -126,7 +127,8 @@ impl Model {
     /// than 128 rows on the layer-staged homes, with the Engram rows from the
     /// prefetch worker, no DSpark observe rows (no feature capture), not an
     /// interruptible agent turn, on the full-slot expert path (no TP2 rank
-    /// threads), outside the boot warm-up, with lane B open.
+    /// threads), outside the boot warm-up, with lane B open, and without image
+    /// rows (the vision encoder stages its weights per device, not per lane).
     pub(super) fn chunk_pairable(&self, session: &Session, plan: &ChunkPlan) -> bool {
         self.rt.prompt_lanes_open()
             && !self.warming
@@ -137,6 +139,7 @@ impl Model {
             && session.home.is_none()
             && self.overlap_prefill_engram
             && moe::prompt_full_path(session.prompt_len - session.reused)
+            && session.images.range(plan.pos, plan.n).is_empty()
     }
 
     /// Run two prepared chunks as a pair. `None`: lane B's working set could
@@ -315,6 +318,9 @@ impl Model {
         self.rt.layer(0)?;
         let t = phase::start();
         let ids = history(&c.item)?;
+        // Chunks with image rows never pair (`chunk_pairable`): the encoder's
+        // staging is per device, not per lane.
+        anyhow::ensure!(c.item.images.is_none(), "image rows reached a prompt lane");
         c.h = Some(residual::embed(&mut self.rt, ids)?);
         c.mix = Some(residual::initial_mix(&mut self.rt, c.rows)?);
         phase::add(phase::EMBED, t);

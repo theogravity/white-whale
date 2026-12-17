@@ -2,6 +2,7 @@
 use crate::{
     model::DIM,
     runtime::{Dev, Runtime},
+    vision::plan::IMAGE_TOKEN_ID,
     weights::Weights,
 };
 use anyhow::{ensure, Context, Result};
@@ -53,11 +54,25 @@ unsafe extern "C" {
         k: *const f32,
         batch: i32,
     ) -> i32;
+    // `ds_engram_apply` / `_b` with a per-row skip mask (vision: image rows keep `h`).
+    fn ds_engram_apply_masked(
+        device: i32,
+        h: *mut std::ffi::c_void,
+        h_is_bf16: i32,
+        kv: *const f32,
+        q: *const f32,
+        k: *const f32,
+        skip: *const u8,
+        batch: i32,
+    ) -> i32;
 }
 
 pub struct EngramRows {
     prefix: String,
     records: Vec<[PackedRow; HEADS]>,
+    /// One byte per row, 1 where the row's own id is the image token (design note §3 "Engram": its gate is 0, the
+    /// row passes through untouched). `None` when no row is one: today's kernels.
+    dead: Option<Vec<u8>>,
 }
 
 /// Source IDs and immutable mmap data determine both gathers. CUDA work stays
@@ -90,17 +105,41 @@ pub(crate) fn with_prefetched_engrams<T>(
 impl EngramRows {
     /// Split the rows of a gathered range into the first `n` tokens and the rest.
     pub(crate) fn split_at(mut self, n: usize) -> (Self, Self) {
-        let rest = self.records.split_off(n.min(self.records.len()));
+        let n = n.min(self.records.len());
+        let rest = self.records.split_off(n);
+        let (head, tail) = match self.dead.take() {
+            Some(mut dead) => {
+                let tail = dead.split_off(n);
+                (some_dead(dead), some_dead(tail))
+            }
+            None => (None, None),
+        };
+        self.dead = head;
         let tail = Self {
             prefix: self.prefix.clone(),
             records: rest,
+            dead: tail,
         };
         (self, tail)
     }
 
     pub(crate) fn append(&mut self, mut other: Self) {
         debug_assert_eq!(self.prefix, other.prefix);
+        if self.dead.is_some() || other.dead.is_some() {
+            let mut dead = self.dead.take().unwrap_or_else(|| vec![0; self.records.len()]);
+            dead.extend(other.dead.take().unwrap_or_else(|| vec![0; other.records.len()]));
+            self.dead = Some(dead);
+        }
         self.records.append(&mut other.records);
+    }
+
+    /// The image-row mask the update applies: prompt chunks only (decode treats a sampled image id as text, design
+    /// note §3), uploaded to the current device. `None`: today's kernels.
+    fn dead_rows(&self, rt: &mut Runtime) -> Result<Option<crate::runtime::Dev>> {
+        match &self.dead {
+            Some(dead) if rt.target_prefill => Ok(Some(crate::vision::route::upload(rt, dead)?)),
+            _ => Ok(None),
+        }
     }
 
     pub fn apply(&self, rt: &mut Runtime, h: &mut Dev) -> Result<()> {
@@ -132,7 +171,10 @@ impl EngramRows {
         // soon as they landed. `apply` is row-local (one block per token and
         // stream), so a launch over rows [t0, t1) computes exactly those rows
         // of the full launch. Flag off: the calls below, in today's order.
-        if crate::prompt_rebalance::engram_sliced() && self.apply_sliced(rt, h, &embeddings, batch, bf16_h)? {
+        let dead = self.dead_rows(rt)?;
+        if crate::prompt_rebalance::engram_sliced()
+            && self.apply_sliced(rt, h, &embeddings, batch, bf16_h, dead.as_ref())?
+        {
             return Ok(());
         }
         let kv = rt.linear_dev(
@@ -145,7 +187,18 @@ impl EngramRows {
         let q = rt.vector_ptr(&format!("{}.q_weight", self.prefix), 4 * DIM)?;
         let k = rt.vector_ptr(&format!("{}.k_weight", self.prefix), 4 * DIM)?;
         let status = unsafe {
-            if bf16_h {
+            if let Some(dead) = &dead {
+                ds_engram_apply_masked(
+                    rt.device,
+                    h.as_mut_ptr().cast(),
+                    bf16_h.into(),
+                    kv.as_ptr(),
+                    q,
+                    k,
+                    dead.as_ptr().cast(),
+                    batch.try_into()?,
+                )
+            } else if bf16_h {
                 ds_engram_apply_b(
                     rt.device,
                     h.as_mut_ptr().cast(),
@@ -171,7 +224,16 @@ impl EngramRows {
 
     /// The sliced form of the projection + update (`apply`). `Ok(false)`
     /// with nothing launched when the call is not eligible.
-    fn apply_sliced(&self, rt: &mut Runtime, h: &mut Dev, embeddings: &Dev, batch: usize, bf16_h: bool) -> Result<bool> {
+    fn apply_sliced(
+        &self,
+        rt: &mut Runtime,
+        h: &mut Dev,
+        embeddings: &Dev,
+        batch: usize,
+        bf16_h: bool,
+        dead: Option<&Dev>,
+    ) -> Result<bool> {
+        let dead = dead.map(|d| d.as_ptr().cast::<u8>());
         let q = rt.vector_ptr(&format!("{}.q_weight", self.prefix), 4 * DIM)?;
         let k = rt.vector_ptr(&format!("{}.k_weight", self.prefix), 4 * DIM)?;
         let device = rt.device;
@@ -186,7 +248,14 @@ impl EngramRows {
                 let rows: i32 = (t1 - t0).try_into()?;
                 let kv = unsafe { kv.add(t0 * 5 * DIM) }.cast_const();
                 let status = unsafe {
-                    if bf16_h {
+                    if let Some(dead) = dead {
+                        let hs = if bf16_h {
+                            h_ptr.cast::<u16>().add(t0 * 4 * DIM).cast::<std::ffi::c_void>()
+                        } else {
+                            h_ptr.add(t0 * 4 * DIM).cast()
+                        };
+                        ds_engram_apply_masked(device, hs, bf16_h.into(), kv, q, k, dead.add(t0), rows)
+                    } else if bf16_h {
                         // BF16 streams: 4 * DIM halves per token.
                         let hb = h_ptr.cast::<u16>().add(t0 * 4 * DIM);
                         ds_engram_apply_b(device, hb.cast(), kv, q, k, rows)
@@ -249,17 +318,7 @@ impl Engram {
             "Engram tokenizer normalization has {} entries, expected 99092",
             ids.len()
         );
-        let mut primes = [[0; 24]; 2];
-        let mut n: usize = 15999999;
-        for p in primes.iter_mut().flatten() {
-            loop {
-                n += 1;
-                if n % 2 == 1 && (3..=n.isqrt()).step_by(2).all(|d| !n.is_multiple_of(d)) {
-                    break;
-                }
-            }
-            *p = n;
-        }
+        let primes = bucket_primes();
         ensure!(
             primes[0].iter().sum::<usize>() == 384006168
                 && primes[1].iter().sum::<usize>() == 384016682,
@@ -306,6 +365,43 @@ impl Engram {
         })
     }
 
+    /// One row's 24 table rows (`emit(head, row)`, heads in order) for Engram layer index `li`: the n-gram hashes of
+    /// `NgramHashState.forward`. `at(back)` is the history index of the token `back` positions before the row's own
+    /// (`None` = before the sequence). The look-back stops at the sequence start and at an image token (DEAD), and
+    /// every later look-back of the row is padded too (the reference's sticky `blocked`). `at` is monotone (once
+    /// before the start, always before it), so for text this is the plain padding before position 0.
+    #[inline(always)]
+    fn hash_row(
+        &self,
+        li: usize,
+        history: &[u32],
+        at: impl Fn(usize) -> Option<usize>,
+        mut emit: impl FnMut(usize, usize),
+    ) {
+        let mut rolling = 0;
+        let mut offset = 0;
+        let mut blocked = false;
+        for (shift, &multiplier) in MULT[li].iter().enumerate() {
+            let id = match at(shift).map(|at| history[at]) {
+                Some(id) if !blocked && id != IMAGE_TOKEN_ID => id,
+                _ => {
+                    blocked = true;
+                    PAD_ID
+                }
+            };
+            rolling ^= self.map[id as usize] as u64 * multiplier;
+            if shift == 0 {
+                continue;
+            }
+            let first = (shift - 1) * 8;
+            for j in 0..8 {
+                let prime = self.primes[li][first + j];
+                emit(first + j, offset + (rolling % prime as u64) as usize);
+                offset += prime;
+            }
+        }
+    }
+
     /// The gather over `at(row, back)`: the history index of the token `back`
     /// positions before row `row`'s own (`None` = before the sequence).
     fn gather_at(
@@ -345,26 +441,40 @@ impl Engram {
         );
         let mut records = vec![[[0; ROW_BYTES]; HEADS]; batch];
         records.par_iter_mut().enumerate().for_each(|(i, out)| {
-            let mut rolling = 0;
-            let mut offset = 0;
-            for (shift, &multiplier) in MULT[li].iter().enumerate() {
-                let id = at(i, shift).map(|at| history[at]).unwrap_or(2);
-                rolling ^= self.map[id as usize] as u64 * multiplier;
-                if shift == 0 {
-                    continue;
-                }
-                let first = (shift - 1) * 8;
-                for (j, record) in out[first..first + 8].iter_mut().enumerate() {
-                    let prime = self.primes[li][first + j];
-                    let row = offset + (rolling % prime as u64) as usize;
-                    offset += prime;
-                    record[..128].copy_from_slice(&packed.data[row * 128..(row + 1) * 128]);
-                    record[128..].copy_from_slice(&scales.data[row * 16..(row + 1) * 16]);
-                }
-            }
+            self.hash_row(li, history, |back| at(i, back), |head, row| {
+                let record = &mut out[head];
+                record[..128].copy_from_slice(&packed.data[row * 128..(row + 1) * 128]);
+                record[128..].copy_from_slice(&scales.data[row * 16..(row + 1) * 16]);
+            });
         });
-        Ok(EngramRows { prefix, records })
+        // Image rows of a prompt chunk (rows in physical order: the row's own id at `pos + i`).
+        let own = &history[pos..pos + batch];
+        let dead = own.contains(&IMAGE_TOKEN_ID).then(|| own.iter().map(|&t| u8::from(t == IMAGE_TOKEN_ID)).collect());
+        Ok(EngramRows { prefix, records, dead })
     }
+}
+
+/// The bucket sizes of the two Engram layers: the 48 odd primes after 15,999,999, 24 per layer.
+fn bucket_primes() -> [[usize; 24]; 2] {
+    let mut primes = [[0; 24]; 2];
+    let mut n: usize = 15999999;
+    for p in primes.iter_mut().flatten() {
+        loop {
+            n += 1;
+            if n % 2 == 1 && (3..=n.isqrt()).step_by(2).all(|d| !n.is_multiple_of(d)) {
+                break;
+            }
+        }
+        *p = n;
+    }
+    primes
+}
+
+/// `engram_pad_token_id` (the pack's `config.json`): the id of every padded look-back.
+const PAD_ID: u32 = 2;
+
+fn some_dead(dead: Vec<u8>) -> Option<Vec<u8>> {
+    dead.contains(&1).then_some(dead)
 }
 
 #[cfg(test)]
@@ -385,6 +495,7 @@ mod tests {
             Ok(EngramRows {
                 prefix: layer.to_string(),
                 records: vec![],
+                dead: None,
             })
         };
         with_prefetched_engrams(gather, |source| {
@@ -411,6 +522,115 @@ mod tests {
         );
         assert_eq!(error.unwrap_err().to_string(), "bad gather");
         Ok(())
+    }
+
+    /// `NgramHashState.forward` (the pack's `inference/engram.py`) transliterated for one sequence: compressed ids
+    /// in a cache where image tokens are DEAD, the sticky `blocked` per position, the XOR of the multiplied ids one
+    /// look-back at a time, each hash in its prime bucket plus the bucket's offset.
+    fn reference_hashes(map: &[u32], li: usize, ids: &[u32]) -> Vec<[usize; HEADS]> {
+        const DEAD: i64 = -1;
+        let primes = bucket_primes()[li];
+        let offsets: Vec<usize> = (0..HEADS).map(|k| primes[..k].iter().sum()).collect();
+        let pad = map[PAD_ID as usize] as i64;
+        let cache: Vec<i64> =
+            ids.iter().map(|&t| if t == IMAGE_TOKEN_ID { DEAD } else { i64::from(map[t as usize]) }).collect();
+        (0..ids.len())
+            .map(|p| {
+                let mut blocked = false;
+                let tokens: Vec<i64> = (0..4)
+                    .map(|shift| {
+                        let source = cache[p.saturating_sub(shift)];
+                        blocked = blocked || p < shift || source == DEAD;
+                        if blocked { pad } else { source }
+                    })
+                    .collect();
+                let products: Vec<i64> = tokens.iter().zip(MULT[li]).map(|(&t, m)| t * m as i64).collect();
+                let mut rolling = products[0];
+                let mut out = [0; HEADS];
+                for i in 1..4 {
+                    rolling ^= products[i];
+                    for j in 0..8 {
+                        let k = (i - 1) * 8 + j;
+                        out[k] = (rolling % primes[k] as i64) as usize + offsets[k];
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
+    /// A synthetic compressed vocabulary (the real one needs the pack's tokenizer); the hashing does not depend on
+    /// which ids share an entry.
+    fn synthetic() -> Engram {
+        let map = (0..129280u32).map(|i| (i.wrapping_mul(7919) ^ (i >> 3)) % 99092).collect();
+        Engram { map, primes: bucket_primes() }
+    }
+
+    fn hashes(e: &Engram, li: usize, ids: &[u32]) -> Vec<[usize; HEADS]> {
+        (0..ids.len())
+            .map(|p| {
+                let mut out = [usize::MAX; HEADS];
+                let mut next = 0;
+                e.hash_row(li, ids, |back| p.checked_sub(back), |head, row| {
+                    assert_eq!(head, next, "heads in order");
+                    next += 1;
+                    out[head] = row;
+                });
+                assert_eq!(next, HEADS);
+                out
+            })
+            .collect()
+    }
+
+    /// Image tokens are DEAD in the n-gram hash (design note §3 "Engram"): a look-back that reaches one is padded
+    /// from there on, a row that is one hashes as all padding, and text far from an image hashes as before.
+    #[test]
+    fn engram_hashes_pad_from_the_first_image_token_like_the_reference() {
+        let e = synthetic();
+        let img = IMAGE_TOKEN_ID;
+        let sequences: [&[u32]; 4] = [
+            &[5, 17, img, img, img, 23, 41, 42, img, 9, 10, 11, 12],
+            &[img, 3, 4, 5, 6, 7],
+            &[1, 2, 3, img],
+            &[100, 200, 300, 400, 500, 600],
+        ];
+        for ids in sequences {
+            for li in 0..2 {
+                assert_eq!(hashes(&e, li, ids), reference_hashes(&e.map, li, ids), "{ids:?} layer {li}");
+            }
+        }
+        // The text-only hash is the padded-before-start hash of the old code: rows 3.. of a text sequence do not
+        // depend on anything before their window, rows 0..3 pad.
+        let text = [100, 200, 300, 400, 500, 600];
+        let shifted = [9, 9, 9, 400, 500, 600];
+        let (a, b) = (hashes(&e, 0, &text), hashes(&e, 0, &shifted));
+        assert_ne!(a[3], b[3]);
+        assert_eq!(a[5][..8], b[5][..8], "bigrams of rows 5 see only rows 4..5");
+        // Row 5 of [.., img, 23, 41] (index 6 of the first sequence) pads from back 2: its trigram equals the one
+        // of a sequence that starts at 23.
+        let first = hashes(&e, 1, sequences[0]);
+        let fresh = hashes(&e, 1, &[23, 41]);
+        assert_eq!(first[6], fresh[1]);
+        // An image row hashes as all padding wherever it is.
+        assert_eq!(first[2], first[4]);
+    }
+
+    #[test]
+    fn image_row_masks_split_and_append_with_their_rows() {
+        let rows = |n: usize, dead: Option<Vec<u8>>| EngramRows {
+            prefix: "p".into(),
+            records: vec![[[0; ROW_BYTES]; HEADS]; n],
+            dead,
+        };
+        let (a, b) = rows(5, Some(vec![0, 1, 1, 0, 0])).split_at(3);
+        assert_eq!((a.records.len(), a.dead.clone()), (3, Some(vec![0, 1, 1])));
+        assert_eq!((b.records.len(), b.dead.clone()), (2, None), "a part without image rows has no mask");
+        let mut c = rows(2, None);
+        c.append(rows(2, Some(vec![1, 0])));
+        assert_eq!(c.dead, Some(vec![0, 0, 1, 0]));
+        let mut d = rows(2, None);
+        d.append(rows(1, None));
+        assert_eq!(d.dead, None);
     }
 
     struct Fixture {

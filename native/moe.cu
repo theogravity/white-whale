@@ -2796,6 +2796,33 @@ extern "C" int ds_moe_route_topk(const float *logits, const float *bias, int bat
     return ds_moe_route_topk_to(logits, bias, batch, experts, top_k, out, nullptr);
 }
 
+// Vision (docs/notes/vision-design-2026-12-16.md §3 "Routing bias"): the prompt router for a chunk with image rows.
+// Row t adds `bias_vl` where `image[t]` is set and `bias` elsewhere (the reference's `torch.where`); the scores, the
+// order and the weights are the separate kernel's row body (`route_topk_row`, `_v2` under `WW_ROUTE_TOPK_V2`), so a
+// text row routes exactly as `ds_moe_route_topk`. Chunks without image rows never launch it.
+template <int E, int K, bool V2>
+__global__ void route_topk_vl_kernel(const float *logits, const float *bias, const float *bias_vl,
+                                     const unsigned char *image, int batch, float *out) {
+    const int warps = blockDim.x / 32;
+    const int token = blockIdx.x * warps + threadIdx.x / 32;
+    if (token >= batch) return;
+    const float *b = image[token] ? bias_vl : bias;
+    if constexpr (V2) route_topk_row_v2<E, K>(logits, b, token, out, nullptr);
+    else route_topk_row<E, K>(logits, b, token, out, nullptr);
+}
+extern "C" int ds_moe_route_topk_vl(const float *logits, const float *bias, const float *bias_vl,
+                                    const unsigned char *image, int batch, int experts, int top_k, float *out) {
+    if (!logits || !bias || !bias_vl || !image || !out || batch <= 0) return int(cudaErrorInvalidValue);
+    if (experts != 384 || top_k != 6) return int(cudaErrorInvalidValue);
+    constexpr int threads = 256, warps = threads / 32;
+    const int blocks = (batch + warps - 1) / warps;
+    if (route_topk_v2_on())
+        route_topk_vl_kernel<384, 6, true><<<blocks, threads, 0, ds_stream()>>>(logits, bias, bias_vl, image, batch, out);
+    else
+        route_topk_vl_kernel<384, 6, false><<<blocks, threads, 0, ds_stream()>>>(logits, bias, bias_vl, image, batch, out);
+    return int(cudaGetLastError());
+}
+
 // `WW_DECODE_FUSE=entry` (native/decode_fuse.cuh): the router logits' split
 // sum launches `route_topk_kernel(FuseSum, ...)` instead of `mx_sum` and the
 // caller skips `ds_moe_route_topk_to`. Same kernel choice (`WW_ROUTE_TOPK_V2`,
