@@ -243,3 +243,25 @@ fn a_substituted_image_renders_as_a_text_block() {
     assert_eq!((p.images(), p.image_paths()), (want.images(), want.image_paths()));
     assert_eq!(p.image_paths(), ["messages[0].content[3]"]);
 }
+
+// security review 2026-12-16: reproduces finding F4
+/// `reject_placeholder_text` skips every object whose `type` is an image type (`is_image`), the
+/// message objects included. A message with an extra `"type":"image"` field therefore carries the
+/// placeholder spelling past the check into `Prompt::content`, whose marker parser then panics
+/// (`expect("an image marker is closed")`, a non-numeric index, an index past the images) or reads a
+/// spliced marker as a second copy of image 0. Each must be the 400 `invalid_image_placeholder`.
+#[test]
+fn security_review_f4_a_typed_message_cannot_smuggle_the_placeholder() {
+    let image = json!({"type":"image_url","image_url":"data:image/png;base64,AA"});
+    for text in [MARK.to_owned(), format!("{MARK}x{MARK}"), format!("{MARK}7{MARK}"), format!("{MARK}0{MARK}")] {
+        for ty in ["image", "image_url", "input_image"] {
+            let req = json!({"messages":[{"role":"user","type":ty,"content":[image.clone(),{"type":"text","text":text}]}]});
+            let outcome = std::panic::catch_unwind(|| render_vision(&req, true).map(|p| p.images().len()));
+            match outcome {
+                Err(_) => panic!("type {ty}, text {text:?}: the renderer panicked"),
+                Ok(Ok(n)) => panic!("type {ty}, text {text:?}: accepted with {n} images"),
+                Ok(Err(e)) => assert!(format!("{e:#}").contains("contains the image placeholder"), "{ty} {text:?}: {e:#}"),
+            }
+        }
+    }
+}

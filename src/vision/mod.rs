@@ -10,3 +10,7 @@ pub mod intake;
 pub mod plan;
 pub(crate) mod route;
 pub(crate) mod session;
+
+// Security review 2026-12-16: reproducers and probes (docs/notes/vision-security-review-2026-12-16.md).
+#[cfg(test)]
+mod security_review_tests;

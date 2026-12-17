@@ -298,3 +298,18 @@ async fn metrics_report_the_vision_block() {
     }
     assert!(v["decode_ms_total"].is_f64(), "{v}");
 }
+
+// security review 2026-12-16: reproduces finding F4 (through the router)
+/// The F4 smuggle on the wire: an OpenAI message with `"type":"image_url"` and the bare placeholder
+/// spelling in a text block. The renderer panics on the request's blocking worker, and the client gets
+/// a 500 `tokenizer worker failed` instead of the 400 `invalid_image_placeholder`.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_review_f4_smuggled_placeholder_is_a_400_not_a_worker_panic() {
+    let lit = crate::vision::plan::IMAGE_PLACEHOLDER;
+    let mut body = openai_body(DEFAULT_MODEL_ID, false);
+    body["messages"] = json!([{"role":"user","type":"image_url","content":[
+        {"type":"image_url","image_url":{"url":data_url()}},{"type":"text","text":lit}]}]);
+    let reply = call_with(Engine::default(), with_policy(Policy::default()), post("/v1/chat/completions"), Some(body)).await;
+    let msg = error_message(&reply, "/v1/chat/completions");
+    assert!(msg.contains("contains the image placeholder"), "{msg}");
+}

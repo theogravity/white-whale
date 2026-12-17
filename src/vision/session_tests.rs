@@ -18,7 +18,7 @@ pub(crate) mod support {
                     env!("CARGO_MANIFEST_DIR")
                 ))
                 .unwrap();
-                Arc::new(ImageSource::new(bytes, crate::vision::decode::DEFAULT_MAX_PIXELS).unwrap())
+                Arc::new(ImageSource::new(bytes, crate::vision::decode::DEFAULT_MAX_PIXELS, &Default::default()).unwrap())
             })
             .clone()
     }
