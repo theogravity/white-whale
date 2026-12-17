@@ -25,9 +25,12 @@ EXAMPLE_MODES = {"set", "commented", "mention"}
 GENERATED = {}  # path -> generated text, read instead of the file on disk (appearances of setup names)
 
 GROUPS = [
-    ("server", "Server, scheduler and API"),
+    ("api", "HTTP server and API"),
+    ("scheduler", "Scheduler and sessions"),
+    ("vision", "Image input (vision)"),
     ("prefill", "Prefill and prompt path"),
-    ("decode", "Decode, MoE and expert cache"),
+    ("decode", "Decode step"),
+    ("experts", "Expert cache and MoE"),
     ("attention", "Attention and indexer"),
     ("draft", "Drafter and speculation"),
     ("prefix", "Prefix tier and live KV swap"),
@@ -37,10 +40,27 @@ GROUPS = [
     ("build", "Build-time (build.rs)"),
     ("test", "Test hooks (test programs only)"),
 ]
+# A short introduction under a group's heading (optional).
+GROUP_INTROS = {
+    "vision": [
+        "Image blocks on the three wires: [API.md, Images](API.md#images). Every entry is boot-only.",
+        "The defaults match the vLLM stack's: any host fetched, 999 images, 178,956,970 pixels, 256 MiB, 5 s per fetch "
+        "([design §2b](docs/notes/vision-design-2026-12-16.md#2b-parity-with-the-vllm-stack), corrected in "
+        "[§11](docs/notes/vision-design-2026-12-16.md#11-corrections)).",
+        "A failed image becomes text unless `WW_IMAGE_ON_ERROR=reject` "
+        "([§7](docs/notes/vision-design-2026-12-16.md#7-errors)).",
+    ],
+}
+# Anchors of earlier group headings that links may still use, emitted before the heading that took their entries
+# (the 2026-12-17 split of "Server, scheduler and API" and "Decode, MoE and expert cache").
+LEGACY_ANCHORS = {
+    "api": "server-scheduler-and-api",
+    "decode": "decode-moe-and-expert-cache",
+}
 KINDS = {"bool", "int", "float", "string", "path", "list", "enum"}
 STATUSES = {"active", "experimental", "legacy", "test", "build"}
 FLAG_FIELDS = {"group", "kind", "values", "default", "status", "source", "doc", "note", "ambiguous", "example", "example_value",
-               "example_mode"}
+               "example_mode", "order"}
 SETUP_SCAN = ["compose.yml", "deploy/profiles/*.yml", "deploy/compose.published.yml", "deploy/.env.example",
               "deploy/bundled-cuda.env", "deploy/build-image.sh", "benchmarks/harness/override.yml", "benchmarks/harness/lib.sh",
               "benchmarks/harness/production.env", "benchmarks/harness/gen_override.py"]
@@ -247,6 +267,8 @@ def validate(meta, flags, unread, switch):
             errors.append(f"{name}: kind {f.get('kind')!r}")
         if f.get("status") not in STATUSES:
             errors.append(f"{name}: status {f.get('status')!r}")
+        if "order" in f and not isinstance(f["order"], int):
+            errors.append(f"{name}: order {f['order']!r} (an integer: the place in its group)")
     for n in switch:
         if n not in flags:
             errors.append(f"switchable {n} is not a registered flag")
@@ -317,7 +339,17 @@ def render(meta, flags, switch):
     w("The pre-rename `DS4_` spelling of a name is not read (retired 2026-12-15, [names](docs/names.md)); the boot reports it like any unknown name (fatal with `WW_STRICT_ENV=1`).")
     w("Setup variables are read by Docker Compose (and the build/harness scripts) on the host; engine variables are read by the engine process in the container. \"Production\" below is the value `compose.yml` + `deploy/profiles/tp2-prefill.yml` give when nothing is exported (the shell environment and `--env-file` can override any `${WW_X:-...}` entry).")
     w("")
-    w("Contents: [Setup variables](#setup-variables) · [Engine variables](#engine-variables) · [Runtime flags endpoint](#runtime-flags-endpoint) · [HTTP endpoints](#http-endpoints) · [Binary CLI flags](#binary-cli-flags) · [Compose files and profiles](#compose-files-and-profiles) · [Harness variables](#harness-variables)")
+    counts = {g: sum(1 for f in fm.values() if f["group"] == g) for g, _ in GROUPS}
+    w("## Contents")
+    w("")
+    for title in ("Setup variables", "Engine variables"):
+        w(f"- [{title}](#{anchor(title)})")
+    for g, title in GROUPS:
+        if counts[g]:
+            w(f"  - [{title}](#{anchor(title)}) ({counts[g]})")
+    for title in ("Runtime flags endpoint", "HTTP endpoints", "Binary CLI flags", "Compose files and profiles",
+                  "Harness variables"):
+        w(f"- [{title}](#{anchor(title)})")
     w("")
 
     # 2. Setup variables
@@ -351,17 +383,23 @@ def render(meta, flags, switch):
     # 3. Engine variables
     w("## Engine variables")
     w("")
-    counts = {g: sum(1 for f in fm.values() if f["group"] == g) for g, _ in GROUPS}
     w(f"{len(flags)} names (`FLAGS` in `src/env_registry.rs`), every one read through `crate::env` (Rust), `ds_getenv_flag` (native) or `build_var` (build.rs). Columns: **Runtime** = switchable through `/admin/flags` (with the accepted values), else boot-only; **Production** = value in `compose.yml` + `deploy/profiles/tp2-prefill.yml` (blank = not set there; `(unset)` = listed without a value, so passed through from the shell only); **Source** = the primary read site. Tags: *experimental* (default off, an experiment arm), *legacy* (keeps an old path), *ambiguous default* (read sites disagree; see the note).")
     w("")
     w(" · ".join(f"[{title}](#{anchor(title)}) ({counts[g]})" for g, title in GROUPS if counts[g]))
     w("")
     for g, title in GROUPS:
-        names = sorted(n for n, f in fm.items() if f["group"] == g)
+        names = sorted((n for n, f in fm.items() if f["group"] == g), key=lambda n: (fm[n].get("order", 1 << 30), n))
         if not names:
             continue
+        if g in LEGACY_ANCHORS:
+            w(f'<a id="{LEGACY_ANCHORS[g]}"></a>')
+            w("")
         w(f"### {title}")
         w("")
+        if g in GROUP_INTROS:
+            for line in GROUP_INTROS[g]:
+                w(f"- {line}")
+            w("")
         w("| Name | Type | Default | Runtime | Production | Effect | Source |")
         w("|---|---|---|---|---|---|---|")
         for n in names:
@@ -485,7 +523,9 @@ def render_example(meta) -> str:
         L.append(f"# {e['example']}")
         L.append(f"{'' if mode == 'set' else '#'}{n}={value}")
         L.append("")
-    flags = [(n, f) for n, f in meta.get("flags", {}).items() if f.get("example")]
+    rank = {g: i for i, (g, _) in enumerate(GROUPS)}
+    flags = sorted(((n, f) for n, f in meta.get("flags", {}).items() if f.get("example")),
+                   key=lambda e: (rank.get(e[1]["group"], len(rank)), e[1].get("order", 1 << 30), e[0]))
     if flags:
         L.append("# ---- Engine settings (optional; read by the engine) ----")
         L.append("")

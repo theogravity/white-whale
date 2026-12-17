@@ -593,7 +593,7 @@ doc = "Scales the prompt-lookup proposal length with the match length instead of
 note = "Accepts only 0 or 1. Short matches propose none (once learned costs are ready), up to 16, or up to 64 tokens; see src/prompt_lookup.rs@@let length = match (self.config.adaptive, matched) {@@. A runtime change applies from the next admitted request."
 
 [flags.WW_ADMIN_FLAGS]
-group = "server"
+group = "api"
 kind = "bool"
 default = "unset (on with an API key; OFF on an open server)"
 status = "active"
@@ -602,7 +602,7 @@ doc = "Enables the runtime flag admin endpoints (GET/POST /admin/flags, POST /ad
 note = "The open-server rule is src/runtime_flags.rs@@(None, true) => Ok(false),@@; the boot log says admin flags: enabled (key required), enabled (OPEN SERVER, explicit WW_ADMIN_FLAGS=1) or disabled. Only \"0\" or \"1\" accepted; serve refuses other values (src/api.rs@@let admin = crate::runtime_flags::admin_decision(raw_admin.as_deref(), open).map_err(|e| anyhow!(e))?;@@). admin_enabled() reads an invalid value as off; the boot check (src/env_registry.rs check_boot) refuses other values since 2026-12-13."
 
 [flags.WW_AGENT_TEXT_CACHE]
-group = "server"
+group = "api"
 kind = "bool"
 default = "0 (off)"
 status = "active"
@@ -611,7 +611,7 @@ doc = "Keeps a per-server cache of tokenized complete ordinary-text spans of cha
 note = "Only 0 or 1 accepted; see src/chat.rs@@/// Belongs to one serving tokenizer. Only complete ordinary-text spans enter this cache.@@. compose.yml and the tp2-prefill profile set 1. Budget: WW_AGENT_TEXT_CACHE_MIB."
 
 [flags.WW_AGENT_TEXT_CACHE_MIB]
-group = "server"
+group = "api"
 kind = "int"
 default = "32 MiB"
 status = "experimental"
@@ -629,7 +629,7 @@ doc = "Logs every 20 s a histogram of backtrace call sites that miss the transie
 note = "see src/runtime.rs@@/// `WW_ALLOC_TRACE=1` (diagnostic, slow): histogram of the call sites that@@"
 
 [flags.WW_API_KEY]
-group = "server"
+group = "api"
 kind = "string"
 default = "unset (falls back to DSV41_API_KEY, then LITELLM_MASTER_KEY; none set or all empty = open server)"
 status = "active"
@@ -647,7 +647,7 @@ doc = "Allocates transient scratch stream-ordered from the CUDA default pool and
 note = "Rust (src/runtime.rs@@*ON.get_or_init(|| crate::env::var(\"WW_ASYNC_TRANSIENTS\").as_deref() == Ok(\"1\"))@@) and native (native/pool_lifetime.cuh@@return ww_env_bool01(\"WW_ASYNC_TRANSIENTS\", false);@@) read it as a 0/1 switch; other values fail the boot. Turns off decode arenas v1/v2. Ledger: rejected (CUDA 700)."
 
 [flags.WW_BALANCE_PLAN]
-group = "decode"
+group = "experts"
 kind = "path"
 default = "unset (no plan)"
 status = "experimental"
@@ -729,7 +729,7 @@ doc = "CTA cap for the cold experts' S8B GEMMs on the side stream."
 note = "Accepted 0..=2147483647. Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). compose.yml sets 0; ledger: a cap of 128 was rejected."
 
 [flags.WW_COLD_PLAN]
-group = "decode"
+group = "experts"
 kind = "path"
 default = "unset (no cold plan)"
 status = "active"
@@ -765,7 +765,7 @@ doc = "Number of VRAM staging slots per device for cold experts."
 note = "Accepted 1..=2147483647. Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently)."
 
 [flags.WW_COLD_UPLOAD_PINNED]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "on; \"0\" disables (other values fail the boot)"
 status = "active"
@@ -828,7 +828,7 @@ doc = "Prints a draft-confidence line per verified decode round and keeps confid
 note = "Also read at src/confidence.rs@@trace: crate::env::var_os(\"WW_CONFIDENCE_TRACE\").is_some_and(|v| v == \"1\"),@@. A runtime change needs an idle engine (409 otherwise): trace ids are given at admission, so every session admitted after the change is traced whole."
 
 [flags.WW_CPU_EXPERTS]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "experimental"
@@ -837,7 +837,7 @@ doc = "Runs decode routes whose expert has no VRAM slot but a pinned cold-plan c
 note = "Initialised only when WW_COLD_PLAN is set (src/runtime.rs@@crate::moe::init_cpu_experts()?;@@). Several audits refuse it (hop fusion, upload stream, decode arena v2, prompt lanes). Ledger: rejected."
 
 [flags.WW_CPU_EXPERTS_CPUS]
-group = "decode"
+group = "experts"
 kind = "list"
 default = "unset (derived: one CPU per physical core of the allowed set, every sixth core left free)"
 status = "experimental"
@@ -846,7 +846,7 @@ doc = "CPU list (e.g. 0-4,6-10) for the CPU expert pool."
 note = "Only with WW_CPU_EXPERTS=1 (off in production). Leaving every sixth core free mirrors the 9965WX's six-core CCDs (the old fixed default 0-4,6-10,12-16,18-22 there) and is only a heuristic on other CPUs; fewer than two resulting cores is refused. Derivation in src/moe.rs@@/// One logical CPU per physical core of `allowed` (a CPU is kept when it is the lowest ALLOWED CPU among@@."
 
 [flags.WW_CPU_EXPERTS_LIB]
-group = "decode"
+group = "experts"
 kind = "path"
 default = "/cpuexp/libcpuexp_rt.so"
 status = "experimental"
@@ -854,7 +854,7 @@ source = "src/moe.rs"
 doc = "Path of the CPU expert runtime library dlopened when WW_CPU_EXPERTS=1."
 
 [flags.WW_CPU_EXPERTS_MAX_T]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "128"
 status = "experimental"
@@ -863,7 +863,7 @@ doc = "Largest batch (tokens per CPU job) for which decode routes may go to the 
 note = "Accepted 1..=128 (the init check native/cpuexp.cu@@if (max_T < 1 || max_T > MAX_T) return -4;@@). Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently)."
 
 [flags.WW_CPU_EXPERTS_PREC]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "2"
 status = "experimental"
@@ -873,7 +873,7 @@ note = "Other values fail the boot (src/env.rs INTS, checked by src/env_registry
 ambiguous = true
 
 [flags.WW_CPU_PROMOTE]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "4"
 status = "experimental"
@@ -1122,7 +1122,7 @@ doc = "Tensor-parallel decode attention: query heads 0–31 on the layer owner a
 note = "See src/attention.rs@@/// `WW_DECODE_TP=1`: decode attention with the query heads split across@@. Non-off values refuse decode arena v2 (src/decode_arena_v2.rs@@(\"WW_DECODE_TP\", Audited::Off, \"the peer reads owner attention buffers on its own stream\"),@@) and hop fusion (src/hop.rs@@(\"WW_DECODE_TP\", &[\"\", \"0\"], \"head-split TP decode has its own wires\"),@@), and disable decode-graph eligibility (src/attention.rs@@&& sessions@@). Ledger: rejected (noise)."
 
 [flags.WW_DEFAULT_MAX_TOKENS]
-group = "server"
+group = "api"
 kind = "int"
 default = "unset (the remaining context window)"
 status = "active"
@@ -1216,7 +1216,7 @@ doc = "WW_DRAFT_SKIP: while skipping, every this many skip-eligible solo steps r
 note = "1..=64; anything else is a boot error. Inert without WW_DRAFT_SKIP=1. Runtime-switchable via /admin/flags."
 
 [flags.WW_DROP_UNSUPPORTED_TOOLS]
-group = "server"
+group = "api"
 kind = "bool"
 default = "0 (unsupported tools get HTTP 400)"
 status = "active"
@@ -1281,7 +1281,7 @@ doc = "Number of token slices (1–8) for the sliced Engram return of WW_ENGRAM_
 note = "Accepted 1..=8; other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Also clamped to the token count (src/prompt_rebalance.rs@@pub(crate) fn engram_bounds(tokens: usize, slices: usize) -> Vec<i32> {@@)."
 
 [flags.WW_EVICT_RANK_FIRST]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "1 (on)"
 status = "active"
@@ -1299,7 +1299,7 @@ doc = "Use the load-hoisted expand_prepare_v2 / prepare_v2 kernels for every fus
 note = "Native read requires exactly \"1\" (native/residual.cu@@extern \"C\" int ds_hc_v2_parse(const char *value) {@@). Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_EXPAND_PREPARE_V2\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@."
 
 [flags.WW_EXPERT_BALANCE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); \"1\" enables"
 status = "experimental"
@@ -1308,7 +1308,7 @@ doc = "Decode expert balance: on a waiting expert-parallel decode pass, each WW_
 note = "Inert without a WW_BALANCE_PLAN, on drafter layers, with WW_GPU_DISPATCH_VERIFY=1, on CPU-expert layers and on the no-wait path. Runtime-switchable via /admin/flags on an idle engine only (409 while a session is resident or waiting) until the identity test and bracket pass. Counters: /metrics decode_moe.expert_balance_passes / expert_balance_movable_jobs / expert_balance_moved_jobs, expert_jobs_dev0 / expert_jobs_dev1. Design: docs/notes/expert-balance-2026-12-12.md; plan: benchmarks/harness/plans/expert-balance.md."
 
 [flags.WW_EXPERT_BALANCE_BIAS]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "1"
 status = "experimental"
@@ -1326,7 +1326,7 @@ doc = "CUDA timing events on every expert-parallel waiting decode pass: each GPU
 note = "Runtime-switchable via /admin/flags. Spans that do not fit the 1,024-entry ring per device are skipped. Expert jobs per device (expert_jobs_dev0 / expert_jobs_dev1) are counted without it whenever WW_EXPERT_BALANCE=1 or WW_STEP_TIMING=1."
 
 [flags.WW_EXPERT_EPILOGUE_FUSE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only exactly \"1\" enables"
 status = "experimental"
@@ -1335,7 +1335,7 @@ doc = "Target expert passes run the split-K reduce and epilogue kernels inside t
 note = "Native read native/moe.cu@@static const bool on = ww_env_bool01(\"WW_EXPERT_EPILOGUE_FUSE\", false);@@; see native/moe.cu@@// --------------------------------------------------------------------------- ⏎ // Fused expert epilogues (`WW_EXPERT_EPILOGUE_FUSE=1` for the target's@@. Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_EXPERT_EPILOGUE_FUSE\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@. docs/engine.md records it as rejected."
 
 [flags.WW_EXPERT_EVICTION]
-group = "decode"
+group = "experts"
 kind = "enum"
 values = "lru, lfu"
 default = "lru"
@@ -1345,7 +1345,7 @@ doc = "Eviction policy of the per-GPU expert slot cache."
 note = "Any other value is a boot error (src/moe.rs@@frequencies: match crate::env::var(\"WW_EXPERT_EVICTION\").as_deref() {@@). compose.yml and the production profile set lfu."
 
 [flags.WW_EXPERT_FLAT]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only exactly \"1\" enables"
 status = "experimental"
@@ -1354,7 +1354,7 @@ doc = "Resident decode expert passes of the target run their two projection kern
 note = "Native read requires exactly \"1\" (native/moe.cu@@static const bool on = ww_env_bool01(\"WW_EXPERT_FLAT\", false);@@), read per pass. Applies to the standalone (non-fused-epilogue) passes of ds_moe_run_resident_grid, i.e. the waiting and no-wait resident decode paths including fetch-split first and late passes; the drafter's MCG passes, the fused epilogues (WW_EXPERT_EPILOGUE_FUSE), prompt groups and captured graphs keep their grids. Runtime-switchable via /admin/flags (src/runtime_flags.rs@@Flag { name: \"WW_EXPERT_FLAT\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@). /metrics decode_moe: expert_flat, expert_flat_launches. Model-free microbench: benchmarks/micro/verify-row-expert-micro.cu; GPU identity test: cuda_expert_flat_matches. Design and gates: docs/notes/verify-row-cost-2026-12-11.md (O1), benchmarks/harness/plans/verify-row-kernel-bracket.md Parts B and C. Rejected in session M (benchmarks/reports/session-m-20261212.md, 2026-12-11): bit-identical, but the microbench fails the bar on both cards (11.0 / 11.5 us per job against 9.5 / 9.6 stock; bar 8.05), the flat grid is slower at every verify-row size; stays default off."
 
 [flags.WW_EXPERT_GRID_FIT]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "active"
@@ -1363,7 +1363,7 @@ doc = "Waiting-path expert passes launch project with grid.y equal to the exact 
 note = "Runtime-switchable via /admin/flags (src/runtime_flags.rs@@Flag { name: \"WW_EXPERT_GRID_FIT\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@). Production profile sets 1."
 
 [flags.WW_EXPERT_PARALLEL]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "0 (off)"
 status = "active"
@@ -1453,7 +1453,7 @@ doc = "With v3 selected, grouped attention launches of fewer than this many rows
 note = "Other values fail the boot (the runtime flag validator, run by src/env_registry.rs check_boot since 2026-12-13); the native parse alone would count them as 0 (native/attention.cu@@extern \"C\" int ds4_attn_fast_v3_min_rows_parse(const char *v) {@@). Runtime-switchable via /admin/flags (src/runtime_flags.rs@@Flag { name: \"WW_FAST_ATTN_V3_MIN_ROWS\", accepts: \"0..=4096\", valid: min_rows, encode: v3_min_rows,@@). Production profile sets 16."
 
 [flags.WW_FAST_BUILD]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off"
 status = "active"
@@ -1471,7 +1471,7 @@ doc = "Hyper-connection prepare kernels compute the RMS reduction in parallel (P
 note = "Passed to the native prepare calls (src/residual.rs@@fast_rms().into(), ⏎ remote, ⏎ ) ⏎ } else {@@). Part of the prefix-cache key (src/prefix.rs@@u8::from(crate::model::residual::fast_rms()),@@). compose.yml sets 1."
 
 [flags.WW_FAULT_EXIT_SECONDS]
-group = "server"
+group = "api"
 kind = "int"
 default = "30"
 status = "active"
@@ -1480,7 +1480,7 @@ doc = "Seconds the engine keeps answering after it went down (inference thread p
 note = "Boot-only: read once when serve starts its shutdown watcher (src/api.rs@@let fault_exit = liveness::parse_fault_exit(crate::env::var(\"WW_FAULT_EXIT_SECONDS\").ok().as_deref())?;@@); a whole number from 0 to 86400, else the boot fails before the model loads (src/env_registry.rs PARSED, API pass 2 N2). Review H1 (docs/notes/code-review-api-2026-12-13.md)."
 
 [flags.WW_FETCH_EARLY]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -1489,7 +1489,7 @@ doc = "With WW_FETCH_SPLIT=1: a waiting decode layer marks each device's legacy 
 note = "0, 1 or unset (src/moe.rs@@pub(crate) fn fetch_early() -> bool {@@); read per layer. Freshly allocated slots keep the fork at the call (their stream-ordered allocation must precede the copy): native/moe.cu@@extern \"C\" int ds_fetch_copy_h2d_early(void *dst, const void *src, size_t bytes) {@@ has the safety argument. Inert without WW_FETCH_SPLIT=1, and with WW_PREFETCH, WW_HOMES_THREADS=1 or WW_DECODE_PIPELINE=1 (another issuing thread or pipelined layer could enqueue a slot reader after the mark; src/moe.rs@@fn fetch_early_allowed() -> bool {@@). Runtime-switchable via /admin/flags. /metrics decode_moe: fetch_early, fetch_early_layers, fetch_early_copies. GPU identity test: cuda_fetch_early_late_one_match. Design and gates: docs/notes/verify-row-cost-2026-12-11.md (O2a), benchmarks/harness/plans/verify-row-kernel-bracket.md Part C. Rejected in session M (benchmarks/reports/session-m-20261212.md, 2026-12-11): exact, 92-93 % of misses copy early, but planning T = 1 step -0.02 ms against the closing control (gate -0.1 ms on both seeds) and C1 / C6 / 25k inside the control spread; stays default off."
 
 [flags.WW_FETCH_LATE_ONE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -1498,7 +1498,7 @@ doc = "With WW_FETCH_SPLIT=1: a late pass of at most two jobs and 32 rows runs a
 note = "0, 1 or unset (src/moe.rs@@pub(crate) fn fetch_late_one() -> bool {@@); read per layer. Kernel and argument: native/moe.cu@@extern \"C\" int ds_moe_late_one(void **scratch, size_t *scratch_bytes, const void *host_jobs, int njobs,@@. The late pass no longer writes the device descriptor storage (nothing reads it before the next layer's build). Inert without WW_FETCH_SPLIT=1. Runtime-switchable via /admin/flags. /metrics decode_moe: fetch_late_one, fetch_late_one_passes, fetch_late_one_fallbacks (both included in fetch_split_late_launches). CPU test late_one_descriptors_match_the_builder; GPU identity test cuda_fetch_early_late_one_match. Design and gates: docs/notes/verify-row-cost-2026-12-11.md (O2b), benchmarks/harness/plans/verify-row-kernel-bracket.md Part C. Rejected in session M (benchmarks/reports/session-m-20261212.md, 2026-12-11): exact, 98 % of late passes take the one launch (3,624 beside cold prompts in the mixed guard, no fault), but alone it is worse than both controls on C1 / C6 (+0.5 / +0.8 %) and with WW_FETCH_EARLY no faster; stays default off."
 
 [flags.WW_FETCH_SPLIT]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "active"
@@ -1634,7 +1634,7 @@ doc = "Compressed KV/index source rows are appended on the GPU (append_resident)
 note = "Passed as the resident flag of append_source (src/attention.rs@@if resident {@@). compose.yml sets 1."
 
 [flags.WW_GPU_DISPATCH]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "active"
@@ -1706,7 +1706,7 @@ doc = "Also uses the GPU router on the full-slot prompt path."
 note = "Only matters with WW_GPU_ROUTER=1 (src/moe.rs@@let use_gpu_router = gpu_router()@@, src/moe.rs@@gpu_router() && parallel_router && (!cache.prompt_full_path || gpu_router_full());@@)."
 
 [flags.WW_GPU_SLOT_TABLE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "active"
@@ -2018,7 +2018,7 @@ doc = "What happens to an expert's host checkpoint pages once a GPU holds it as 
 note = "keep, cold or drop; other values fail the boot (src/env_registry.rs CHOICES, since 2026-12-13; before, any value other than cold/drop meant keep). Only acts with WW_TP2_SHARD_FROM_FULL=1 (src/moe/tp2.rs@@pub(super) fn release_host_pages(weights: &Weights, parts: &[*const c_void; 9]) {@@)."
 
 [flags.WW_HOT_PIN]
-group = "decode"
+group = "experts"
 kind = "enum"
 values = "1, 2"
 default = "unset (off)"
@@ -2037,7 +2037,7 @@ doc = "Re-uploads every Nth hot-set expert loaded at startup and compares bytes,
 note = "Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Only read when WW_HOT_PIN is 1 or 2 (src/moe.rs@@let verify_stride = crate::env::int_or(\"WW_HOT_VERIFY\", 0) as usize;@@)."
 
 [flags.WW_HTTP_HEADER_TIMEOUT_S]
-group = "server"
+group = "api"
 kind = "int"
 default = "30 s"
 status = "active"
@@ -2046,7 +2046,7 @@ doc = "Seconds a client has to send a request's complete headers: from the accep
 note = "Integer 0..=86400, else boot fails (src/api/http_server.rs@@pub(super) const HEADER_TIMEOUT_S: u64 = 30;@@). Boot-only: the connection layer is built when the listener starts (server limits, class B6 of docs/notes/runtime-flags-2026-12-11.md). Code review 2026-12-13, M4: axum's serve set no hyper timer, so no header timeout applied before."
 
 [flags.WW_HTTP_IDLE_TIMEOUT_S]
-group = "server"
+group = "api"
 kind = "int"
 default = "600 s"
 status = "active"
@@ -2055,7 +2055,7 @@ doc = "Seconds a kept-alive connection with no request in flight may stay silent
 note = "Integer 0..=86400, else boot fails (src/api/http_server.rs@@pub(super) const IDLE_TIMEOUT_S: u64 = 600;@@). Boot-only: the connection layer is built when the listener starts (server limits, class B6 of docs/notes/runtime-flags-2026-12-11.md). The engine has no request timeout of its own, so no first-byte deadline exists."
 
 [flags.WW_HTTP_MAX_CONNECTIONS]
-group = "server"
+group = "api"
 kind = "int"
 default = "1024"
 status = "active"
@@ -2064,7 +2064,7 @@ doc = "Open HTTP connections the server accepts at once; further clients wait in
 note = "Integer 1..=65536, else boot fails (src/api/http_server.rs@@pub(super) const MAX_CONNECTIONS: usize = 1024;@@). Boot-only: the connection slots are created when the listener starts (server limits, class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_HTTP_WRITE_TIMEOUT_S]
-group = "server"
+group = "api"
 kind = "int"
 default = "60 s"
 status = "active"
@@ -2136,92 +2136,122 @@ doc = "Longest session (tokens) whose finished turn is prefilled on idle GPUs wh
 note = "Clamped to the max context. Only turns that generated >= 512 tokens and can be warmed qualify (src/model.rs@@pub(crate) fn finished_tool(&mut self, mut session: Session) {@@). Invalid integer fails boot. Read when a turn finishes, so a runtime change applies to turns that finish after it; a replay already pending keeps going. With WW_IDLE_OWN_OUTPUT in effect a finished response gets the own-output replay instead (it covers the same rows and more), and a tool replay never displaces a waiting own-output replay."
 
 [flags.WW_IMAGE_DECODE_THREADS]
-group = "server"
+group = "vision"
+order = 14
+example = "Threads of the image decode pool."
+example_value = "4"
 kind = "int"
 default = "4"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Threads of the image decode pool: the pixel decodes (decode, orientation, alpha, resize, patches) of admitted requests run there, at most this many at once, never on the pool the engine's per-step CPU work uses. A session whose next prompt chunk meets an image still decoding sits that step out (the others step) instead of the inference thread waiting. Each decode at the pixel cap takes about 2 s and 2.7 GB of transient memory (estimates), so the count bounds both the CPU and the memory decodes take."
 note = "Integer 1..=256 (src/vision/intake.rs@@crate::env::int_or(\"WW_IMAGE_DECODE_THREADS\", super::decode_pool::DEFAULT_THREADS as u64) as usize,@@). Added by the security review of 2026-12-16 (F3, docs/notes/vision-security-review-2026-12-16.md). Boot-only: the pool's threads start with the first decode and are not resized."
 
 [flags.WW_IMAGE_FETCH_TIMEOUT_S]
-group = "server"
+group = "vision"
+order = 9
+example = "Seconds for one image fetch: connect, redirects, headers and body."
+example_value = "5"
 kind = "int"
 default = "5 s"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Seconds an http(s) image URL may take to fetch: one deadline for connect, redirects, headers and the whole body, so a server that drips its body cannot hold the fetch longer; then the image fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). One attempt (vLLM's VLLM_IMAGE_FETCH_TIMEOUT, whose stack retries up to 3 times with timeouts 5, 20, 80 s)."
 note = "Integer 1..=3600 (src/vision/intake.rs@@fetch_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_FETCH_TIMEOUT_S\", DEFAULT_FETCH_TIMEOUT_S)),@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md). Design: docs/notes/vision-design-2026-12-16.md §2b."
 
 [flags.WW_IMAGE_INTAKE_TIMEOUT_S]
-group = "server"
+group = "vision"
+order = 10
+example = "Seconds for all images of one request to load."
+example_value = "30"
 kind = "int"
 default = "30 s"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Seconds one request's whole image intake may take: every image fetched or read and its header checked. The images load at once (up to 32 together), outside the request slots; an image not done when the budget ends fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). Token counting goes through the same intake. vLLM has no request-wide budget (it gathers a prompt's images with one asyncio.gather)."
 note = "Integer 1..=3600 (src/vision/intake.rs@@intake_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_INTAKE_TIMEOUT_S\", DEFAULT_INTAKE_TIMEOUT_S)),@@). Added by the security review of 2026-12-16 (F2, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_LOCAL_PATH]
-group = "server"
+group = "vision"
+order = 12
+example = "Container directory file:// images may come from (unset = refused); mount it (the compose files show a volume)."
+example_value = "/images"
 kind = "path"
 default = "unset (file:// image URLs refused)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is a regular file under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path). The opened file is checked again (its path as the kernel opened it, its type, its size against WW_IMAGE_MAX_MIB) before it is read, so a path swapped after the check cannot escape the directory."
 note = "Must be an existing directory, else the boot fails (src/vision/intake.rs@@.with_context(|| format!(\"WW_IMAGE_LOCAL_PATH={p:?} is not an existing directory\"))?,@@). The path is inside the container. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_MIB]
-group = "server"
+group = "vision"
+order = 5
+example = "Largest raw image in MiB: base64, data URLs, fetched bodies, local files (0 = no cap)."
+example_value = "256"
 kind = "int"
 default = "256 (vLLM's VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Largest raw image accepted, in MiB, for base64 data, data: URLs, fetched bodies and local files; larger images fail with image_too_large (substituted or 400 per WW_IMAGE_ON_ERROR). A fetch is refused from its Content-Length when the server sends one, else stopped as soon as the body passes the cap; base64 is refused from its encoded length before decoding; a local file from its size before reading. 0 = no cap (the pixel cap still applies)."
 note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: Some(crate::env::int_or(\"WW_IMAGE_MAX_MIB\", DEFAULT_MAX_MIB)).filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Default 0 (off) until the security review of 2026-12-16 (F1, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_PER_REQUEST]
-group = "server"
+group = "vision"
+order = 6
+example = "Most images per request (vLLM's default 999; 0 refuses every image)."
+example_value = "999"
 kind = "int"
 default = "999"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Most images one request may carry; more fail with 400 before any image is fetched or decoded. 0 refuses every image (vLLM's default limit for an unset modality is 999)."
 note = "Integer 0..=4294967295 (src/vision/intake.rs@@max_per_request: crate::env::int_or(\"WW_IMAGE_MAX_PER_REQUEST\", DEFAULT_MAX_PER_REQUEST as u64) as usize,@@). The context window is the practical bound: an image takes 184 to 1024 prompt positions. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_PIXELS]
-group = "server"
+group = "vision"
+order = 4
+example = "Largest image in pixels, from its header (vLLM's VLLM_MAX_IMAGE_PIXELS)."
+example_value = "178956970"
 kind = "int"
 default = "178956970"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Largest image accepted, in pixels (width x height from the header, checked before any pixel is decoded); larger images fail with 400 (vLLM's VLLM_MAX_IMAGE_PIXELS)."
 note = "Integer 1..=1099511627776 (src/vision/intake.rs@@let max_pixels = crate::env::int_or(\"WW_IMAGE_MAX_PIXELS\", DEFAULT_MAX_PIXELS);@@). Applies to token counting too. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_TOKENS]
-group = "server"
+group = "vision"
+order = 2
+example = "Most prompt positions per image, delimiters included (16-4096; the model was trained at 1024)."
+example_value = "1024"
 kind = "int"
 default = "1024 (the pack's vision_max_n_token)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Most prompt positions one image may take (delimiters included): larger images are planned down until their grid fits (the reference's safe_resize). Applies to the span expansion, token counting and the decode. Caveats: the model was trained with 1024 positions per image (vision_max_n_token); other budgets put the ViT's 2-D rotary positions and the aligner grid outside the training distribution, so quality must be measured, not assumed. ViT attention is quadratic in the patch count (1024 positions allow up to about 9.2k patches, 4096 up to 36.8k), so encode time and transient VRAM grow accordingly. The prefix key already includes each image's grid, so a change invalidates stored image spans only (text prefixes stay)."
 note = "Integer 16..=4096, else the boot fails (src/vision/intake.rs@@max_tokens: crate::env::int_or(\"WW_IMAGE_MAX_TOKENS\", MAX_TOKENS as u64) as usize,@@). The largest ViT grids at 4096: 3 x 12279 patches (one row of 4093 aligner cells, the most patches: 36837), 6141 x 3 (the tallest), 189 x 189 (square). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MIN_PIXELS]
-group = "server"
+group = "vision"
+order = 3
+example = "Smaller images are scaled up to about this area (544 x 544)."
+example_value = "295936"
 kind = "int"
 default = "295936 (544 x 544, the pack's vision_min_pixels)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Images with fewer pixels are scaled up (aspect kept) to about this area before planning, as the reference does. Caveats: the model was trained with 1024 positions per image (vision_max_n_token); other budgets put the ViT's 2-D rotary positions and the aligner grid outside the training distribution, so quality must be measured, not assumed. ViT attention is quadratic in the patch count (1024 positions allow up to about 9.2k patches, 4096 up to 36.8k), so encode time and transient VRAM grow accordingly. The prefix key already includes each image's grid, so a change invalidates stored image spans only (text prefixes stay)."
 note = "Integer 1..=WW_IMAGE_MAX_PIXELS, else the boot fails (src/vision/intake.rs@@pub fn parse_min_pixels(raw: Option<&str>, max_pixels: u64) -> std::result::Result<u64, String> {@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_ON_ERROR]
-group = "server"
+group = "vision"
+order = 13
+example = "A failed image: placeholder (replaced by text, request proceeds with a warning) or reject (400)."
+example_value = "placeholder"
 kind = "enum"
 values = "placeholder, reject"
 default = "placeholder"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "What an image that cannot be processed (undecodable, over a cap, refused or failed URL, unsupported source) does to its request. placeholder: the block becomes the text [image could not be processed: <code>: <reason>] in its place (stable for the same input and settings, so the prefix cache holds across turns) and the request proceeds with a warning: the x-white-whale-image-warnings header, a top-level warnings array in JSON bodies, one SSE comment per warning before the first event of a stream. reject: 400 invalid_request_error with the image's code (invalid_image_format, image_too_large, invalid_image_url) and its block path as param, as vLLM refuses. too_many_images and invalid_image_placeholder are 400 in both modes."
 note = "Unset or empty = placeholder; any other word fails the boot (src/vision/intake.rs@@pub fn parse_on_error(raw: Option<&str>) -> std::result::Result<OnError, String> {@@). Every failed image logs a request-error line of class image (/metrics request_errors.image; vision.failures, vision.substituted). Clients resend the whole history every turn, so a 400 per bad image would block the conversation for good: hence the default. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
@@ -2236,28 +2266,37 @@ doc = "Image label /metrics reports as build.image_label and image.label (ww-top
 note = "Read at boot (src/api.rs@@image_tag: env(\"WW_IMAGE_TAG\")?,@@); empty = unset."
 
 [flags.WW_IMAGE_URL_DOMAINS]
-group = "server"
+group = "vision"
+order = 8
+example = "Hosts http(s) images may come from, comma-separated (empty = any host)."
+example_value = ""
 kind = "list"
 default = "unset (any host)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "Host names http(s) images may be fetched from, comma-separated, compared exactly and case-insensitively; every redirect hop is checked too. Unset or empty = any host (vLLM's --allowed-media-domains)."
 note = "Parsed by src/vision/intake.rs@@pub fn parse_domains(raw: &str) -> Vec<String> {@@. A refusal is a 400 naming the host; /metrics vision.url_refused counts it. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_URL_FETCH]
-group = "server"
+group = "vision"
+order = 7
+example = "1 = fetch http(s) image URLs (as the vLLM stack does); 0 = refuse them."
+example_value = "1"
 kind = "bool"
 default = "1 (http(s) image URLs are fetched)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
 note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A request's images load at once (up to 32 together) on the server's runtime, outside the request slots, within WW_IMAGE_INTAKE_TIMEOUT_S. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_URL_INSECURE_TLS]
-group = "server"
+group = "vision"
+order = 11
+example = "1 = https image fetches accept invalid certificates (trusted internal hosts only)."
+example_value = "0"
 kind = "bool"
 default = "0 (certificates verified)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "1: https image fetches accept invalid TLS certificates (self-signed, expired, issued for another host). Security caveat: the server then cannot tell a real image host from a man-in-the-middle; use only for trusted internal hosts. Plain http is unaffected; 0 verifies as usual."
 note = "Only 0 or 1 accepted (src/vision/intake.rs@@let insecure_tls = crate::env::bool01_or(\"WW_IMAGE_URL_INSECURE_TLS\", false);@@). The boot logs one warning line when it is on; /metrics vision.insecure_tls reports it. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
@@ -2335,7 +2374,7 @@ source = "src/prompt_lanes_forward.rs"
 doc = "Runs one discarded serial arm first in the prompt-lanes test so every compared arm starts with a warm expert cache."
 
 [flags.WW_LAZY_CAPACITY]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "active"
@@ -2362,7 +2401,7 @@ doc = "Widest prompt-lookup draft proposal, in tokens (1..=128)."
 note = "Only read when WW_PROMPT_LOOKUP=1; out of range or non-integer fails boot (src/prompt_lookup.rs@@let width = match var(\"WW_LOOKUP_K\")? {@@). A runtime change applies from the next admitted request and may not exceed the boot value: the warm-up verified lookup widths only up to it."
 
 [flags.WW_MAX_LIVE_SEQS]
-group = "server"
+group = "scheduler"
 kind = "int"
 default = "32"
 status = "active"
@@ -2371,7 +2410,7 @@ doc = "Maximum sessions the scheduler admits at once (GPU-resident plus waiting/
 note = "Parsed as an integer (error otherwise); boot fails outside [WW_MAX_SEQS, 64]. Intake loop fills waiting work up to this bound, see src/api/scheduler.rs@@for _ in active + waiting.len()..limits.live {@@."
 
 [flags.WW_MAX_SEQS]
-group = "server"
+group = "scheduler"
 kind = "int"
 default = "6 (MAX_SEQS)"
 status = "active"
@@ -2471,7 +2510,7 @@ doc = "Uses the packed tensor-core layout (mode 7) for the BF16 vocabulary head 
 note = "Applies only when WW_PACKED_DENSE=1 and the head's row count is a multiple of 64 (src/runtime.rs@@\"BF16\" if name == \"head.weight\" => {@@)."
 
 [flags.WW_MODEL_ALIASES]
-group = "server"
+group = "api"
 kind = "list"
 default = "deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner"
 status = "active"
@@ -2482,7 +2521,7 @@ example = "Extra accepted model ids, comma-separated; * accepts any id; an empty
 example_value = "deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner"
 
 [flags.WW_MODEL_ID]
-group = "server"
+group = "api"
 kind = "string"
 default = "DeepSeek V4.1 Flash"
 status = "active"
@@ -2502,7 +2541,7 @@ doc = "Skips the fresh free-VRAM query for an expert group when all its experts 
 note = "Parsed by moe::switch: only \"0\"/\"1\" accepted, anything else fails boot. See can_reuse_capacity, src/moe.rs@@// Even in the most expensive split (8) and with one job per row, this@@."
 
 [flags.WW_MOE_CACHE_GIB]
-group = "decode"
+group = "experts"
 kind = "float"
 default = "78 GiB"
 status = "active"
@@ -2511,7 +2550,7 @@ doc = "Per-GPU expert slot cache budget in GiB, rounded down to whole expert slo
 note = "Parsed as f64 (non-negative, finite); any env read error falls back to 78. Production compose sets 88, tp2-prefill profile 80. Boot-only: the budget is read once per device cache at startup; the runtime lever above it is WW_MOE_CACHE_ADAPTIVE."
 
 [flags.WW_MOE_CACHE_ADAPTIVE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -2520,7 +2559,7 @@ doc = "Lets full expert slots grow above the WW_MOE_CACHE_GIB budget, up to WW_M
 note = "0, 1 or unset (src/moe/adaptive_cap.rs@@pub(crate) fn parse_enabled(v: Option<&str>) -> bool {@@); read at each full-slot capacity check (src/moe.rs@@let adaptive = (slot_bytes == SLOT_BYTES).then(adaptive_cap::settings);@@). Growth never leaves less than headroom + reserve free (as the capacity check measures it), and with less free VRAM than that the capacity rule is today's; allocations that neither reserve first nor recover from an OOM see headroom + reserve instead of today's short-context free VRAM, which the GPU guards (six 404k prompts arriving while the cache is above its budget) must show is enough. Runtime-switchable via /admin/flags with sessions resident; turning it off evicts down to the budget at the next miss. /metrics expert_cache.above_budget (slots above the budget) and capacity_free_mib (the room). Lever g2: docs/notes/planning-gap-round2-2026-12-13.md (section g1 and g2 built); plan benchmarks/harness/plans/planning-cold-plan.md."
 
 [flags.WW_MOE_CACHE_ADAPTIVE_RESERVE_MIB]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "2048"
 status = "experimental"
@@ -2529,7 +2568,7 @@ doc = "With WW_MOE_CACHE_ADAPTIVE=1: VRAM (MiB, 0..=65536) kept free beyond WW_M
 note = "The boot and /admin/flags run the same validator (src/moe/adaptive_cap.rs@@pub(crate) fn valid_reserve_mib(v: &str) -> bool {@@): an invalid value fails the boot (before 2026-12-13 it fell back to 2048) and is refused by /admin/flags (400). Runtime-switchable via /admin/flags."
 
 [flags.WW_MOE_CACHE_MAX_GIB]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "unset (no bound but free VRAM)"
 status = "experimental"
@@ -2538,7 +2577,7 @@ doc = "With WW_MOE_CACHE_ADAPTIVE=1: upper limit in whole GiB (1..=1024) per GPU
 note = "Invalid values fail the boot (the runtime flag validator, run by src/env_registry.rs check_boot since 2026-12-13; before, the boot read them as unset) and /admin/flags refuses them (400) (src/moe/adaptive_cap.rs@@pub(crate) fn valid_max_gib(v: &str) -> bool {@@). Every routed expert of one GPU's parity half (7,680 x 12.7 MiB) is ~95 GiB, so a bound above the card adds nothing. Runtime-switchable via /admin/flags."
 
 [flags.WW_MOE_CUDA_GRAPH]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "0 (off)"
 status = "experimental"
@@ -2556,7 +2595,7 @@ doc = "Logs MoE CUDA graph capture/replay diagnostics to stderr when WW_MOE_CUDA
 note = "Native 0/1 switch (ww_env_bool01)."
 
 [flags.WW_MOE_FUSED]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "0 (off)"
 status = "active"
@@ -2574,7 +2613,7 @@ doc = "Free VRAM the expert cache leaves untouched when sizing itself and decidi
 note = "An integer count of MiB, no unit suffix (`4G` fails the boot; before 2026-12-13 it booted with 512). Base compose sets 4096; the tp2-prefill profile (production) 1536 since v0.2.1 (was 1024). Free-VRAM target: >= 1.4 GiB per GPU in decode phases only, which 1536 meets (1.50-1.55 GiB); prompt phases run lower by design (transient buffers recovered by the pressure pass, no failed allocation; WW_TRANSIENT_FLOOR_MIB is the operator option; docs/notes/transient-headroom-2026-12-15.md section 5). Also used by src/moe/tp2.rs@@&& free >= expert_headroom() + RANK_SLOT_BYTES@@ for rank slots."
 
 [flags.WW_MOE_INLINE_METADATA]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "1 (on)"
 status = "active"
@@ -2583,7 +2622,7 @@ doc = "Passes small expert groups' job descriptors as kernel parameters instead 
 note = "moe::switch (0/1 only). Native rule: inline when rows <= 64, or <= 256 with WW_MOE_INLINE_WIDE (native/moe.cu@@const bool inline_desc = inline_metadata && (rows <= 64 || (wide_inline && rows <= 256));@@)."
 
 [flags.WW_MOE_INLINE_WIDE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "on"
 status = "active"
@@ -2592,7 +2631,7 @@ doc = "Extends inline expert descriptors to groups of up to 256 rows (concurrent
 note = "Native 0/1 switch; \"0\" turns it off (before 2026-12-13 any value starting with \"0\" did, and `false` read as on). Needs WW_MOE_INLINE_METADATA on."
 
 [flags.WW_MOE_OVERLAP_ROUTER]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "1 (on)"
 status = "active"
@@ -2601,7 +2640,7 @@ doc = "Starts the router read-back asynchronously so peer staging and the shared
 note = "moe::switch (0/1 only). Also a precondition for the GPU router path (src/moe.rs@@&& cache.overlap_router;@@) and prelaunch_router (src/moe.rs@@if !cache.overlap_router || !rt.target_prefill || batch < 128 {@@). Keyed in the prefix tier (PROMPT_NUMERICS_FLAGS, docs/notes/code-review-prefix-pass2-2026-12-13.md N1): it gates a prompt-numerics flag, so a boot with another value misses the snapshots stored under this one."
 
 [flags.WW_MOE_PACKED_DECODE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "0 (off)"
 status = "active"
@@ -2610,7 +2649,7 @@ doc = "Fused expert kernels decode trellis weight pairs with the packed decode_p
 note = "moe::switch (0/1 only). Only effective with WW_MOE_FUSED=1 (fused mode 2). Code default off; production compose sets 1."
 
 [flags.WW_MOE_PACKED_UPLOAD]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "1 (on)"
 status = "active"
@@ -2691,7 +2730,7 @@ doc = "For single-item prompt steps of at least 32 tokens, gathers Engram rows o
 note = "Only \"0\"/\"1\" accepted. See src/batch.rs@@if self.overlap_prefill_engram && self.rt.target_prefill && ids.len() >= 32 {@@. Production compose sets 0, tp2-prefill profile sets 1; ledger measured it flat."
 
 [flags.WW_OWNER_DIV]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "2"
 status = "experimental"
@@ -2700,7 +2739,7 @@ doc = "Owner/peer expert split divisor: the owner GPU keeps experts with expert 
 note = "Accepted 2..=16. Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Hot pin, prompt/decode partitions and device builders follow it. Ledger: div 3/4 rejected."
 
 [flags.WW_OWNER_INVERT]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -2828,7 +2867,7 @@ doc = "Small host-to-device copies (up to 256 KiB) go through a per-device pinne
 note = "Native 0/1 switch (ww_env_bool01; before 2026-12-13 any value not starting with \"0\", `false` included, kept it on). Callers: native/dense.cu@@if (to_host == 0 && ds_pinned_h2d(device, dst, src, n * sizeof(float)) == 0) return 0;@@, native/attention.cu@@if (n && ds_pinned_h2d(dev, at<uint8_t>(b, old), bytes, n) != 0)@@; returns -1 (caller falls back) when off or the copy is too large."
 
 [flags.WW_PIN_DRAFTS]
-group = "decode"
+group = "experts"
 kind = "enum"
 values = "1, owner"
 default = "unset (drafter experts not pinned; LFU holds them)"
@@ -2885,7 +2924,7 @@ doc = "Trims the transient pools once a large prompt has finished and no prompt 
 note = "Refused by prompt lanes (src/prompt_lanes.rs@@(\"WW_POOL_TRIM\", \"1\", \"WW_POOL_TRIM=1 (pool trims inside a prompt)\"),@@). Ledger: rejected (faults / -10 %)."
 
 [flags.WW_PREFETCH]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -2894,7 +2933,7 @@ doc = "Routes the attention input with the layer's router before attention and s
 note = "Decode only (skipped for prompts and batch*TOP_K*2 > 8192). Refused by decode arena v2 and prompt lanes. Ledger: rejected (code kept, off)."
 
 [flags.WW_PREFETCH_MAX]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "2"
 status = "experimental"
@@ -3021,7 +3060,7 @@ doc = "Prompt index top-k selection samples a rank threshold and sorts only cand
 note = "Applies only when score_mode >= 2, rows > 1 and width >= 8192 (native/attention_index.cuh@@return enabled && score_mode >= 2 && rows > 1 && width >= 8192;@@). Used by native/attention.cu@@if (prompt_sampled_topk(score_mode,width,rows)) {@@ and native/attention_cp_index.cuh@@if (prompt_sampled_topk(score_mode, width, rows)) {@@."
 
 [flags.WW_PREFILL_SHARD_MIN_REMAINING]
-group = "decode"
+group = "experts"
 kind = "int"
 default = "16384"
 status = "active"
@@ -3030,7 +3069,7 @@ doc = "Minimum remaining prompt tokens for a prompt's rank shards to evict full 
 note = "Non-numeric value fails boot. Used in eviction_candidate_matching, src/moe.rs@@&& self.prompt_remaining >= self.prefill_shard_min_remaining@@ (recipe-prefill build only)."
 
 [flags.WW_PREFILL_SHARD_SHARE]
-group = "decode"
+group = "experts"
 kind = "float"
 default = "0.0 (off)"
 status = "active"
@@ -3312,7 +3351,7 @@ doc = "WW_PREFIX_TURN_STEPS: the least rows between consecutive turn-boundary st
 note = "128..=16384, else boot fails (parse_gap, src/prefix_turn.rs@@pub(crate) fn parse_gap(v: Option<&str>) -> Result<usize> {@@); empty = 1024. Part of the snapshot namespace (a different gap never restores another gap's snapshots). A runtime change needs an idle engine, as for WW_PREFIX_TURN_STEPS."
 
 [flags.WW_PREFIX_WAIT_MS]
-group = "server"
+group = "scheduler"
 kind = "int"
 default = "0 (off)"
 status = "experimental"
@@ -3556,7 +3595,7 @@ doc = "At layer 0 of each prompt chunk, logs how much of the routed-expert check
 note = "Scans pages with mincore on every chunk; slows prompts (ledger measurement trap)."
 
 [flags.WW_RESIDENT_DISPATCH]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -3565,7 +3604,7 @@ doc = "Decode MoE layers without the per-layer route read-back: the host enqueue
 note = "0, 1 or unset (src/moe/dispatch.rs@@pub(crate) fn parse(value: Option<&str>) -> bool {@@); read per decode layer (src/moe.rs@@let dispatched = dispatch::decide(rt, layer, batch, parallel, peer_id, graph_entry.is_some())?;@@). Declined and counted: a decode-graph recording or entry; a draft layer, an unprepared boot, WW_EXPERT_STATS, WW_MOE_STATS, WW_GPU_DISPATCH_VERIFY, WW_PREFETCH, WW_LOOKAHEAD_PROBE, WW_CPU_EXPERTS, WW_EXPERT_BALANCE with a plan, a prompt lane, WW_HOMES_THREADS=1 or WW_DECODE_PIPELINE=1 (one issuing thread per device); more than 384 routes (64 rows); a layer with an expert neither pinned on its device nor in the cold plan (WW_HOT_PIN=1 with WW_COLD_PLAN covers every layer). The boot prepares the path whenever a cold plan is loaded (cold-copy tables, mapped report rings, kernels, peer access). Runtime-switchable via /admin/flags on an idle engine (src/runtime_flags.rs@@Flag { name: \"WW_RESIDENT_DISPATCH\", accepts: \"0 or 1\", valid: bool01,@@). Built 2026-12-13, not measured: plan benchmarks/harness/plans/resident-dispatch.md; design and exactness argument docs/notes/resident-dispatch-2026-12-13.md."
 
 [flags.WW_RESIDENT_NOWAIT]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
@@ -3574,7 +3613,7 @@ doc = "Decode layers launch expert kernels from device-built descriptors before 
 note = "Boot-only. Decode arena v2 accepts only \"0\", \"1\" or empty (src/decode_arena_v2.rs@@(\"WW_RESIDENT_NOWAIT\", Audited::Either, \"only 0 and 1 are audited\"),@@). Ledger: rejected several times."
 
 [flags.WW_RES_ACQUIRE_LITE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off; only \"1\" enables"
 status = "active"
@@ -3600,7 +3639,7 @@ source = "src/moe.rs"
 doc = "Also runs the CPU router and logs how the GPU routes differ."
 
 [flags.WW_ROUTE_TOPK_V2]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "off"
 status = "active"
@@ -3645,7 +3684,7 @@ doc = "Compares the first N GPU-built rank shards byte for byte with host-built 
 note = "Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Read once."
 
 [flags.WW_SHUTDOWN_DRAIN_S]
-group = "server"
+group = "api"
 kind = "int"
 default = "120 s"
 status = "active"
@@ -3681,7 +3720,7 @@ doc = "With 0, the expert-slot memory pool disables cudaMemPoolReuseAllowInterna
 note = "Native 0/1 switch; \"0\" turns it off (before 2026-12-13 any value starting with \"0\" did). Applies to the stream-ordered slot pool (WW_SLOT_ASYNC_ALLOC=1); see native/moe.cu@@// Diagnostic for reader-joined retirement through ds_pool_free (on this line@@-1040."
 
 [flags.WW_SLOT_TABLE_BATCH]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "experimental"
@@ -3874,7 +3913,7 @@ doc = "Early x staging to the peer (ds_moe_peer_stage_early) runs on its own non
 note = "Production profile sets 1."
 
 [flags.WW_STEP_HANG_S]
-group = "server"
+group = "scheduler"
 kind = "int"
 default = "300 s"
 status = "active"
@@ -3892,7 +3931,7 @@ doc = "Record per-step host wall-clock timing of decode phases (and hop-fusion d
 note = "Host timers runtime-switchable via POST /admin/flags; the hop-fusion device timing (src/hop.rs@@let timing = env(\"WW_STEP_TIMING\").as_deref() == Some(\"1\");@@) is read once at boot and only in flag mode. Also read in src/moe.rs@@*ON.get_or_init(|| crate::env::var(\"WW_STEP_TIMING\").as_deref() == Ok(\"1\"))@@."
 
 [flags.WW_STRICT_ENV]
-group = "server"
+group = "api"
 kind = "bool"
 default = "unset (0: unknown WW_* names only warn)"
 status = "active"
@@ -3918,7 +3957,7 @@ source = "src/swap.rs"
 doc = "Disk budget in MiB for suspended live request KV images; 0 disables the disk tier."
 
 [flags.WW_SWAP_QUANTUM_STEPS]
-group = "server"
+group = "scheduler"
 kind = "int"
 default = "32"
 status = "active"
@@ -3935,7 +3974,7 @@ source = "src/swap.rs"
 doc = "Host RAM budget in MiB for suspended live request KV images."
 
 [flags.WW_SYNC_FREE]
-group = "decode"
+group = "experts"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "experimental"
@@ -4026,7 +4065,7 @@ source = "src/moe/tp2.rs"
 doc = "Make the TP2 test fail unless the GPU pair supports bidirectional peer DMA."
 
 [flags.WW_THINKING_TEMPERATURE]
-group = "server"
+group = "api"
 kind = "float"
 default = "unset (off: the thinking segment samples at the request temperature)"
 status = "experimental"
@@ -4035,7 +4074,7 @@ doc = "Sampling temperature of the thinking segment, in [0, 2]. While a request'
 note = "Read by the scheduler between steps, so a runtime change applies from the next step. Unset is byte-identical to the flag not existing. Step granularity, the </think> boundary cut, never-closed thinking and the trace fields (speculative-line thinking_temperature / boundary_cuts, /metrics requests[].thinking_temperature): API.md, Thinking temperature. Bracket plan benchmarks/harness/plans/thinking-temperature-bracket.md. Not in the production profile: a user-visible policy."
 
 [flags.WW_THINK_STYLE]
-group = "server"
+group = "api"
 kind = "enum"
 values = "none, terse"
 default = "unset (none: prompts unchanged)"
@@ -4054,7 +4093,7 @@ doc = "Record host timing samples for KV restores (kv_restore events)."
 note = "compose.yml sets 0."
 
 [flags.WW_TOKENIZER]
-group = "server"
+group = "api"
 kind = "enum"
 values = "hf, fast, parallel"
 default = "unset (hf)"
@@ -4302,16 +4341,19 @@ doc = "Verification projections with at most this many rows use one token tile r
 note = "0..=4096; 1..31 accepted but inert (warning). Also adds a decode-graph tile switch (src/decode_graph.rs@@\"WW_VERIFY_MX_TILES_UPTO\",@@). Runtime-switchable via POST /admin/flags. Production profile sets 48."
 
 [flags.WW_VISION]
-group = "server"
+group = "vision"
+order = 1
+example = "Image input: 1 = image blocks are model input (encoder weights pinned in host RAM at boot); 0 = text placeholder."
+example_value = "1"
 kind = "bool"
 default = "1 (image blocks are model input)"
-status = "experimental"
+status = "active"
 source = "src/vision/intake.rs"
 doc = "1: image blocks (OpenAI image_url, Responses input_image, Anthropic image) become image input: one <｜deepseek_image｜> placeholder each, decoded and expanded into the image's span (docs/notes/vision-design-2026-12-16.md). 0: they become the text [image omitted: text-only server], as on a text-only server."
-note = "Only 0 or 1 accepted (src/vision/intake.rs@@enabled: crate::env::bool01_or(\"WW_VISION\", true),@@). Boot-only: the vision encoder's weights are pinned at boot (design note §3). While it is on, request text holding the placeholder spelling is refused with 400. The model path for images is phase V3 of the design note: until it lands, an image request is refused at admission."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@enabled: crate::env::bool01_or(\"WW_VISION\", true),@@). Boot-only: the vision encoder's weights are pinned at boot (design note §3). While it is on, client-written text holding the placeholder spelling (or U+FDD0 / U+FDD1) is refused with 400 invalid_image_placeholder; assistant-written text may hold it (API.md, Images)."
 
 [flags.WW_WARMUP]
-group = "server"
+group = "scheduler"
 kind = "bool"
 default = "unset (off); only \"1\" enables"
 status = "active"
@@ -4320,7 +4362,7 @@ doc = "Before serving, run a synthetic warm-up prompt (two chunks plus a tail) s
 note = "Production profile sets 1."
 
 [flags.WW_WARMUP_DECODE]
-group = "server"
+group = "scheduler"
 kind = "bool"
 default = "unset (on, under WW_WARMUP=1)"
 status = "active"
