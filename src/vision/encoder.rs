@@ -6,7 +6,10 @@
 //!   block i + 1 computes), plus one buffer for the patch embedding and final norm and one for the aligner.
 //! - Scratch: every device buffer comes from the runtime's pool ([`Runtime::buffer`]) and is dropped when the encode
 //!   returns, except the output. [`Encoder::scratch_peak_bytes`] reports the most bytes held at once by the last
-//!   encode (tracked per allocation; the design cap is 512 MiB).
+//!   encode (tracked per allocation); [`scratch_estimate`] computes the same number from a plan. The design target
+//!   is 512 MiB at 1024 tokens ([`SCRATCH_TARGET`]); the largest 4096-token grids stay under it too (about 452 MiB at
+//!   3 x 12279 patches), because the aligner weights are then staged after the ViT instead of during its last
+//!   blocks.
 //! - Arithmetic: `native/vision.cu`; BF16 tensors between operations exactly where the reference stores them.
 //!
 //! Not wired into the prompt path yet (phase V3); the GPU tests in `encoder_tests.rs` drive it.
@@ -85,8 +88,12 @@ pub(super) fn checked(code: c_int, op: &str) -> Result<()> {
     Ok(())
 }
 
-/// Most ViT patches one image may have: the 1024-token limit allows at most 1022 aligner rows of 3 x 3 patches.
-pub const MAX_PATCHES: usize = DOWNSAMPLE * DOWNSAMPLE * 1022;
+/// Most ViT patches one image may have: at the largest token budget (`WW_IMAGE_MAX_TOKENS` 4096) a span holds at
+/// most 4093 aligner rows (one grid row of 4093 plus its newline and the two delimiters), each 3 x 3 patches.
+pub const MAX_PATCHES: usize = DOWNSAMPLE * DOWNSAMPLE * 4093;
+/// The design's scratch target (design note §6, at 1024 tokens). The aligner weights are staged during the last
+/// ViT blocks only while that keeps the peak under it; otherwise after the ViT, when its buffers are gone.
+pub const SCRATCH_TARGET: usize = 512 << 20;
 /// Rows of one MLP pass: the 5632-wide hidden state is computed in row chunks to bound the scratch.
 const MLP_ROWS: usize = 2048;
 /// RMSNorm epsilon of the ViT (`vision.py`).
@@ -187,7 +194,56 @@ impl<F: Fn(&str) -> Result<(String, Vec<usize>)>> Builder<F> {
     }
 }
 
+/// The reference shape of every encoder tensor, by name.
+pub(crate) fn reference_shapes() -> std::collections::HashMap<String, Vec<usize>> {
+    let mut map: std::collections::HashMap<String, Vec<usize>> = head_tensors().into_iter().collect();
+    for i in 0..VIT_LAYERS {
+        map.extend(block_tensors(i));
+    }
+    map.extend(aligner_tensors());
+    map.extend(DELIMITERS.map(|n| (n.to_owned(), vec![LLM_DIM])));
+    map
+}
+
 impl Layout {
+    /// The layout of a pack with the reference shapes ([`Encoder::pin`] refuses any other).
+    pub(crate) fn reference() -> &'static Layout {
+        static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
+        LAYOUT.get_or_init(|| {
+            let shapes = reference_shapes();
+            Layout::new(|name| Ok(("BF16".to_owned(), shapes.get(name).context("unknown tensor")?.clone())))
+                .expect("reference vision layout")
+        })
+    }
+
+    /// Bytes [`Encoder::encode`] requests while the ViT blocks run on `n` patches (staging, residual, rotary table,
+    /// qkv, attention output, one MLP row chunk), without the aligner weights.
+    pub(crate) fn vit_scratch(&self, n: usize) -> usize {
+        self.head.bytes + 2 * self.block.bytes + n * (2 * VIT_DIM + 2 * VIT_ROPE_DIM * 4 + 6 * VIT_DIM + 2 * VIT_DIM)
+            + n.min(MLP_ROWS) * (2 * 2 * VIT_INTER + 2 * VIT_INTER)
+    }
+
+    /// Whether the aligner weights are staged during the ViT (overlapped) for `n` patches.
+    pub(crate) fn early_aligner(&self, n: usize) -> bool {
+        self.vit_scratch(n) + self.aligner.bytes <= SCRATCH_TARGET
+    }
+
+    /// The peak of the bytes an encode requests (what [`Encoder::scratch_peak_bytes`] reports) for `plan`.
+    pub(crate) fn scratch(&self, plan: &ImagePlan, with_aligner: bool) -> usize {
+        let (n, rows) = (plan.patches(), plan.image_rows());
+        let embed = self.head.bytes + 2 * self.block.bytes + n * 2 * VIT_DIM + n * 2 * PATCH_FEATURES;
+        let vit = self.vit_scratch(n);
+        if !with_aligner {
+            return embed.max(vit);
+        }
+        let blocks = if self.early_aligner(n) { vit + self.aligner.bytes } else { vit };
+        // After the ViT: the aligner weights, the ViT output, then unfold -> w1 -> w2 (each input dropped after use).
+        let unfolded = rows * 2 * DOWNSAMPLE * DOWNSAMPLE * VIT_DIM;
+        let wide = rows * 2 * LLM_DIM;
+        let aligner = self.aligner.bytes + (n * 2 * VIT_DIM + unfolded).max(unfolded + wide).max(2 * wide);
+        embed.max(blocks).max(aligner)
+    }
+
     /// The layout for a pack whose tensors `lookup` describes (`(dtype, shape)` by name). Every tensor must be BF16
     /// with the reference shape.
     pub(crate) fn new(lookup: impl Fn(&str) -> Result<(String, Vec<usize>)>) -> Result<Self> {
@@ -286,6 +342,8 @@ pub(crate) fn merge_raw(
     let Some(o) = overlap(chunk_pos, chunk_rows, span_start, plan.tokens()) else {
         return Ok(None);
     };
+    // One grid row of blocks per merged row (CUDA's grid y limit).
+    ensure!(o.count <= 65535, "merge of {} rows in one call", o.count);
     checked(
         unsafe {
             ds_vision_merge(
@@ -306,6 +364,12 @@ pub(crate) fn merge_raw(
         "merge image rows",
     )?;
     Ok(Some(o))
+}
+
+/// The peak device bytes [`Encoder::encode`] requests for an image of this plan (the accounting of
+/// [`Encoder::scratch_peak_bytes`]; the pool's size classes may round each buffer up by at most 19 %).
+pub fn scratch_estimate(plan: &ImagePlan) -> usize {
+    Layout::reference().scratch(plan, true)
 }
 
 /// Check that a plan's grids agree with each other and with the patch data.
@@ -501,7 +565,9 @@ impl Encoder {
         let ctx = rt.dense_context();
         let ni: c_int = n.try_into()?;
         let l = &self.layout;
-        // Staging buffers first: they drop after `_end` (declared later, dropped earlier) has queued the join.
+        let early_aligner = with_aligner && l.early_aligner(n);
+        // Copy destinations are declared before `_end` so that, also on an error path, they drop after it has
+        // queued the join of the copies. Dropped earlier on purpose only after an `acquire` of their last copy.
         let head = scratch.alloc(rt, l.head.bytes)?;
         let slots = [scratch.alloc(rt, l.block.bytes)?, scratch.alloc(rt, l.block.bytes)?];
         let mut aligner_stage: Option<Buf> = None;
@@ -545,6 +611,7 @@ impl Encoder {
             )
         };
         let in_slot = |buf: &Buf, at: usize| -> *const c_void { unsafe { buf.ptr().cast::<u8>().add(at) }.cast_const().cast() };
+        let row_ptr = |buf: &Buf, row: usize, width: usize| unsafe { buf.ptr().cast::<u8>().add(row * width * 2) }.cast::<c_void>();
 
         // Patch embedding: the patches ([n, 588] BF16, `[c][dy][dx]` per row) are the GEMM input as they are.
         let x = scratch.alloc(rt, n * VIT_DIM * 2)?;
@@ -563,55 +630,62 @@ impl Encoder {
                 VIT_DIM,
             )?;
         }
+        // Per block, three [n]-row buffers besides `x`: `qkv` (3072 wide; its first n x 1024 elements also take the
+        // wo and w2 outputs once attention has read it) and `att` (norm outputs and the attention output).
         let rope = scratch.upload(rt, &rope_table(plan.n_vit_h, plan.n_vit_w))?;
-        let xn = scratch.alloc(rt, n * VIT_DIM * 2)?;
         let qkv = scratch.alloc(rt, n * 3 * VIT_DIM * 2)?;
         let att = scratch.alloc(rt, n * VIT_DIM * 2)?;
         let mlp_rows = n.min(MLP_ROWS);
         let hidden = scratch.alloc(rt, mlp_rows * 2 * VIT_INTER * 2)?;
         let gated = scratch.alloc(rt, mlp_rows * VIT_INTER * 2)?;
         let elements = n * VIT_DIM;
-        let row_ptr = |buf: &Buf, row: usize, width: usize| unsafe { buf.ptr().cast::<u8>().add(row * width * 2) }.cast::<c_void>();
         for i in 0..VIT_LAYERS {
             let w = &slots[i % 2];
             let at = |k: usize| in_slot(w, l.block.at[k]);
             acquire((i % 2) as c_int)?;
             // x = x + wo(attention(rope(wqkv(norm1(x)))))
-            checked(unsafe { ds_vision_rms_norm(device, x.ptr(), at(0), xn.ptr(), ni) }, "vision norm1")?;
-            gemm(xn.ptr(), VIT_DIM, at(1), at(2), qkv.ptr(), 3 * VIT_DIM, n, VIT_DIM, 3 * VIT_DIM)?;
+            checked(unsafe { ds_vision_rms_norm(device, x.ptr(), at(0), att.ptr(), ni) }, "vision norm1")?;
+            gemm(att.ptr(), VIT_DIM, at(1), at(2), qkv.ptr(), 3 * VIT_DIM, n, VIT_DIM, 3 * VIT_DIM)?;
             checked(unsafe { ds_vision_rope(device, qkv.ptr(), rope.ptr().cast(), ni) }, "vision rotary")?;
             checked(unsafe { ds_vision_attention(device, qkv.ptr(), att.ptr(), ni) }, "vision attention")?;
-            gemm(att.ptr(), VIT_DIM, at(3), at(4), xn.ptr(), VIT_DIM, n, VIT_DIM, VIT_DIM)?;
-            checked(unsafe { ds_vision_add(device, x.ptr(), xn.ptr(), elements) }, "vision residual")?;
+            gemm(att.ptr(), VIT_DIM, at(3), at(4), qkv.ptr(), VIT_DIM, n, VIT_DIM, VIT_DIM)?;
+            checked(unsafe { ds_vision_add(device, x.ptr(), qkv.ptr(), elements) }, "vision residual")?;
             // x = x + w2(silu(gate) * up), gate | up = w1(norm2(x)), in row chunks
-            checked(unsafe { ds_vision_rms_norm(device, x.ptr(), at(5), xn.ptr(), ni) }, "vision norm2")?;
+            checked(unsafe { ds_vision_rms_norm(device, x.ptr(), at(5), att.ptr(), ni) }, "vision norm2")?;
             for r0 in (0..n).step_by(MLP_ROWS) {
                 let rows = (n - r0).min(MLP_ROWS);
-                gemm(row_ptr(&xn, r0, VIT_DIM), VIT_DIM, at(6), std::ptr::null(), hidden.ptr(), 2 * VIT_INTER, rows,
+                gemm(row_ptr(&att, r0, VIT_DIM), VIT_DIM, at(6), std::ptr::null(), hidden.ptr(), 2 * VIT_INTER, rows,
                      VIT_DIM, 2 * VIT_INTER)?;
                 checked(
                     unsafe { ds_vision_swiglu(device, hidden.ptr(), gated.ptr(), rows.try_into()?, VIT_INTER as c_int) },
                     "vision SwiGLU",
                 )?;
-                gemm(gated.ptr(), VIT_INTER, at(7), std::ptr::null(), row_ptr(&att, r0, VIT_DIM), VIT_DIM, rows,
+                gemm(gated.ptr(), VIT_INTER, at(7), std::ptr::null(), row_ptr(&qkv, r0, VIT_DIM), VIT_DIM, rows,
                      VIT_INTER, VIT_DIM)?;
             }
-            checked(unsafe { ds_vision_add(device, x.ptr(), att.ptr(), elements) }, "vision residual")?;
+            checked(unsafe { ds_vision_add(device, x.ptr(), qkv.ptr(), elements) }, "vision residual")?;
             // Block i + 2 into the slot block i just used: the copy waits for the kernels queued above.
             if i + 2 < VIT_LAYERS {
                 stage((i % 2) as c_int, w.ptr(), block_offset(i + 2), l.block.bytes)?;
             }
-            if with_aligner && i + 2 == VIT_LAYERS - 1 {
+            if early_aligner && i + 2 == VIT_LAYERS - 1 {
                 let buf = scratch.alloc(rt, l.aligner.bytes)?;
                 stage(SLOT_ALIGNER, buf.ptr(), l.aligner.start, l.aligner.bytes)?;
                 aligner_stage = Some(buf);
             }
         }
-        drop((hidden, gated, qkv, att, rope));
-        checked(unsafe { ds_vision_rms_norm(device, x.ptr(), in_slot(&head, l.head.at[2]), xn.ptr(), ni) }, "vision norm")?;
-        drop(x);
+        // Every block copy has been acquired: the slots may go back to the pool in stream order.
+        drop((slots, hidden, gated, qkv, rope));
+        checked(unsafe { ds_vision_rms_norm(device, x.ptr(), in_slot(&head, l.head.at[2]), att.ptr(), ni) }, "vision norm")?;
+        drop((x, head));
+        let vit = att;
         if !with_aligner {
-            return Ok(xn.into_dev());
+            return Ok(vit.into_dev());
+        }
+        if !early_aligner {
+            let buf = scratch.alloc(rt, l.aligner.bytes)?;
+            stage(SLOT_ALIGNER, buf.ptr(), l.aligner.start, l.aligner.bytes)?;
+            aligner_stage = Some(buf);
         }
 
         // Aligner: unfold 3 x 3 (zero padded), w1 + bias, GELU, w2 + bias.
@@ -622,7 +696,7 @@ impl Encoder {
             unsafe {
                 ds_vision_unfold(
                     device,
-                    xn.ptr(),
+                    vit.ptr(),
                     unfolded.ptr(),
                     plan.n_vit_h.try_into()?,
                     plan.n_vit_w.try_into()?,
@@ -632,7 +706,7 @@ impl Encoder {
             },
             "vision unfold",
         )?;
-        drop(xn);
+        drop(vit);
         let a = aligner_stage.as_ref().context("aligner weights not staged")?;
         let at = |k: usize| in_slot(a, l.aligner.at[k]);
         acquire(SLOT_ALIGNER)?;

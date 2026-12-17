@@ -13,11 +13,21 @@
   "file": "grid_2x3.out.bin",
   "rows": 1,
   "row_stride": 1,
-  "sha256": "96a36c25608b4a51b116362e49d1f4ee13cfe7fac86be348e67d6a282208e828"
+  "sha256": "96a36c25608b4a51b116362e49d1f4ee13cfe7fac86be348e67d6a282208e828",
+  "noise": {
+   "mean_abs": 0.0005693660350516438,
+   "mean_cos": 0.9999570846557617,
+   "min_cos": 0.9999570846557617
+  }
  },
  "vit": {
   "file": "grid_2x3.vit.bin",
   "rows": 6,
-  "sha256": "ae92a57eecdfc785188d19f223d1868fc096ee8757f615dc316b83bea6ca5f67"
+  "sha256": "ae92a57eecdfc785188d19f223d1868fc096ee8757f615dc316b83bea6ca5f67",
+  "noise": {
+   "mean_abs": 0.00023006857372820377,
+   "mean_cos": 0.9999403953552246,
+   "min_cos": 0.9999362230300903
+  }
  }
 }

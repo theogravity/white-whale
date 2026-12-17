@@ -13,7 +13,9 @@ against. Run inside the vLLM image (torch, safetensors and Pillow; the host has 
 Output under `<out>/encoder/`:
 - `<case>.json`: the grid, the input (synthetic: the generator's seed and the SHA-256 of its BF16 patches, which the
   Rust generator `synthetic_patches` must reproduce; stored: the patch file), the output file and its SHA-256, and
-  for the small cases the ViT output file.
+  for the small cases the ViT output file. `output.noise` (and `vit.noise`) is the reference's own BF16 noise floor:
+  `mean_abs`, `mean_cos`, `min_cos` of the BF16 run against the same modules in F32 (all rows), which the GPU test
+  scales into its bounds (a per-row cosine of 0.999 is out of reach for a 32-block BF16 tower).
 - `<case>.out.bin`: aligner output, `n_llm_h * n_llm_w` rows x 5120, BF16 little-endian (with `output.row_stride`
   s > 1: only rows 0, s, 2s, ...).
 - `<case>.vit.bin` (small cases): final-normed ViT output, `n_vit_h * n_vit_w` rows x 1024, BF16.
@@ -78,6 +80,13 @@ def bf16_bytes(t):
     return t.contiguous().to(torch.bfloat16).view(torch.int16).numpy().astype("<i2").tobytes()
 
 
+def noise(bf16_rows, f32_rows):
+    """BF16 rows against F32 rows: mean absolute error, mean and minimum per-row cosine."""
+    a, b = bf16_rows.float(), f32_rows.float()
+    cos = torch.nn.functional.cosine_similarity(a, b, dim=1)
+    return {"mean_abs": (a - b).abs().mean().item(), "mean_cos": cos.mean().item(), "min_cos": cos.min().item()}
+
+
 def load_module(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -138,6 +147,13 @@ def main():
     torch.set_default_dtype(torch.float32)
     vit.load_state_dict({k[len("vision."):]: v for k, v in tensors.items() if k.startswith("vision.")}, strict=True)
     aligner.load_state_dict({k[len("aligner."):]: v for k, v in tensors.items() if k.startswith("aligner.")}, strict=True)
+    # The same modules in F32 (weights converted exactly from BF16): the noise floor of the BF16 reference.
+    vit32 = vision.ViT(margs).eval()
+    aligner32 = vision.Aligner(margs).eval()
+    vit32.load_state_dict({k[len("vision."):]: v.float() for k, v in tensors.items() if k.startswith("vision.")}, strict=True)
+    aligner32.load_state_dict(
+        {k[len("aligner."):]: v.float() for k, v in tensors.items() if k.startswith("aligner.")}, strict=True
+    )
 
     with open(os.path.join(out_dir, "delimiters.bin"), "wb") as f:
         for name in ("image_start", "image_end", "image_newline"):
@@ -176,6 +192,8 @@ def main():
         with torch.inference_mode():
             vit_out = vit(flat, n_vit_h, n_vit_w)
             out = aligner(vit_out, n_vit_h, n_vit_w)
+            vit32_out = vit32(flat.float(), n_vit_h, n_vit_w)
+            out32 = aligner32(vit32_out, n_vit_h, n_vit_w)
         out_bytes = bf16_bytes(out[::stride])
         n_llm_h, n_llm_w = -(-n_vit_h // 3), -(-n_vit_w // 3)
         assert out.shape == (n_llm_h * n_llm_w, margs.dim) and out.dtype == torch.bfloat16, (out.shape, out.dtype)
@@ -186,7 +204,8 @@ def main():
             "n_llm_h": n_llm_h,
             "n_llm_w": n_llm_w,
             "input": dict(source, sha256=hashlib.sha256(patch_bytes).hexdigest()),
-            "output": {"file": f"{name}.out.bin", "rows": out.shape[0], "row_stride": stride, "sha256": hashlib.sha256(out_bytes).hexdigest()},
+            "output": {"file": f"{name}.out.bin", "rows": out.shape[0], "row_stride": stride, "sha256": hashlib.sha256(out_bytes).hexdigest(),
+                       "noise": noise(out, out32)},
         }
         with open(os.path.join(out_dir, f"{name}.out.bin"), "wb") as f:
             f.write(out_bytes)
@@ -195,7 +214,8 @@ def main():
                 f.write(patch_bytes)
         if keep_vit:
             vit_bytes = bf16_bytes(vit_out)
-            meta["vit"] = {"file": f"{name}.vit.bin", "rows": vit_out.shape[0], "sha256": hashlib.sha256(vit_bytes).hexdigest()}
+            meta["vit"] = {"file": f"{name}.vit.bin", "rows": vit_out.shape[0], "sha256": hashlib.sha256(vit_bytes).hexdigest(),
+                          "noise": noise(vit_out, vit32_out)}
             with open(os.path.join(out_dir, f"{name}.vit.bin"), "wb") as f:
                 f.write(vit_bytes)
         with open(os.path.join(out_dir, f"{name}.json"), "w") as f:
