@@ -3,7 +3,7 @@
 
 use super::*;
 use serde_json::json;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 
 fn fixture(path: &str) -> Vec<u8> {
@@ -225,6 +225,38 @@ fn placeholders_expand_into_spans_in_order() {
     assert!(e.contains("1 image placeholders for 2 images"), "{e}");
 }
 
+/// F2 (security review 2026-12-16): one budget for a request's whole intake. An image whose host
+/// outlasts `WW_IMAGE_INTAKE_TIMEOUT_S` fails with `invalid_image_url` when the budget ends; the other
+/// images of the request are unaffected.
+#[test]
+fn the_intake_budget_ends_every_unfinished_image() {
+    let base = server();
+    let policy = Policy { fetch_timeout: Duration::from_secs(10), intake_timeout: Duration::from_secs(1), ..Policy::default() };
+    let blocks = [openai(&format!("{base}/slow")), openai(&data_url(&png()))];
+    let t0 = Instant::now();
+    let results = intake(&blocks, &paths(2), &policy, true, "messages").unwrap();
+    assert!(t0.elapsed() < Duration::from_millis(2500), "{:?}", t0.elapsed());
+    let e = results[0].as_ref().err().expect("the slow image failed");
+    assert_eq!((e.code, e.param.as_str()), (ImageErrorCode::InvalidImageUrl, "p[0]"));
+    assert!(e.message.contains("within 1 s (WW_IMAGE_INTAKE_TIMEOUT_S)"), "{}", e.message);
+    assert!(results[1].is_ok());
+}
+
+/// F1 (security review 2026-12-16): `WW_IMAGE_MAX_MIB` defaults to vLLM's 256 MiB download cap and
+/// also bounds base64 data and data URLs (refused from the encoded length before decoding).
+#[test]
+fn the_byte_cap_defaults_to_vllms_and_covers_inline_data() {
+    assert_eq!(Policy::default().max_bytes, Some(256 << 20));
+    let capped = Policy { max_bytes: Some(1000), ..Policy::default() };
+    let big = vec![0u8; 4000];
+    for block in [openai(&data_url(&big)), json!({"type":"image","source":{"type":"base64","data":b64(&big)}})] {
+        let (msg, _) = err(load(&block, &capped));
+        assert!(msg.contains("over the limit of 0 MiB (WW_IMAGE_MAX_MIB)"), "{msg}");
+    }
+    assert_eq!(load(&openai(&data_url(&[1u8; 1000])), &capped).unwrap().len(), 1000);
+    assert!(err(load(&openai(&data_url(&[1u8; 1001])), &capped)).0.contains("1001 bytes"));
+}
+
 /// The lazy decode: intake reads headers only; `preprocessed` decodes once across concurrent
 /// callers and equals `preprocess`; a broken body behind a good header fails at decode, cached.
 #[test]
@@ -317,4 +349,99 @@ fn the_token_budget_reaches_intake_and_the_decode() {
     assert_eq!(src.preprocessed().unwrap().plan, src.plan);
     let full = ok(intake(&blocks, &paths(1), &Policy::default(), true, "messages").unwrap());
     assert!(full[0].plan().tokens() > 64);
+}
+
+/// L5 (security review 2026-12-16): a decoder panic is that image's `invalid_image_format` error, not
+/// a process abort or a dead decode thread.
+#[test]
+fn a_decoder_panic_is_an_image_error() {
+    let e = guarded(|| panic!("decoder bug")).err().expect("an error");
+    let f = e.downcast_ref::<super::super::error::Failure>().expect("typed");
+    assert_eq!((f.code, f.reason.as_str()), (ImageErrorCode::InvalidImageFormat, "cannot decode the image"));
+    assert!(format!("{e:#}").contains("panicked"));
+}
+
+/// L2 (security review 2026-12-16): an image with a valid header and an undecodable body passes intake
+/// once and fails at its lazy decode; that failure is recorded by digest, so the next request with the
+/// same bytes (a resent history) gets the image's `invalid_image_format` at intake, counting included,
+/// and is substituted or refused there instead of failing mid-prefill again. Other bytes pass.
+#[test]
+fn a_body_broken_image_fails_at_intake_after_its_first_decode() {
+    let mut broken = png();
+    broken.truncate(broken.len() / 2);
+    // Bytes no other test uses (the record is process-wide).
+    broken.extend_from_slice(&std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().to_le_bytes());
+    let blocks = [openai(&data_url(&broken)), openai(&data_url(&png()))];
+    let first = ok(intake(&blocks, &paths(2), &Policy::default(), false, "messages").unwrap());
+    let Intaken::Loaded(src) = &first[0] else { panic!("not loaded") };
+    let e = src.preprocessed().err().expect("the body does not decode");
+    let code = e.downcast_ref::<super::super::error::Failure>().map(|f| f.code);
+    assert_eq!(code, Some(ImageErrorCode::InvalidImageFormat));
+    for count in [false, true] {
+        let again = intake(&blocks, &paths(2), &Policy::default(), count, "messages").unwrap();
+        let e = again[0].as_ref().err().unwrap_or_else(|| panic!("count={count}: accepted again"));
+        assert_eq!((e.code, e.param.as_str()), (ImageErrorCode::InvalidImageFormat, "p[0]"), "count={count}");
+        assert!(again[1].is_ok(), "count={count}");
+    }
+    assert!(!failed_decodes::is_empty());
+}
+
+/// L2: the record is bounded; the oldest digests leave first.
+#[test]
+fn the_failed_decode_record_is_bounded() {
+    let failure = super::super::error::Failure {
+        code: ImageErrorCode::InvalidImageFormat,
+        reason: "cannot decode the image".into(),
+        detail: "test".into(),
+        policy: false,
+    };
+    let mut cache = failed_decodes::Cache::default();
+    let digest = |i: u32| {
+        let mut d = [0; 32];
+        d[..4].copy_from_slice(&i.to_le_bytes());
+        d
+    };
+    for i in 0..1100 {
+        cache.insert(digest(i), &failure);
+    }
+    assert_eq!(cache.len(), 1024);
+    assert!(cache.get(&digest(75)).is_none() && cache.get(&digest(76)).is_some() && cache.get(&digest(1099)).is_some());
+}
+
+/// L3 (security review 2026-12-16): client strings in image errors are cut at 120 characters (a data
+/// URL head, a URL, a source type), and a fetch error does not echo the URL.
+#[test]
+fn image_errors_echo_at_most_120_characters_of_client_text() {
+    let long = "x".repeat(10_000);
+    let blocks = [
+        openai(&format!("data:image/png;{long},AAAA")),
+        openai(&format!("ftp://{long}")),
+        json!({"type":"image","source":{"type":long}}),
+        openai(&format!("http://127.0.0.1:9/{long}")),
+    ];
+    for block in blocks {
+        let (msg, _) = err(load(&block, &Policy::default()));
+        assert!(msg.len() < 400, "{} bytes: {}", msg.len(), &msg[..200]);
+        assert!(!msg.contains(&"x".repeat(121)), "{}", &msg[..200]);
+    }
+}
+
+/// L4 (security review 2026-12-16): the opened descriptor itself is checked, so a swap between the path
+/// check and the open cannot escape the root: a file outside the root, or a directory inside it, opened
+/// directly, is refused by `opened_under`; a regular file inside is accepted with its size.
+#[test]
+fn local_images_are_checked_through_the_opened_descriptor() {
+    let root = std::env::temp_dir().join(format!("ww-l4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("a.png"), png()).unwrap();
+    let outside = std::env::temp_dir().join(format!("ww-l4-out-{}.png", std::process::id()));
+    std::fs::write(&outside, png()).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    let open = |p: &std::path::Path| std::fs::File::open(p).unwrap();
+    assert_eq!(opened_under(&open(&root.join("a.png")), &root), Some(png().len() as u64));
+    assert_eq!(opened_under(&open(&outside), &root), None, "outside the root");
+    assert_eq!(opened_under(&open(&root.join("sub")), &root), None, "not a regular file");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_file(&outside);
 }

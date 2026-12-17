@@ -4,7 +4,8 @@
 //!
 //! | Event | What happens |
 //! |---|---|
-//! | Admission (`new`) | Spans the prefix restore covers completely are counted (`/metrics` `vision.restored_spans`) and never decoded; the others start their pixel decode on the rayon pool (`ImageSource::prefetch`) |
+//! | Admission (`new`) | Spans the prefix restore covers completely are counted (`/metrics` `vision.restored_spans`) and never decoded; the others start their pixel decode on the image decode pool (`ImageSource::prefetch`) |
+//! | Before a step | A session whose next chunk meets a span still decoding sits the step out (`decoded_for`); the inference thread never waits on a decode |
 //! | A chunk starts | Every span it computes a row of and that has no encoded rows yet is encoded (`to_encode`), once |
 //! | The chunk's embedding | Each intersecting span's sub-range is merged (`chunk`) |
 //! | The chunk ends | Encoded rows of spans that end at or before the new position are dropped (`release_before`) |
@@ -67,6 +68,21 @@ impl<R> SessionImages<R> {
     /// Spans the chunk `[pos, pos + rows)` computes rows of that have no encoded rows yet.
     pub(crate) fn to_encode(&self, pos: usize, rows: usize) -> Vec<usize> {
         self.range(pos, rows).filter(|&i| self.encoded[i].is_none()).collect()
+    }
+
+    /// Every span the chunk `[pos, pos + rows)` still has to encode has finished its pixel decode; the
+    /// decode of any that has not is started (idempotent). The model checks this instead of waiting on
+    /// a decode (security review 2026-12-16, F3).
+    pub(crate) fn decoded_for(&self, pos: usize, rows: usize) -> bool {
+        let mut all = true;
+        for i in self.to_encode(pos, rows) {
+            let source = &self.spans[i].source;
+            if !source.decoded() {
+                source.prefetch();
+                all = false;
+            }
+        }
+        all
     }
 
     pub(crate) fn set_encoded(&mut self, index: usize, rows: R) {

@@ -112,7 +112,8 @@ pub(super) fn stats() -> Stats {
 
 /// The log line (one line: newlines in the error text are escaped).
 pub(super) fn line(id: &str, phase: Phase, class: Class, text: &str) -> String {
-    let text = text.replace('\n', "\\n");
+    // Client text (URLs, messages) must not start a forged log line: both line breaks escaped.
+    let text = text.replace('\n', "\\n").replace('\r', "\\r");
     format!("request error id={id} phase={} class={}: {text}", phase.name(), class.name())
 }
 
@@ -160,6 +161,9 @@ mod tests {
         );
         assert_eq!(line("-", Phase::Request, Class::BadRequest, "a\nb"),
                    "request error id=- phase=request class=bad_request: a\\nb");
+        // L3 (security review 2026-12-16): a carriage return cannot fake a second line either.
+        assert_eq!(line("-", Phase::Request, Class::Image, "a\r\nrequest error id=x"),
+                   "request error id=- phase=request class=image: a\\r\\nrequest error id=x");
     }
 
     #[test]

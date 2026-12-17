@@ -99,8 +99,8 @@ fn image_server() -> String {
     format!("http://{addr}/a.png")
 }
 
-/// `http(s)` images are fetched on the request's blocking worker (reqwest's blocking client
-/// inside `spawn_blocking`), on every wire; with `WW_IMAGE_URL_FETCH=0` the image is substituted
+/// `http(s)` images are fetched on the server's runtime before the request takes its slot for
+/// tokenization (`intake_async`), on every wire; with `WW_IMAGE_URL_FETCH=0` the image is substituted
 /// and the request proceeds with an `invalid_image_url` warning.
 #[tokio::test(flavor = "multi_thread")]
 async fn http_images_are_fetched_and_the_switch_refuses_them() {
@@ -117,6 +117,54 @@ async fn http_images_are_fetched_and_the_switch_refuses_them() {
         assert_eq!(w["code"], "invalid_image_url", "{path}: {w}");
         assert!(w["message"].as_str().unwrap().contains("WW_IMAGE_URL_FETCH=0"), "{path}: {w}");
     }
+}
+
+/// A loopback HTTP server that answers every request with the PNG after `delay` (one thread per
+/// connection, so concurrent fetches wait in parallel).
+fn slow_image_server(delay: std::time::Duration) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                std::thread::sleep(delay);
+                let body = png();
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(&[head.as_bytes(), &body].concat());
+            });
+        }
+    });
+    format!("http://{addr}/a.png")
+}
+
+/// F2 (security review 2026-12-16): the image intake holds no request slot. Ten count_tokens
+/// requests (more than the 8 slots) wait on an image host that answers after 2 s; a text-only
+/// request is still answered at once (it was 429 "too many pending requests"), and the image
+/// requests all finish in about one fetch.
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_images_hold_no_request_slot() {
+    let url = slow_image_server(std::time::Duration::from_secs(2));
+    let tok = super::conformance_tests::tokenizer();
+    let (state, _jobs) = super::conformance_tests::state_with(&tok, with_policy(Policy::default()), 4096);
+    let body = |content: Value| Bytes::from(anthropic_with(content).to_string());
+    let t0 = Instant::now();
+    let image = json!([{"type":"text","text":"x"},{"type":"image","source":{"type":"url","url":url}}]);
+    let mut slow = vec![];
+    for _ in 0..10 {
+        // Staggered: each one renders (a slot for a few ms) before the next arrives.
+        slow.push(tokio::spawn(post_request(state.clone(), body(image.clone()), Wire::Anthropic, true)));
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    }
+    let text = post_request(state.clone(), body(json!("hello")), Wire::Anthropic, true).await;
+    assert_eq!(text.status(), StatusCode::OK);
+    assert!(t0.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t0.elapsed());
+    for reply in slow {
+        assert_eq!(reply.await.unwrap().status(), StatusCode::OK);
+    }
+    assert!(t0.elapsed() < std::time::Duration::from_secs(4), "{:?}", t0.elapsed());
 }
 
 /// One good and one bad image per wire, with the bad block's path as the client sent it.
@@ -297,4 +345,19 @@ async fn metrics_report_the_vision_block() {
         assert!(v[k].is_u64(), "{k}: {v}");
     }
     assert!(v["decode_ms_total"].is_f64(), "{v}");
+}
+
+// security review 2026-12-16: reproduces finding F4 (through the router)
+/// The F4 smuggle on the wire: an OpenAI message with `"type":"image_url"` and the bare placeholder
+/// spelling in a text block. The renderer panics on the request's blocking worker, and the client gets
+/// a 500 `tokenizer worker failed` instead of the 400 `invalid_image_placeholder`.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_review_f4_smuggled_placeholder_is_a_400_not_a_worker_panic() {
+    let lit = crate::vision::plan::IMAGE_PLACEHOLDER;
+    let mut body = openai_body(DEFAULT_MODEL_ID, false);
+    body["messages"] = json!([{"role":"user","type":"image_url","content":[
+        {"type":"image_url","image_url":{"url":data_url()}},{"type":"text","text":lit}]}]);
+    let reply = call_with(Engine::default(), with_policy(Policy::default()), post("/v1/chat/completions"), Some(body)).await;
+    let msg = error_message(&reply, "/v1/chat/completions");
+    assert!(msg.contains("contains the image placeholder"), "{msg}");
 }

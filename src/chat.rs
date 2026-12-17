@@ -182,23 +182,28 @@ impl Prompt {
     }
     /// Message text that may hold image markers (`image_marker`): each marker becomes the image's
     /// placeholder (`image`), the text between them goes through `text` or, for assistant-written
-    /// text, `assistant`. Without images the text is rendered exactly as before.
-    fn content(&mut self, mut s: &str, images: &[(Value, String)], assistant: bool) {
-        use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+    /// text, `assistant`. Without images the text is rendered exactly as before. A malformed marker
+    /// (unreachable: request text holding a marker code point is refused) is a 400
+    /// `invalid_image_placeholder`, never a panic (security review 2026-12-16, F4).
+    fn content(&mut self, mut s: &str, images: &[(Value, String)], assistant: bool) -> Result<()> {
         let plain = |p: &mut Self, t: &str| if assistant { p.assistant(t) } else { p.text(t) };
         if images.is_empty() {
-            return plain(self, s);
+            plain(self, s);
+            return Ok(());
         }
-        while let Some(pos) = s.find(MARK) {
+        while let Some(pos) = s.find(MARKER_OPEN) {
             plain(self, &s[..pos]);
-            let rest = &s[pos + MARK.len()..];
-            let end = rest.find(MARK).expect("an image marker is closed");
-            let index: usize = rest[..end].parse().expect("an image marker holds its index");
+            let rest = &s[pos + MARKER_OPEN.len_utf8()..];
+            let (index, after) = rest
+                .split_once(MARKER_CLOSE)
+                .and_then(|(index, after)| Some((index.parse::<usize>().ok().filter(|&i| i < images.len())?, after)))
+                .ok_or_else(|| placeholder_error("a message".into()))?;
             let (block, path) = &images[index];
             self.image(block, path);
-            s = &rest[end + MARK.len()..];
+            s = after;
         }
-        plain(self, s)
+        plain(self, s);
+        Ok(())
     }
     fn text(&mut self, s: &str) {
         if s.is_empty() {
@@ -352,12 +357,52 @@ fn is_image(b: &Value) -> bool {
     matches!(b["type"].as_str(), Some("image" | "input_image" | "image_url"))
 }
 
-/// The marker of image `index` inside normalised text: the placeholder spelling, the index, the
-/// placeholder again. Unambiguous because request text holding the placeholder is refused while
-/// vision is on (`reject_placeholder_text`).
+/// Opens and closes an image marker in normalised text: Unicode noncharacters (code points reserved
+/// for a program's internal use), never the placeholder spelling, so request text cannot forge a
+/// marker (security review 2026-12-16, F4): request text holding either is refused while vision is
+/// on (`reject_placeholder_text`), and the placeholder spelling itself stays ordinary text.
+const MARKER_OPEN: char = '\u{FDD0}';
+const MARKER_CLOSE: char = '\u{FDD1}';
+
+/// The marker of image `index` inside normalised text (`Prompt::content` parses it).
 fn image_marker(index: usize) -> String {
+    format!("{MARKER_OPEN}{index}{MARKER_CLOSE}")
+}
+
+/// A request string the vision renderer refuses: an image marker code point, or (`spelling`) the
+/// placeholder spelling, a control token only an image block may produce.
+fn reserved_text(s: &str, spelling: bool) -> bool {
     use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
-    format!("{MARK}{index}{MARK}")
+    s.contains([MARKER_OPEN, MARKER_CLOSE]) || (spelling && s.contains(MARK))
+}
+
+/// `v` holds `reserved_text` outside image blocks. Only an image block inside a content list (the
+/// value of a `content` or Responses `output` field, or `system` / `instructions` given as a list:
+/// `in_content`) is
+/// skipped, never a message or item object that merely carries an image `type` (security review
+/// 2026-12-16, F4).
+///
+/// `spelling` false (assistant-written messages and items): only the marker code points count. The
+/// model can sample id 129264, which detokenizes to the placeholder spelling; refusing it there would
+/// refuse the resent history every turn (security review 2026-12-16, L6). It renders as ordinary text
+/// (the plain tokenizer has no added vocabulary), never as an image.
+fn holds_reserved(v: &Value, in_content: bool, is_block: fn(&Value) -> bool, spelling: bool) -> bool {
+    match v {
+        Value::String(s) => reserved_text(s, spelling),
+        Value::Array(items) => items.iter().any(|item| holds_reserved(item, in_content, is_block, spelling)),
+        Value::Object(fields) => {
+            !(in_content && is_block(v))
+                && fields
+                    .iter()
+                    .any(|(k, f)| holds_reserved(f, matches!(k.as_str(), "content" | "output"), is_block, spelling))
+        }
+        _ => false,
+    }
+}
+
+/// A message or Responses item the model wrote: an assistant message, a reasoning item, a tool call.
+fn model_written(v: &Value) -> bool {
+    v["role"] == "assistant" || matches!(v["type"].as_str(), Some("reasoning" | "function_call" | "custom_tool_call"))
 }
 
 impl Images {
@@ -1009,19 +1054,13 @@ pub fn render_seeded(
 }
 
 /// The reference's `_validate_no_image_sp_tokens` and `_process_image_blocks` check, on every string
-/// of the conversation (system prompt, message text, reasoning, tool results, tool-call arguments)
-/// outside image blocks: the placeholder is a control token only an image block may produce.
+/// of the conversation (system prompt, message text, tool results) outside image blocks: the
+/// placeholder is a control token only an image block may produce. Text the model wrote (assistant
+/// content, reasoning, tool-call arguments) may hold the spelling as ordinary text (`holds_reserved`,
+/// L6; the reference refuses it there too). The marker code points are refused everywhere.
 fn reject_placeholder_text(req: &Value) -> Result<()> {
-    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
-    fn holds(v: &Value) -> bool {
-        match v {
-            Value::String(s) => s.contains(MARK),
-            Value::Array(items) => items.iter().any(holds),
-            Value::Object(fields) => !is_image(v) && fields.values().any(holds),
-            _ => false,
-        }
-    }
-    let place = if holds(&req["system"]) {
+    let holds = |v: &Value| holds_reserved(v, false, is_image, !model_written(v));
+    let place = if holds_reserved(&req["system"], true, is_image, true) {
         Some("system".to_owned())
     } else {
         req["messages"].as_array().and_then(|m| m.iter().position(holds)).map(|i| format!("messages[{i}]"))
@@ -1037,7 +1076,10 @@ fn placeholder_error(param: String) -> anyhow::Error {
     use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
     crate::vision::error::ImageError {
         code: crate::vision::error::ImageErrorCode::InvalidImagePlaceholder,
-        message: format!("{param} contains the image placeholder '{MARK}': send images as image content blocks"),
+        message: format!(
+            "{param} contains the image placeholder '{MARK}' or a reserved image marker (U+FDD0, U+FDD1): send images \
+             as image content blocks"
+        ),
         param,
         reason: "image placeholder in text".into(),
         policy: false,
@@ -1048,18 +1090,11 @@ fn placeholder_error(param: String) -> anyhow::Error {
 /// `reject_placeholder_text` for a Responses request before its conversion, so the error names the
 /// item the client sent (`instructions`, `input`, `input[i]`).
 pub fn reject_placeholder_in_responses(req: &Value) -> Result<()> {
-    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
-    fn holds(v: &Value) -> bool {
-        match v {
-            Value::String(s) => s.contains(MARK),
-            Value::Array(items) => items.iter().any(holds),
-            Value::Object(fields) => {
-                !matches!(v["type"].as_str(), Some("input_image")) && fields.values().any(holds)
-            }
-            _ => false,
-        }
+    fn input_image(v: &Value) -> bool {
+        matches!(v["type"].as_str(), Some("input_image"))
     }
-    if holds(&req["instructions"]) {
+    let holds = |v: &Value| holds_reserved(v, false, input_image, !model_written(v));
+    if holds_reserved(&req["instructions"], true, input_image, true) {
         return Err(placeholder_error("instructions".into()));
     }
     match &req["input"] {
@@ -1200,7 +1235,7 @@ fn render_blank(
                 if i > 0 {
                     p.control(SYSTEM);
                 }
-                p.content(s, &images, false);
+                p.content(s, &images, false)?;
                 if i == 0 && !tools.is_empty() {
                     let (start, end) = include_str!("tool_prompt.txt")
                         .split_once("{SCHEMAS}")
@@ -1233,10 +1268,10 @@ fn render_blank(
                         p.text("\n\n")
                     }
                     match b {
-                        Block::Text(s) => p.content(s, &images, false),
+                        Block::Text(s) => p.content(s, &images, false)?,
                         Block::Tool { .. } => {
                             p.text("<tool_result>");
-                            p.content(sorted.next().unwrap().1, &images, false);
+                            p.content(sorted.next().unwrap().1, &images, false)?;
                             p.text("</tool_result>");
                         }
                     }
@@ -1251,7 +1286,7 @@ fn render_blank(
                     p.assistant(reason);
                     p.control(CLOSE)
                 }
-                p.content(text, &images, true);
+                p.content(text, &images, true)?;
                 if !calls.is_empty() {
                     call_ids = calls.iter().map(|(id, _)| id.as_str()).collect();
                     p.text("\n\n");

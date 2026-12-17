@@ -2135,14 +2135,32 @@ source = "src/model.rs"
 doc = "Longest session (tokens) whose finished turn is prefilled on idle GPUs while the client runs a tool."
 note = "Clamped to the max context. Only turns that generated >= 512 tokens and can be warmed qualify (src/model.rs@@pub(crate) fn finished_tool(&mut self, mut session: Session) {@@). Invalid integer fails boot. Read when a turn finishes, so a runtime change applies to turns that finish after it; a replay already pending keeps going. With WW_IDLE_OWN_OUTPUT in effect a finished response gets the own-output replay instead (it covers the same rows and more), and a tool replay never displaces a waiting own-output replay."
 
+[flags.WW_IMAGE_DECODE_THREADS]
+group = "server"
+kind = "int"
+default = "4"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Threads of the image decode pool: the pixel decodes (decode, orientation, alpha, resize, patches) of admitted requests run there, at most this many at once, never on the pool the engine's per-step CPU work uses. A session whose next prompt chunk meets an image still decoding sits that step out (the others step) instead of the inference thread waiting. Each decode at the pixel cap takes about 2 s and 2.7 GB of transient memory (estimates), so the count bounds both the CPU and the memory decodes take."
+note = "Integer 1..=256 (src/vision/intake.rs@@crate::env::int_or(\"WW_IMAGE_DECODE_THREADS\", super::decode_pool::DEFAULT_THREADS as u64) as usize,@@). Added by the security review of 2026-12-16 (F3, docs/notes/vision-security-review-2026-12-16.md). Boot-only: the pool's threads start with the first decode and are not resized."
+
 [flags.WW_IMAGE_FETCH_TIMEOUT_S]
 group = "server"
 kind = "int"
 default = "5 s"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Seconds an http(s) image URL may take to fetch: connect, redirects and body together; then the request fails with 400 naming the image (vLLM's VLLM_IMAGE_FETCH_TIMEOUT)."
+doc = "Seconds an http(s) image URL may take to fetch: one deadline for connect, redirects, headers and the whole body, so a server that drips its body cannot hold the fetch longer; then the image fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). One attempt (vLLM's VLLM_IMAGE_FETCH_TIMEOUT, whose stack retries up to 3 times with timeouts 5, 20, 80 s)."
 note = "Integer 1..=3600 (src/vision/intake.rs@@fetch_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_FETCH_TIMEOUT_S\", DEFAULT_FETCH_TIMEOUT_S)),@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md). Design: docs/notes/vision-design-2026-12-16.md §2b."
+
+[flags.WW_IMAGE_INTAKE_TIMEOUT_S]
+group = "server"
+kind = "int"
+default = "30 s"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Seconds one request's whole image intake may take: every image fetched or read and its header checked. The images load at once (up to 32 together), outside the request slots; an image not done when the budget ends fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). Token counting goes through the same intake. vLLM has no request-wide budget (it gathers a prompt's images with one asyncio.gather)."
+note = "Integer 1..=3600 (src/vision/intake.rs@@intake_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_INTAKE_TIMEOUT_S\", DEFAULT_INTAKE_TIMEOUT_S)),@@). Added by the security review of 2026-12-16 (F2, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_LOCAL_PATH]
 group = "server"
@@ -2150,17 +2168,17 @@ kind = "path"
 default = "unset (file:// image URLs refused)"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path)."
+doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is a regular file under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path). The opened file is checked again (its path as the kernel opened it, its type, its size against WW_IMAGE_MAX_MIB) before it is read, so a path swapped after the check cannot escape the directory."
 note = "Must be an existing directory, else the boot fails (src/vision/intake.rs@@.with_context(|| format!(\"WW_IMAGE_LOCAL_PATH={p:?} is not an existing directory\"))?,@@). The path is inside the container. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_MIB]
 group = "server"
 kind = "int"
-default = "0 (no cap)"
+default = "256 (vLLM's VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB)"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Largest raw image accepted, in MiB, for base64 data, fetched bodies and local files; larger images fail with 400. 0 = no cap (vLLM has none; the pixel cap still applies)."
-note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: crate::env::int_opt(\"WW_IMAGE_MAX_MIB\").filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+doc = "Largest raw image accepted, in MiB, for base64 data, data: URLs, fetched bodies and local files; larger images fail with image_too_large (substituted or 400 per WW_IMAGE_ON_ERROR). A fetch is refused from its Content-Length when the server sends one, else stopped as soon as the body passes the cap; base64 is refused from its encoded length before decoding; a local file from its size before reading. 0 = no cap (the pixel cap still applies)."
+note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: Some(crate::env::int_or(\"WW_IMAGE_MAX_MIB\", DEFAULT_MAX_MIB)).filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Default 0 (off) until the security review of 2026-12-16 (F1, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_PER_REQUEST]
 group = "server"
@@ -2233,7 +2251,7 @@ default = "1 (http(s) image URLs are fetched)"
 status = "experimental"
 source = "src/vision/intake.rs"
 doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
-note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A request's images load at once (up to 32 together) on the server's runtime, outside the request slots, within WW_IMAGE_INTAKE_TIMEOUT_S. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_URL_INSECURE_TLS]
 group = "server"

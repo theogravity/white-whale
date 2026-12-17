@@ -121,8 +121,10 @@ fn tool_result_images_follow_call_order_on_every_wire() {
     }
 }
 
-/// The placeholder spelling in any text of the conversation is refused while vision is on (the
-/// reference's rule); with `WW_VISION=0` it is ordinary text, as before.
+/// The placeholder spelling in any text the client wrote is refused while vision is on (the
+/// reference's rule); with `WW_VISION=0` it is ordinary text, as before. Text the model wrote
+/// (assistant content, reasoning, tool-call arguments) keeps it as ordinary text (security review
+/// 2026-12-16, L6: a sampled id 129264 must not make the resent history a 400 every turn).
 #[test]
 fn literal_placeholder_text_is_refused_with_vision_on() {
     let lit = format!("see {MARK} here");
@@ -132,9 +134,6 @@ fn literal_placeholder_text_is_refused_with_vision_on() {
         ("user block", json!({"messages":[{"role":"user","content":[{"type":"text","text":lit}]}]})),
         ("system", json!({"system":lit,"messages":[{"role":"user","content":"q"}]})),
         ("system message", json!({"messages":[{"role":"system","content":lit},{"role":"user","content":"q"}]})),
-        ("assistant", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":lit},{"role":"user","content":"q"}]})),
-        ("reasoning", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning_content":lit},{"role":"user","content":"q"}]})),
-        ("tool arguments", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":call(json!({"x":lit}))},{"role":"tool","tool_call_id":"c","content":"r"}]})),
         ("tool result", json!({"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":lit}]}]}]})),
     ] {
         let e = format!("{:#}", render_vision(&req, true).err().unwrap_or_else(|| panic!("{label}: accepted")));
@@ -142,6 +141,21 @@ fn literal_placeholder_text_is_refused_with_vision_on() {
         let off = render_vision(&req, false).unwrap();
         assert!(off.images().is_empty(), "{label}");
         assert!(off.0.iter().all(|(s, control)| !control || s != MARK), "{label}: no placeholder control token");
+    }
+    for (label, req) in [
+        ("assistant", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":lit},{"role":"user","content":"q"}]})),
+        ("reasoning", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning_content":lit},{"role":"user","content":"q"}]})),
+        ("tool arguments", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":call(json!({"x":lit}))},{"role":"tool","tool_call_id":"c","content":"r"}]})),
+    ] {
+        let on = render_vision(&req, true).unwrap_or_else(|e| panic!("{label}: {e:#}"));
+        assert!(on.images().is_empty(), "{label}");
+        assert!(on.0.iter().all(|(s, control)| !control || s != MARK), "{label}: no placeholder control token");
+        // The template drops an earlier turn's reasoning; the other two keep the spelling as text.
+        let kept = on.0.iter().any(|(s, control)| !control && s.contains(MARK));
+        assert!(kept || label == "reasoning", "{label}: kept as text");
+        let mut forged = req.clone();
+        forged["messages"][1]["reasoning_content"] = json!("\u{FDD0}0\u{FDD1}");
+        assert!(render_vision(&forged, true).is_err(), "{label}: a marker code point in assistant text");
     }
     // An image block's own fields are not text: a data URL is never scanned.
     let req = json!({"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":format!("data:x;base64,{MARK}")}}]}]});
@@ -242,4 +256,53 @@ fn a_substituted_image_renders_as_a_text_block() {
     assert_eq!(p.0, want.0);
     assert_eq!((p.images(), p.image_paths()), (want.images(), want.image_paths()));
     assert_eq!(p.image_paths(), ["messages[0].content[3]"]);
+}
+
+// security review 2026-12-16: reproduces finding F4
+/// `reject_placeholder_text` skips every object whose `type` is an image type (`is_image`), the
+/// message objects included. A message with an extra `"type":"image"` field therefore carries the
+/// placeholder spelling past the check into `Prompt::content`, whose marker parser then panics
+/// (`expect("an image marker is closed")`, a non-numeric index, an index past the images) or reads a
+/// spliced marker as a second copy of image 0. Each must be the 400 `invalid_image_placeholder`.
+#[test]
+fn security_review_f4_a_typed_message_cannot_smuggle_the_placeholder() {
+    let image = json!({"type":"image_url","image_url":"data:image/png;base64,AA"});
+    for text in [MARK.to_owned(), format!("{MARK}x{MARK}"), format!("{MARK}7{MARK}"), format!("{MARK}0{MARK}")] {
+        for ty in ["image", "image_url", "input_image"] {
+            let req = json!({"messages":[{"role":"user","type":ty,"content":[image.clone(),{"type":"text","text":text}]}]});
+            let outcome = std::panic::catch_unwind(|| render_vision(&req, true).map(|p| p.images().len()));
+            match outcome {
+                Err(_) => panic!("type {ty}, text {text:?}: the renderer panicked"),
+                Ok(Ok(n)) => panic!("type {ty}, text {text:?}: accepted with {n} images"),
+                Ok(Err(e)) => assert!(format!("{e:#}").contains("contains the image placeholder"), "{ty} {text:?}: {e:#}"),
+            }
+        }
+    }
+}
+
+/// F4 (security review 2026-12-16): the marker code points are refused in request text like the
+/// placeholder spelling; a Responses item typed `input_image` does not skip the refusal either; a
+/// malformed marker reaching the parser is a 400 `invalid_image_placeholder`, never a panic.
+#[test]
+fn security_review_f4_marker_code_points_are_refused_and_malformed_markers_never_panic() {
+    use crate::vision::error::{ImageError, ImageErrorCode};
+    let image = json!({"type":"image_url","image_url":"data:image/png;base64,AA"});
+    for text in ["\u{FDD0}0\u{FDD1}", "a\u{FDD0}", "\u{FDD1}"] {
+        let req = json!({"messages":[{"role":"user","content":[image.clone(),{"type":"text","text":text}]}]});
+        let e = format!("{:#}", render_vision(&req, true).err().unwrap_or_else(|| panic!("{text:?}: accepted")));
+        assert!(e.contains("reserved image marker"), "{text:?}: {e}");
+    }
+    let smuggled = json!({"input":[{"role":"user","type":"input_image","content":[{"type":"input_text","text":MARK}]}]});
+    assert!(reject_placeholder_in_responses(&smuggled).is_err());
+    let images = vec![(image.clone(), "messages[0].content[0]".to_owned())];
+    for text in ["\u{FDD0}", "\u{FDD0}x\u{FDD1}", "\u{FDD0}7\u{FDD1}", "\u{FDD0}99999999999999999999999\u{FDD1}"] {
+        let mut p = Prompt::default();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.content(text, &images, false)));
+        let e = r.unwrap_or_else(|_| panic!("{text:?}: panicked")).expect_err("malformed marker accepted");
+        assert_eq!(e.downcast_ref::<ImageError>().map(|e| e.code), Some(ImageErrorCode::InvalidImagePlaceholder), "{text:?}");
+    }
+    // The placeholder spelling is no marker: with images in the request it stays ordinary text.
+    let mut p = Prompt::default();
+    p.content(&format!("{MARK}0{MARK}"), &images, false).unwrap();
+    assert!(p.images().is_empty() && p.0.iter().all(|(_, control)| !control));
 }

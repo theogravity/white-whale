@@ -3908,6 +3908,12 @@ impl Model {
 
     /// `prefill_step` after `prefill_prepare`: one chunk alone.
     fn prefill_run(&mut self, session: &mut Session, plan: ChunkPlan) -> Result<Step> {
+        // Security review 2026-12-16, F3: the inference thread never waits on a pixel decode. A chunk
+        // whose image spans are still decoding does nothing this step (the scheduler usually deferred
+        // the session already, `images_waiting`; a share restore can jump past its window).
+        if !session.images.is_empty() && !session.images.decoded_for(plan.pos, plan.n) {
+            return Ok(Step::default());
+        }
         self.prefill_apply(session, &plan);
         // `WW_TRANSIENT_FLOOR_MIB`: native growth of the previous chunk may
         // have left less than the floor free (no-op with the floor off).

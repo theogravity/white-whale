@@ -71,7 +71,7 @@ impl fmt::Display for ImageError {
 impl std::error::Error for ImageError {}
 
 /// A failure where it arises (loading or the header), before the block's index and path are known.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Failure {
     pub code: ImageErrorCode,
     pub reason: String,
@@ -91,6 +91,20 @@ pub(crate) fn fail(code: ImageErrorCode, reason: impl Into<String>, detail: impl
 /// `fail` for a source the policy refuses.
 pub(crate) fn refused(reason: impl Into<String>, detail: impl Into<String>) -> anyhow::Error {
     Failure { code: ImageErrorCode::InvalidImageUrl, reason: reason.into(), detail: detail.into(), policy: true }.into()
+}
+
+/// The failure inside `e`; an untyped error is an undecodable image (as `classify` reads it). Kept by
+/// a lazy decode so every later reader sees the same code and reason.
+pub(crate) fn failure_of(e: &anyhow::Error) -> Failure {
+    match e.downcast_ref::<Failure>() {
+        Some(f) => f.clone(),
+        None => Failure {
+            code: ImageErrorCode::InvalidImageFormat,
+            reason: "cannot decode the image".into(),
+            detail: format!("{e:#}"),
+            policy: false,
+        },
+    }
 }
 
 /// The typed error of image `index` (0-based) at `param`. An untyped error (a plan of an absurd

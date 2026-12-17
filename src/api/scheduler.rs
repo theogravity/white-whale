@@ -244,6 +244,11 @@ pub(super) trait BatchEngine {
     fn set_sampling(_session: &mut Self::Session, _step: crate::thinking_temperature::Step) {}
     /// The request's reasoning style (`think_style`, not none), for its log lines; set at admission.
     fn set_think_style(_session: &mut Self::Session, _style: &'static str) {}
+    /// The session's next step would wait on an image decode (security review 2026-12-16, F3): it sits
+    /// this step out and keeps its slot; checked again before every step.
+    fn images_waiting(&self, _session: &Self::Session) -> bool {
+        false
+    }
     fn step(&mut self, sessions: &mut [&mut Self::Session]) -> Vec<Result<Step>>;
     fn suspend(&mut self, session: &mut Self::Session) -> Result<()>;
     fn resume(&mut self, session: &mut Self::Session) -> Result<()>;
@@ -342,6 +347,9 @@ impl BatchEngine for ServingModel {
     }
     fn set_think_style(session: &mut Session, style: &'static str) {
         session.set_think_style(style)
+    }
+    fn images_waiting(&self, session: &Session) -> bool {
+        self.model.images_waiting(session)
     }
     fn step(&mut self, sessions: &mut [&mut Session]) -> Vec<Result<Step>> {
         self.model.step_batch(sessions)
@@ -1220,15 +1228,23 @@ pub(super) fn schedule_with_flags<E: BatchEngine>(
             E::set_sampling(&mut a.session, step);
         }
         record::<E>(metrics, &mut slots, &waiting, true, None);
-        // Each runnable slot's phase going into the step (for error lines).
+        // The slots this step runs: ready, and not waiting on an image decode (security review
+        // 2026-12-16, F3: such a session sits the step out; the others step).
+        let stepping: Vec<bool> = slots
+            .iter()
+            .map(|s| s.as_ref().is_some_and(|a| a.ready && !engine.images_waiting(&a.session)))
+            .collect();
+        // Each stepping slot's phase going into the step (for error lines).
         let prefilling: Vec<bool> = slots
             .iter()
-            .map(|s| s.as_ref().is_some_and(|a| a.ready && E::prefill(&a.session)))
+            .zip(&stepping)
+            .map(|(s, &go)| go && s.as_ref().is_some_and(|a| E::prefill(&a.session)))
             .collect();
         let mut states: Vec<_> = slots
             .iter_mut()
-            .flatten()
-            .filter(|a| a.ready)
+            .zip(&stepping)
+            .filter(|(_, &go)| go)
+            .filter_map(|(s, _)| s.as_mut())
             .map(|a| &mut a.session)
             .collect();
         if states.is_empty() {
@@ -1254,7 +1270,7 @@ pub(super) fn schedule_with_flags<E: BatchEngine>(
         let mut step_failed = false;
         for (index, slot) in slots.iter_mut().enumerate() {
             let Some(a) = slot else { continue };
-            if !a.ready {
+            if !stepping[index] {
                 continue;
             }
             a.slice_steps = a.slice_steps.saturating_add(1);

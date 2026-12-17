@@ -15,13 +15,11 @@
 //! | `file://` | the resolved path is under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
 
 use super::decode::{dimensions, preprocess_with, DEFAULT_MAX_PIXELS};
-use super::error::{classify, fail, refused, ImageError, ImageErrorCode};
+use super::error::{classify, fail, failure_of, refused, Failure, ImageError, ImageErrorCode};
 use super::plan::{plan_with, ImagePlan, PlanConfig, Preprocessed, IMAGE_TOKEN_ID, MAX_TOKENS, MIN_PIXELS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
-use rayon::prelude::*;
 use serde_json::Value;
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -31,8 +29,13 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_MAX_PER_REQUEST: usize = 999;
 /// `VLLM_IMAGE_FETCH_TIMEOUT`.
 pub const DEFAULT_FETCH_TIMEOUT_S: u64 = 5;
-/// URL fetches of one request that run at once.
-const FETCH_THREADS: usize = 8;
+/// `VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB`: the `WW_IMAGE_MAX_MIB` default (security review 2026-12-16, F1).
+pub const DEFAULT_MAX_MIB: u64 = 256;
+/// Image loads (fetches, base64 decodes, file reads) of one request that run at once. vLLM gathers a
+/// prompt's images unbounded on its event loop; the bound keeps one request's sockets in check.
+const FETCH_CONCURRENCY: usize = 32;
+/// `WW_IMAGE_INTAKE_TIMEOUT_S` default: one request's whole image intake.
+pub const DEFAULT_INTAKE_TIMEOUT_S: u64 = 30;
 
 /// The image intake settings (boot-only, read with the server config).
 #[derive(Clone, Debug)]
@@ -43,8 +46,11 @@ pub struct Policy {
     pub url_fetch: bool,
     /// `WW_IMAGE_URL_DOMAINS`: the hosts `http(s)` images may come from, lower case; empty = any.
     pub url_domains: Vec<String>,
-    /// `WW_IMAGE_FETCH_TIMEOUT_S` (default 5): connect, redirects and body together.
+    /// `WW_IMAGE_FETCH_TIMEOUT_S` (default 5): one deadline for connect, redirects and body together.
     pub fetch_timeout: Duration,
+    /// `WW_IMAGE_INTAKE_TIMEOUT_S` (default 30): every image of one request loaded and read by then;
+    /// the rest fail with `invalid_image_url`.
+    pub intake_timeout: Duration,
     /// `WW_IMAGE_LOCAL_PATH`: the directory `file://` images must resolve under (canonical); None =
     /// `file://` refused.
     pub local_path: Option<PathBuf>,
@@ -52,7 +58,7 @@ pub struct Policy {
     pub max_per_request: usize,
     /// `WW_IMAGE_MAX_PIXELS` (default 178,956,970): checked from the header, before decoding.
     pub max_pixels: u64,
-    /// `WW_IMAGE_MAX_MIB` in bytes; None = no cap on the raw bytes (default).
+    /// `WW_IMAGE_MAX_MIB` in bytes (default 256 MiB, vLLM's download cap); None = no cap (`0`).
     pub max_bytes: Option<u64>,
     /// `WW_IMAGE_URL_INSECURE_TLS` (default 0): `https` image fetches accept invalid certificates
     /// (self-signed, expired, another host's). Plain `http` is unaffected.
@@ -115,10 +121,11 @@ impl Default for Policy {
             url_fetch: true,
             url_domains: vec![],
             fetch_timeout: Duration::from_secs(DEFAULT_FETCH_TIMEOUT_S),
+            intake_timeout: Duration::from_secs(DEFAULT_INTAKE_TIMEOUT_S),
             local_path: None,
             max_per_request: DEFAULT_MAX_PER_REQUEST,
             max_pixels: DEFAULT_MAX_PIXELS,
-            max_bytes: None,
+            max_bytes: Some(DEFAULT_MAX_MIB << 20),
             insecure_tls: false,
             on_error: OnError::Placeholder,
             plan: PlanConfig::default(),
@@ -148,6 +155,9 @@ impl Policy {
             min_pixels: parse_min_pixels(crate::env::flag("WW_IMAGE_MIN_PIXELS").as_deref(), max_pixels).map_err(|e| anyhow!(e))?,
         };
         let on_error = parse_on_error(crate::env::flag("WW_IMAGE_ON_ERROR").as_deref()).map_err(|e| anyhow!(e))?;
+        super::decode_pool::configure(
+            crate::env::int_or("WW_IMAGE_DECODE_THREADS", super::decode_pool::DEFAULT_THREADS as u64) as usize,
+        );
         Ok(Self {
             plan,
             insecure_tls,
@@ -156,10 +166,11 @@ impl Policy {
             url_fetch: crate::env::bool01_or("WW_IMAGE_URL_FETCH", true),
             url_domains: parse_domains(&crate::env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
             fetch_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_FETCH_TIMEOUT_S", DEFAULT_FETCH_TIMEOUT_S)),
+            intake_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_INTAKE_TIMEOUT_S", DEFAULT_INTAKE_TIMEOUT_S)),
             local_path,
             max_per_request: crate::env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
             max_pixels,
-            max_bytes: crate::env::int_opt("WW_IMAGE_MAX_MIB").filter(|m| *m > 0).map(|m| m << 20),
+            max_bytes: Some(crate::env::int_or("WW_IMAGE_MAX_MIB", DEFAULT_MAX_MIB)).filter(|m| *m > 0).map(|m| m << 20),
         })
     }
 }
@@ -221,7 +232,7 @@ fn source(block: &Value) -> Result<Source<'_>> {
                 Some(other) => Err(fail(
                     ImageErrorCode::InvalidImageUrl,
                     "unsupported image source type",
-                    format!("unsupported image source type {other}"),
+                    format!("unsupported image source type {}", truncate(other)),
                 )),
                 None => Err(fail(
                     ImageErrorCode::InvalidImageUrl,
@@ -235,35 +246,41 @@ fn source(block: &Value) -> Result<Source<'_>> {
 }
 
 /// Base64 with or without padding; ASCII whitespace (line breaks some clients insert) is ignored.
-fn base64_bytes(payload: &str) -> Result<Vec<u8>> {
+/// An encoded length whose decoded size is already over `WW_IMAGE_MAX_MIB` is refused before decoding.
+fn base64_bytes(payload: &str, policy: &Policy) -> Result<Vec<u8>> {
     const ENGINE: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::new(
         &base64::alphabet::STANDARD,
         base64::engine::GeneralPurposeConfig::new()
             .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
     );
     let compact: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    // At least this many bytes decode from it (padding takes at most 2 of the last 3).
+    check_size((compact.len() as u64 / 4 * 3).saturating_sub(2), policy)?;
     ENGINE
         .decode(compact.as_bytes())
         .map_err(|e| fail(ImageErrorCode::InvalidImageFormat, "invalid base64 data", format!("invalid base64 image data: {e}")))
 }
 
 fn check_size(len: u64, policy: &Policy) -> Result<()> {
-    if let Some(max) = policy.max_bytes {
-        if len > max {
-            return Err(fail(
-                ImageErrorCode::ImageTooLarge,
-                "over WW_IMAGE_MAX_MIB",
-                format!("the image is {len} bytes, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20),
-            ));
-        }
+    match policy.max_bytes {
+        Some(max) if len > max => Err(too_large(&format!("{len} bytes"), max)),
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+/// `image_too_large` for an image of `size` (a byte count, or "more than N bytes" while streaming).
+fn too_large(size: &str, max: u64) -> anyhow::Error {
+    fail(
+        ImageErrorCode::ImageTooLarge,
+        "over WW_IMAGE_MAX_MIB",
+        format!("the image is {size}, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20),
+    )
 }
 
 /// The raw bytes of an image block, through the URL policy (module table).
 pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
     let bytes = match source(block)? {
-        Source::Base64(data) => base64_bytes(data)?,
+        Source::Base64(data) => base64_bytes(data, policy)?,
         Source::Url(url) => {
             let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
             match scheme.as_str() {
@@ -275,12 +292,12 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
                         return Err(fail(
                             ImageErrorCode::InvalidImageUrl,
                             "only base64 data URLs are accepted",
-                            format!("unsupported data URL encoding: {header} (only base64 data URLs are accepted)"),
+                            format!("unsupported data URL encoding: {} (only base64 data URLs are accepted)", truncate(header)),
                         ));
                     }
-                    base64_bytes(payload)?
+                    base64_bytes(payload, policy)?
                 }
-                "http" | "https" => fetch(url, policy)?,
+                "http" | "https" => block_on(fetch(url, policy, Instant::now() + policy.fetch_timeout))?,
                 "file" => read_local(url, policy)?,
                 _ => {
                     return Err(refused(
@@ -299,31 +316,53 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn truncate(url: &str) -> String {
-    let end = url.char_indices().nth(80).map_or(url.len(), |(i, _)| i);
-    if end < url.len() {
-        format!("{}...", &url[..end])
-    } else {
-        url.into()
+/// A client-controlled string (URL, data-URL head, host, path) as it may appear in an error: at most
+/// 120 characters (security review 2026-12-16, L3). The error reaches the log, the warning and,
+/// under `WW_IMAGE_ON_ERROR=reject`, the 400; a resent history repeats it every turn.
+fn truncate(text: &str) -> String {
+    clip(text, 120)
+}
+
+fn clip(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.into(),
     }
+}
+
+/// A reqwest error without its URL (the client's own, possibly long), its cause chain bounded.
+fn fetch_error(e: reqwest::Error) -> String {
+    clip(&format!("{:#}", anyhow!(e.without_url())), 240)
 }
 
 fn host_allowed(domains: &[String], url: &reqwest::Url) -> bool {
     domains.is_empty() || url.host_str().is_some_and(|h| domains.iter().any(|d| d.eq_ignore_ascii_case(h)))
 }
 
+/// Run `f` to completion on a private current-thread runtime: the synchronous entry points (`load`,
+/// `intake`) for callers outside the server's runtime (tests, the blocking `prepare`).
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a current-thread runtime for an image fetch")
+        .block_on(f)
+}
+
 /// The fetch client's settings from the policy: the timeout and, with `WW_IMAGE_URL_INSECURE_TLS=1`,
 /// no certificate or host-name verification.
-fn client_builder(policy: &Policy) -> reqwest::blocking::ClientBuilder {
-    reqwest::blocking::Client::builder()
+fn client_builder(policy: &Policy) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .timeout(policy.fetch_timeout)
         .danger_accept_invalid_certs(policy.insecure_tls)
         .danger_accept_invalid_hostnames(policy.insecure_tls)
 }
 
-/// `http(s)`: fetched with redirects followed (each hop checked against the domain list), within
-/// `WW_IMAGE_FETCH_TIMEOUT_S`, the body capped by `WW_IMAGE_MAX_MIB` when set.
-fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
+/// `http(s)`: fetched with redirects followed (each hop checked against the domain list), the whole
+/// fetch (connect, redirects, headers, body) done by `deadline` (`WW_IMAGE_FETCH_TIMEOUT_S` after it
+/// starts), the body capped by `WW_IMAGE_MAX_MIB`: refused from `Content-Length` when the server sends
+/// one, else stopped while streaming (security review 2026-12-16, F1). One attempt, no retry.
+async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>> {
     if !policy.url_fetch {
         return Err(refused(
             "http(s) image URLs are refused (WW_IMAGE_URL_FETCH=0)",
@@ -336,7 +375,7 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     if !host_allowed(&policy.url_domains, &parsed) {
         return Err(refused(
             "image host not allowed (WW_IMAGE_URL_DOMAINS)",
-            format!("image host {} is not allowed (WW_IMAGE_URL_DOMAINS)", parsed.host_str().unwrap_or("(none)")),
+            format!("image host {} is not allowed (WW_IMAGE_URL_DOMAINS)", truncate(parsed.host_str().unwrap_or("(none)"))),
         ));
     }
     let failed = |reason: &str, detail: String| fail(ImageErrorCode::InvalidImageUrl, reason, detail);
@@ -355,7 +394,7 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
                 attempt.error("too many redirects")
             } else if !host_allowed(&domains, attempt.url()) {
                 flag.store(true, Ordering::Relaxed);
-                let host = attempt.url().host_str().unwrap_or("(none)").to_owned();
+                let host = truncate(attempt.url().host_str().unwrap_or("(none)"));
                 attempt.error(format!("redirect to image host {host} is not allowed (WW_IMAGE_URL_DOMAINS)"))
             } else {
                 attempt.follow()
@@ -363,42 +402,61 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
         }))
         .build()
         .map_err(|e| failed("fetch failed", format!("cannot build the HTTP client: {e}")))?;
-    let response = client.get(parsed).send();
-    let mut response = match response {
-        Ok(r) => r,
-        Err(e) if hop_refused.load(Ordering::Relaxed) => {
-            return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", format!("{:#}", anyhow!(e))))
+    let read = async {
+        let mut response = match client.get(parsed).send().await {
+            Ok(r) => r,
+            Err(e) if hop_refused.load(Ordering::Relaxed) => {
+                return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", fetch_error(e)))
+            }
+            Err(e) if e.is_timeout() => return Err(timed_out()),
+            Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {}", fetch_error(e)))),
+        };
+        let status = response.status();
+        if !status.is_success() {
+            return Err(failed(
+                &format!("fetch answered HTTP {}", status.as_u16()),
+                format!("fetching the image answered HTTP {status}"),
+            ));
         }
-        Err(e) if e.is_timeout() => return Err(timed_out()),
-        Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {:#}", anyhow!(e)))),
-    };
-    let status = response.status();
-    if !status.is_success() {
-        return Err(failed(
-            &format!("fetch answered HTTP {}", status.as_u16()),
-            format!("fetching the image answered HTTP {status}"),
-        ));
-    }
-    if let (Some(len), Some(_)) = (response.content_length(), policy.max_bytes) {
-        check_size(len, policy)?;
-    }
-    let mut bytes = vec![];
-    let read = match policy.max_bytes {
-        Some(max) => (&mut response).take(max + 1).read_to_end(&mut bytes),
-        None => response.read_to_end(&mut bytes),
-    };
-    read.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::TimedOut || e.to_string().contains("timed out") {
-            timed_out()
-        } else {
-            failed("fetch failed", format!("cannot read the image response: {e}"))
+        if let Some(len) = response.content_length() {
+            check_size(len, policy)?;
         }
-    })?;
-    Ok(bytes)
+        let mut bytes = vec![];
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    let len = (bytes.len() + chunk.len()) as u64;
+                    match policy.max_bytes {
+                        Some(max) if len > max => return Err(too_large(&format!("more than {max} bytes"), max)),
+                        _ => bytes.extend_from_slice(&chunk),
+                    }
+                }
+                Ok(None) => return Ok(bytes),
+                Err(e) if e.is_timeout() => return Err(timed_out()),
+                Err(e) => return Err(failed("fetch failed", format!("cannot read the image response: {}", fetch_error(e)))),
+            }
+        }
+    };
+    // The deadline bounds the whole fetch; reqwest's own timeout is only a second guard.
+    match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), read).await {
+        Ok(result) => result,
+        Err(_) => Err(timed_out()),
+    }
 }
 
-/// `file://`: only a path that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.
+/// `open(2)` flags for a local image: `O_NONBLOCK` (a FIFO swapped in after the path check opens at once
+/// instead of blocking, and is then refused as not a regular file) and `O_NOCTTY`. Linux values (the
+/// engine's only target).
+const LOCAL_OPEN_FLAGS: i32 = 0o4000 | 0o400;
+
+/// `file://`: only a regular file that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.
+/// The path is checked, then opened, then the opened file itself is checked (its path through
+/// `/proc/self/fd`, its type, its size against `WW_IMAGE_MAX_MIB`) and read through that descriptor:
+/// a directory swapped for a symbolic link between the check and the open cannot escape the root
+/// (security review 2026-12-16, L4).
 fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
     let Some(root) = &policy.local_path else {
         return Err(refused(
             "file:// image URLs are refused (WW_IMAGE_LOCAL_PATH unset)",
@@ -408,24 +466,42 @@ fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     let path = reqwest::Url::parse(url).ok().and_then(|u| u.to_file_path().ok()).ok_or_else(|| {
         fail(ImageErrorCode::InvalidImageUrl, "invalid file URL", format!("invalid file URL {}", truncate(url)))
     })?;
-    let resolved = std::fs::canonicalize(&path).ok();
-    match resolved {
-        Some(p) if p.starts_with(root) && p.is_file() => {
-            let unreadable = |e: std::io::Error| {
-                fail(
-                    ImageErrorCode::InvalidImageUrl,
-                    "file not readable under WW_IMAGE_LOCAL_PATH",
-                    format!("cannot read {}: {e}", p.display()),
-                )
-            };
-            check_size(std::fs::metadata(&p).map_err(unreadable)?.len(), policy)?;
-            std::fs::read(&p).map_err(unreadable)
-        }
-        _ => Err(refused(
+    let outside = || {
+        refused(
             "file not readable under WW_IMAGE_LOCAL_PATH",
-            format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", path.display()),
-        )),
+            format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", truncate(&path.display().to_string())),
+        )
+    };
+    // The path check first: nothing outside the root (a device, a FIFO) is ever opened.
+    match std::fs::canonicalize(&path) {
+        Ok(p) if p.starts_with(root) && p.is_file() => {}
+        _ => return Err(outside()),
     }
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(LOCAL_OPEN_FLAGS).open(&path).map_err(|_| outside())?;
+    let len = opened_under(&file, root).ok_or_else(outside)?;
+    check_size(len, policy)?;
+    let unreadable = |e: std::io::Error| {
+        fail(
+            ImageErrorCode::InvalidImageUrl,
+            "file not readable under WW_IMAGE_LOCAL_PATH",
+            format!("cannot read {}: {e}", truncate(&path.display().to_string())),
+        )
+    };
+    let mut bytes = Vec::with_capacity(len as usize);
+    // A file that grows while it is read stops one byte past the cap (and is refused below).
+    let limit = policy.max_bytes.map_or(u64::MAX, |max| max + 1);
+    (&file).take(limit).read_to_end(&mut bytes).map_err(unreadable)?;
+    check_size(bytes.len() as u64, policy)?;
+    Ok(bytes)
+}
+
+/// The size of an opened local image when the descriptor is a regular file whose path (as the kernel
+/// resolved it at the open) lies under `root`; `None` otherwise.
+fn opened_under(file: &std::fs::File, root: &std::path::Path) -> Option<u64> {
+    use std::os::fd::AsRawFd as _;
+    let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+    let meta = file.metadata().ok()?;
+    (opened.starts_with(root) && meta.is_file()).then(|| meta.len())
 }
 
 /// One image of a request, ready for the session: the span its placeholder expands into.
@@ -454,7 +530,7 @@ pub struct ImageSource {
     pub max_pixels: u64,
     /// `WW_IMAGE_MAX_TOKENS`, `WW_IMAGE_MIN_PIXELS` at intake (the decode plans with them again).
     pub config: PlanConfig,
-    cell: std::sync::OnceLock<Result<Preprocessed, String>>,
+    cell: std::sync::OnceLock<std::result::Result<Preprocessed, Failure>>,
     prefetching: AtomicBool,
 }
 
@@ -476,38 +552,55 @@ impl ImageSource {
     }
 
     /// The decoded patches: decoded on the first call (concurrent callers wait for that one
-    /// decode), cached afterwards, the error included.
+    /// decode), cached afterwards, the error included (with its code and reason).
     pub fn preprocessed(&self) -> Result<&Preprocessed> {
         self.cell
             .get_or_init(|| {
                 let started = Instant::now();
-                let out = preprocess_with(&self.bytes, self.max_pixels, &self.config).map_err(|e| format!("{e:#}"));
+                let out = guarded(|| preprocess_with(&self.bytes, self.max_pixels, &self.config));
                 stats::decoded(started.elapsed());
-                if out.is_err() {
+                out.map_err(|e| {
                     stats::failed(false);
-                }
-                out
+                    let failure = failure_of(&e);
+                    failed_decodes::record(self.digest, &failure);
+                    failure
+                })
             })
             .as_ref()
-            .map_err(|e| anyhow!("{e}"))
+            .map_err(|f| f.clone().into())
     }
 
-    /// Start the decode on the rayon pool unless it has started or finished (idempotent).
+    /// The decoded patches if the decode has finished (its error included); `None` while it has not
+    /// run or is running. Never waits: the inference thread reads decodes only through this.
+    pub fn try_preprocessed(&self) -> Option<Result<&Preprocessed>> {
+        self.cell.get().map(|r| r.as_ref().map_err(|f| f.clone().into()))
+    }
+
+    /// Start the decode on the image decode pool (`decode_pool`, never rayon's global pool, which the
+    /// engine's step work shares) unless it has started or finished (idempotent).
     pub fn prefetch(self: &Arc<Self>) {
         if self.cell.get().is_some() || self.prefetching.swap(true, Ordering::AcqRel) {
             return;
         }
         let me = self.clone();
-        rayon::spawn(move || {
+        super::decode_pool::spawn(move || {
             let _ = me.preprocessed();
         });
     }
 
-    /// The decode has run (tests).
-    #[cfg(test)]
+    /// The decode has finished (successfully or not).
     pub fn decoded(&self) -> bool {
         self.cell.get().is_some()
     }
+}
+
+/// A decode whose panic becomes `invalid_image_format` for that image (security review 2026-12-16,
+/// L5): no decoder input may end the process or poison a decode thread. The 20,000-input mutation
+/// probe found no panic; this guards the ones it did not try.
+fn guarded(decode: impl FnOnce() -> Result<Preprocessed>) -> Result<Preprocessed> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| {
+        Err(fail(ImageErrorCode::InvalidImageFormat, "cannot decode the image", "the image decoder panicked"))
+    })
 }
 
 impl std::fmt::Debug for ImageSpan {
@@ -531,12 +624,123 @@ impl Intaken {
     }
 }
 
-/// Every image block of a request, in prompt order (`paths`: each block's path in the request;
-/// `root`: `messages` or `input`, the per-request limit's param). The per-request limit first (the
-/// only error of the whole call, `too_many_images`), then the bytes (URL fetches up to
-/// `FETCH_THREADS` at once), then the header: size, plan and digest. No pixel is decoded here
-/// (`ImageSource::preprocessed` does it later); `count` keeps only the plan. Each image is its
-/// intake or its typed error (index 1-based in the message, the block's path as `param`).
+/// The per-request limit (`too_many_images`, the only error of a whole intake).
+fn check_count(images: usize, policy: &Policy, root: &str) -> Result<()> {
+    if images <= policy.max_per_request {
+        return Ok(());
+    }
+    let message = format!(
+        "the request has {images} images, over the limit of {} per request (WW_IMAGE_MAX_PER_REQUEST)",
+        policy.max_per_request
+    );
+    Err(ImageError {
+        code: ImageErrorCode::TooManyImages,
+        param: root.into(),
+        reason: "over WW_IMAGE_MAX_PER_REQUEST".into(),
+        message,
+        policy: false,
+    }
+    .into())
+}
+
+/// The block's URL when it is fetched over the network (`http`, `https`).
+fn http_url(block: &Value) -> Option<String> {
+    match source(block).ok()? {
+        Source::Url(url) => {
+            let scheme = url.split_once(':')?.0.to_ascii_lowercase();
+            matches!(scheme.as_str(), "http" | "https").then(|| url.to_owned())
+        }
+        Source::Base64(_) => None,
+    }
+}
+
+/// One image's intake after its bytes: `fetched` for an `http(s)` block (else `load` reads them),
+/// then the header: size, plan and digest, or the plan only (`count`).
+fn read_image(block: &Value, fetched: Option<Result<Vec<u8>>>, policy: &Policy, count: bool) -> Result<Intaken> {
+    let bytes = match fetched {
+        Some(bytes) => bytes?,
+        None => load(block, policy)?,
+    };
+    check_size(bytes.len() as u64, policy)?;
+    if count {
+        let (w, h) = dimensions(&bytes, policy.max_pixels)?;
+        let plan = plan_with(w, h, &policy.plan)?;
+        // Counting hashes only while some decode has failed: the count must match the prompt's.
+        if !failed_decodes::is_empty() {
+            failed_decodes::check(&<sha2::Sha256 as sha2::Digest>::digest(&bytes).into())?;
+        }
+        Ok(Intaken::Counted(plan))
+    } else {
+        let source = ImageSource::new(bytes, policy.max_pixels, &policy.plan)?;
+        failed_decodes::check(&source.digest)?;
+        Ok(Intaken::Loaded(Arc::new(source)))
+    }
+}
+
+/// Images whose bytes passed the header check but whose pixels did not decode (security review
+/// 2026-12-16, L2). The decode runs lazily, after the request was admitted, so the first request
+/// with such an image fails mid-prefill (`invalid_image_format`, class `image`). Clients resend the
+/// whole history every turn: intake consults these digests, so every later request with the same
+/// bytes substitutes or refuses the image at intake (`WW_IMAGE_ON_ERROR`) with the recorded code,
+/// and the conversation goes on. Process-wide, the oldest of `CAPACITY` dropped first.
+pub(crate) mod failed_decodes {
+    use super::Failure;
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::{Mutex, MutexGuard};
+
+    const CAPACITY: usize = 1024;
+
+    /// The digests and their failures, in record order.
+    #[derive(Default)]
+    pub(crate) struct Cache {
+        failures: HashMap<[u8; 32], Failure>,
+        order: VecDeque<[u8; 32]>,
+    }
+    impl Cache {
+        pub(crate) fn insert(&mut self, digest: [u8; 32], failure: &Failure) {
+            if self.failures.insert(digest, failure.clone()).is_none() {
+                self.order.push_back(digest);
+                if self.order.len() > CAPACITY {
+                    if let Some(old) = self.order.pop_front() {
+                        self.failures.remove(&old);
+                    }
+                }
+            }
+        }
+        pub(crate) fn get(&self, digest: &[u8; 32]) -> Option<&Failure> {
+            self.failures.get(digest)
+        }
+        pub(crate) fn len(&self) -> usize {
+            self.failures.len()
+        }
+    }
+    static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+    fn cache() -> MutexGuard<'static, Option<Cache>> {
+        CACHE.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A decode of the image with this digest failed with `failure`.
+    pub(crate) fn record(digest: [u8; 32], failure: &Failure) {
+        cache().get_or_insert_with(Cache::default).insert(digest, failure);
+    }
+
+    /// The recorded failure of these bytes, as an error.
+    pub(crate) fn check(digest: &[u8; 32]) -> anyhow::Result<()> {
+        match cache().as_ref().and_then(|c| c.get(digest)) {
+            Some(failure) => Err(failure.clone().into()),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn is_empty() -> bool {
+        cache().as_ref().is_none_or(|c| c.len() == 0)
+    }
+
+}
+
+/// `intake_async` on a private runtime, for callers off the server's runtime (tests).
+#[cfg(test)]
 pub fn intake(
     blocks: &[Value],
     paths: &[String],
@@ -544,47 +748,75 @@ pub fn intake(
     count: bool,
     root: &str,
 ) -> Result<Vec<std::result::Result<Intaken, ImageError>>> {
-    if blocks.len() > policy.max_per_request {
-        let message = format!(
-            "the request has {} images, over the limit of {} per request (WW_IMAGE_MAX_PER_REQUEST)",
-            blocks.len(),
-            policy.max_per_request
-        );
-        return Err(ImageError {
-            code: ImageErrorCode::TooManyImages,
-            param: root.into(),
-            reason: "over WW_IMAGE_MAX_PER_REQUEST".into(),
-            message,
-            policy: false,
-        }
-        .into());
-    }
+    check_count(blocks.len(), policy, root)?;
     if blocks.is_empty() {
         return Ok(vec![]);
     }
-    let mut loaded: Vec<Option<Result<Vec<u8>>>> = (0..blocks.len()).map(|_| None).collect();
-    for (chunk, out) in blocks.chunks(FETCH_THREADS).zip(loaded.chunks_mut(FETCH_THREADS)) {
-        std::thread::scope(|s| {
-            let handles: Vec<_> = chunk.iter().map(|b| s.spawn(move || load(b, policy))).collect();
-            for (h, slot) in handles.into_iter().zip(out.iter_mut()) {
-                *slot = Some(h.join().unwrap_or_else(|_| Err(anyhow!("the image loader panicked"))));
-            }
+    block_on(intake_async(blocks.to_vec(), paths.to_vec(), Arc::new(policy.clone()), count, root))
+}
+
+/// Every image block of a request, in prompt order (`paths`: each block's path in the request;
+/// `root`: `messages` or `input`, the per-request limit's param). The per-request limit first (the
+/// only error of the whole call, `too_many_images`), then every image at once, at most
+/// `FETCH_CONCURRENCY` loading together: its bytes (an `http(s)` fetch on the runtime, base64 and
+/// `file://` on the blocking pool), then its header: size, plan and digest. The whole intake ends
+/// by `WW_IMAGE_INTAKE_TIMEOUT_S`; an image not done by then fails with `invalid_image_url` (security
+/// review 2026-12-16, F2). No pixel is decoded here (`ImageSource::preprocessed` does it later);
+/// `count` keeps only the plan. Each image is its intake or its typed error (index 1-based in the
+/// message, the block's path as `param`).
+pub async fn intake_async(
+    blocks: Vec<Value>,
+    paths: Vec<String>,
+    policy: Arc<Policy>,
+    count: bool,
+    root: &str,
+) -> Result<Vec<std::result::Result<Intaken, ImageError>>> {
+    check_count(blocks.len(), &policy, root)?;
+    let n = blocks.len();
+    let end = tokio::time::Instant::from_std(Instant::now() + policy.intake_timeout);
+    let permits = Arc::new(tokio::sync::Semaphore::new(FETCH_CONCURRENCY));
+    // Dropped with the request (a client that went away): the loads still running are aborted.
+    let mut tasks = tokio::task::JoinSet::new();
+    for (i, block) in blocks.into_iter().enumerate() {
+        let (policy, permits) = (policy.clone(), permits.clone());
+        tasks.spawn(async move {
+            let one = async {
+                let _permit = permits.acquire_owned().await;
+                let fetched = match http_url(&block) {
+                    Some(url) => Some(fetch(&url, &policy, Instant::now() + policy.fetch_timeout).await),
+                    None => None,
+                };
+                let policy = policy.clone();
+                tokio::task::spawn_blocking(move || read_image(&block, fetched, &policy, count))
+                    .await
+                    .unwrap_or_else(|_| Err(anyhow!("the image loader panicked")))
+            };
+            let result = match tokio::time::timeout_at(end, one).await {
+                Ok(result) => result,
+                Err(_) => Err(fail(
+                    ImageErrorCode::InvalidImageUrl,
+                    "image intake timed out (WW_IMAGE_INTAKE_TIMEOUT_S)",
+                    format!(
+                        "the request's images were not all loaded within {} s (WW_IMAGE_INTAKE_TIMEOUT_S)",
+                        policy.intake_timeout.as_secs()
+                    ),
+                )),
+            };
+            (i, result)
         });
     }
-    Ok(loaded
-        .into_par_iter()
+    let mut out: Vec<Option<Result<Intaken>>> = (0..n).map(|_| None).collect();
+    while let Some(joined) = tasks.join_next().await {
+        if let Ok((i, result)) = joined {
+            out[i] = Some(result);
+        }
+    }
+    Ok(out
+        .into_iter()
         .enumerate()
-        .map(|(i, bytes)| {
-            let read = || -> Result<Intaken> {
-                let bytes = bytes.expect("every image was loaded")?;
-                if count {
-                    let (w, h) = dimensions(&bytes, policy.max_pixels)?;
-                    Ok(Intaken::Counted(plan_with(w, h, &policy.plan)?))
-                } else {
-                    Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels, &policy.plan)?)))
-                }
-            };
-            read().map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))
+        .map(|(i, result)| {
+            let result = result.unwrap_or_else(|| Err(anyhow!("the image loader panicked")));
+            result.map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))
         })
         .collect())
 }

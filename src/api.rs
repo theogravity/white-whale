@@ -463,7 +463,44 @@ struct Prepared {
     /// Images that could not be processed and stand in the prompt as text (relayed as warnings).
     image_warnings: Vec<crate::vision::error::ImageError>,
 }
-fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Result<Prepared> {
+/// `prepare` up to the image intake: the request validated and rendered, its image blocks collected
+/// (`Prompt::images`) but not loaded.
+struct Rendered {
+    req: Value,
+    model: String,
+    client_tag: Option<String>,
+    namespaces: Vec<(String, String)>,
+    dropped: Vec<String>,
+    style: crate::think_style::Style,
+    tool_rules: chat::ToolRules,
+    prompt: chat::Prompt,
+    thinking: bool,
+    tools: bool,
+}
+
+/// The request's `images` param root (the per-request image limit's `param`).
+fn image_root(wire: Wire) -> &'static str {
+    if wire == Wire::Responses {
+        "input"
+    } else {
+        "messages"
+    }
+}
+
+/// `render`, the image intake and `finish` in one call on the caller's thread (tests). The server
+/// runs the three apart so the intake holds no request slot (`post_request_with_id`).
+#[cfg(test)]
+fn prepare(req: Value, state: &ServerState, count: bool, wire: Wire) -> Result<Prepared> {
+    let rendered = render(req, state, count, wire)?;
+    let images = rendered.prompt.images();
+    let results =
+        crate::vision::intake::intake(images, rendered.prompt.image_paths(), &state.config.vision, count, image_root(wire))?;
+    finish(rendered, results, state, count, wire)
+}
+
+/// The request through rendering: model, tools, reasoning style, the rendered prompt with its image
+/// blocks. Cheap next to `finish` (no fetch, no tokenization).
+fn render(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Result<Rendered> {
     let config = &state.config;
     let model = req["model"]
         .as_str()
@@ -489,7 +526,7 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
     // validated even when the request does not think, applied only when it does.
     let style = crate::think_style::resolve(&req, wire == Wire::Anthropic)?;
     let mut tool_rules = chat::tool_rules(&req)?;
-    let (mut prompt, thinking, tools, seed) =
+    let (prompt, thinking, tools, seed) =
         chat::render_seeded(&req, chat::ThinkingDefault::for_model(&model), style, config.vision.enabled)?;
     tool_rules.seed = seed;
     if !count {
@@ -510,6 +547,20 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
             "a user message is required"
         );
     }
+    Ok(Rendered { req, model, client_tag, namespaces, dropped, style, tool_rules, prompt, thinking, tools })
+}
+
+/// The request after its image intake (`results`, one per `Prompt::images` entry): failed images
+/// substituted or refused, the prompt tokenized and expanded, the sampling fields read.
+fn finish(
+    rendered: Rendered,
+    results: Vec<std::result::Result<crate::vision::intake::Intaken, crate::vision::error::ImageError>>,
+    state: &ServerState,
+    count: bool,
+    wire: Wire,
+) -> Result<Prepared> {
+    let config = &state.config;
+    let Rendered { req, model, client_tag, namespaces, dropped, style, tool_rules, mut prompt, thinking, tools } = rendered;
     let text = match (crate::tokenizer_mode::configured(), state.fast.as_deref()) {
         (crate::tokenizer_mode::Mode::Fast, Some(fast)) => chat::TextEncoder::Fast(fast),
         (crate::tokenizer_mode::Mode::Parallel, Some(fast)) => {
@@ -517,13 +568,12 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         }
         _ => chat::TextEncoder::Hf,
     };
-    // Images (docs/notes/vision-design-2026-12-16.md §5): fetched and decoded here, on the request's
-    // blocking worker; count mode reads the headers only. Each placeholder id then expands into the
-    // image's span, so the window check and the usage count the positions the prompt really takes.
-    // A failed image becomes text in its place and a warning (`WW_IMAGE_ON_ERROR=placeholder`), or
-    // fails the request (`reject`); the per-request limit always fails it.
-    let root = if wire == Wire::Responses { "input" } else { "messages" };
-    let results = crate::vision::intake::intake(prompt.images(), prompt.image_paths(), &config.vision, count, root)?;
+    // Images (docs/notes/vision-design-2026-12-16.md §5): loaded before this step, outside the
+    // request slot (`intake_async`); count mode keeps the headers only. Each placeholder id then
+    // expands into the image's span, so the window check and the usage count the positions the
+    // prompt really takes. A failed image becomes text in its place and a warning
+    // (`WW_IMAGE_ON_ERROR=placeholder`), or fails the request (`reject`); the per-request limit
+    // failed the request before.
     let reject = config.vision.on_error == crate::vision::intake::OnError::Reject;
     let (mut intaken, mut image_warnings) = (vec![], vec![]);
     for (k, r) in results.into_iter().enumerate() {
@@ -855,43 +905,78 @@ async fn post_request_with_id(
         return wire.logged_error(StatusCode::SERVICE_UNAVAILABLE, ErrorPhase::Queue, &format!("engine is down: {reason}"));
     }
     let preparing = (!count).then(|| lock_metrics(&state.metrics).preparing.enter());
-    let slot = match state.encoders.clone().try_acquire_owned() {
-        Ok(slot) => slot,
-        Err(_) => return wire.logged_error(StatusCode::TOO_MANY_REQUESTS, ErrorPhase::Queue, "too many pending requests"),
+    let take_slot = || state.encoders.clone().try_acquire_owned().ok();
+    let Some(slot) = take_slot() else {
+        return wire.logged_error(StatusCode::TOO_MANY_REQUESTS, ErrorPhase::Queue, "too many pending requests");
     };
+    // A request that cannot be prepared: 400 (or the Responses overflow stream), its image error logged.
+    let refuse = |stream: bool, model: &str, e: anyhow::Error| {
+        if let Some(image) = e.downcast_ref::<crate::vision::error::ImageError>() {
+            request_errors::record(&arrival.id, ErrorPhase::Request, ErrorClass::Image, &image_line(image, "rejected"));
+        }
+        request_errors::record("-", ErrorPhase::Request, ErrorClass::BadRequest, &format!("{e:#}"));
+        if e.downcast_ref::<ContextOverflow>().is_some() {
+            CONTEXT_LENGTH_EXCEEDED.fetch_add(1, Ordering::Relaxed);
+        }
+        if let (Wire::Responses, true, false, Some(overflow)) = (wire, stream, count, e.downcast_ref::<ContextOverflow>()) {
+            return responses_overflow_stream(model, &overflow.to_string());
+        }
+        wire.bad_request(e)
+    };
+    let worker_failed =
+        || wire.logged_error(StatusCode::INTERNAL_SERVER_ERROR, ErrorPhase::Request, "tokenizer worker failed");
     let task_state = state.clone();
-    let input = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        match serde_json::from_slice::<Value>(&body) {
+    let rendered = tokio::task::spawn_blocking(move || {
+        let result = match serde_json::from_slice::<Value>(&body) {
             Err(e) => (false, String::new(), Err(anyhow::Error::from(e).context("invalid request JSON"))),
             Ok(req) => {
                 let stream = req["stream"] == true;
                 let model = req["model"].as_str().unwrap_or_default().to_owned();
-                (stream, model, prepare(req, &task_state, count, wire))
+                (stream, model, render(req, &task_state, count, wire))
             }
-        }
+        };
+        (slot, result)
+    })
+    .await;
+    let (slot, (stream, model, rendered)) = match rendered {
+        Ok(r) => r,
+        Err(_) => return worker_failed(),
+    };
+    let rendered = match rendered {
+        Ok(r) => r,
+        Err(e) => return refuse(stream, &model, e),
+    };
+    // Images (security review 2026-12-16, F2): fetched and read on the runtime, all of the request's
+    // images at once (bounded), under one WW_IMAGE_INTAKE_TIMEOUT_S budget, without a request slot:
+    // slow image hosts cannot hold the slots every other request (and count_tokens) needs.
+    let (slot, results) = if rendered.prompt.images().is_empty() {
+        (slot, vec![])
+    } else {
+        drop(slot);
+        let policy = Arc::new(state.config.vision.clone());
+        let blocks = rendered.prompt.images().to_vec();
+        let paths = rendered.prompt.image_paths().to_vec();
+        let results = match crate::vision::intake::intake_async(blocks, paths, policy, count, image_root(wire)).await {
+            Ok(r) => r,
+            Err(e) => return refuse(stream, &model, e),
+        };
+        // Waits for a slot instead of answering 429: the request was admitted to preparation, and
+        // requests whose images arrived together must not refuse each other.
+        let Ok(slot) = state.encoders.clone().acquire_owned().await else {
+            return worker_failed();
+        };
+        (slot, results)
+    };
+    let task_state = state.clone();
+    let input = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        finish(rendered, results, &task_state, count, wire)
     })
     .await;
     let input = match input {
-        Ok((_, _, Ok(i))) => i,
-        Ok((stream, model, Err(e))) => {
-            if let Some(image) = e.downcast_ref::<crate::vision::error::ImageError>() {
-                request_errors::record(&arrival.id, ErrorPhase::Request, ErrorClass::Image, &image_line(image, "rejected"));
-            }
-            request_errors::record("-", ErrorPhase::Request, ErrorClass::BadRequest, &format!("{e:#}"));
-            if e.downcast_ref::<ContextOverflow>().is_some() {
-                CONTEXT_LENGTH_EXCEEDED.fetch_add(1, Ordering::Relaxed);
-            }
-            if let (Wire::Responses, true, false, Some(overflow)) =
-                (wire, stream, count, e.downcast_ref::<ContextOverflow>())
-            {
-                return responses_overflow_stream(&model, &overflow.to_string());
-            }
-            return wire.bad_request(e);
-        }
-        Err(_) => {
-            return wire.logged_error(StatusCode::INTERNAL_SERVER_ERROR, ErrorPhase::Request, "tokenizer worker failed")
-        }
+        Ok(Ok(i)) => i,
+        Ok(Err(e)) => return refuse(stream, &model, e),
+        Err(_) => return worker_failed(),
     };
     // Images that could not be processed (src/vision/error.rs): one log line each, and relayed to
     // the client as a header, a `warnings` body field (JSON) or SSE comments (stream).
@@ -2455,6 +2540,8 @@ mod tests {
     #[derive(Default)]
     pub(super) struct TestEngine {
         pub(super) calls: Vec<Vec<u32>>,
+        /// Sessions (by id) whose next step waits on an image decode (`images_waiting`).
+        pub(super) images_pending: Arc<Mutex<std::collections::HashSet<u32>>>,
         // Inject requests after the first quantum of an existing request.
         pub(super) arrivals: Option<(mpsc::Sender<Job>, Vec<Job>)>,
         pub(super) arrival_step: usize,
@@ -2676,6 +2763,9 @@ mod tests {
         fn probe_fault(&mut self) -> Option<String> {
             self.sticky.clone()
         }
+        fn images_waiting(&self, s: &TestSession) -> bool {
+            self.images_pending.lock().unwrap().contains(&s.id)
+        }
         fn step(&mut self, sessions: &mut [&mut TestSession]) -> Vec<Result<Step>> {
             self.calls.push(sessions.iter().map(|s| s.id).collect());
             if self.sticky.is_some() {
@@ -2837,6 +2927,36 @@ mod tests {
             assert_eq!(engine.read_at_start, vec![(11, None), (10, Some(ok))], "ok={ok}");
             assert!(engine.reads.has_room(1), "the admission released its slot");
         }
+    }
+
+    /// Security review 2026-12-16, F3: a session whose next chunk waits on an image decode sits the
+    /// steps out (no step runs it) while another session steps to its end; it runs once the decode
+    /// has finished. The inference thread never blocks on the decode meanwhile.
+    #[test]
+    fn a_session_waiting_on_an_image_decode_sits_out_while_others_step() {
+        let (tok, token) = tokenizer();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let pending = Arc::new(Mutex::new(std::collections::HashSet::from([30u32])));
+        let mut engine = TestEngine { output_token: token, images_pending: pending.clone(), ..Default::default() };
+        let (tx, rx) = mpsc::channel(4);
+        let (a, reply_a) = job(30, 2);
+        let (b, reply_b) = job(31, 3);
+        tx.try_send(a).unwrap_or_else(|_| panic!("queue full"));
+        tx.try_send(b).unwrap_or_else(|_| panic!("queue full"));
+        drop(tx);
+        let decoded = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            pending.lock().unwrap().clear();
+        });
+        let metrics = Mutex::new(Metrics::default());
+        let limits = Limits { resident: 2, live: 4, quantum: 8 };
+        schedule(&mut engine, &tok, rx, limits, &metrics, runtime.handle());
+        decoded.join().unwrap();
+        assert!(reply_a.blocking_recv().unwrap().is_ok());
+        assert!(reply_b.blocking_recv().unwrap().is_ok());
+        let first_a = engine.calls.iter().position(|c| c.contains(&30)).expect("30 stepped");
+        let last_b = engine.calls.iter().rposition(|c| c.contains(&31)).expect("31 stepped");
+        assert!(last_b < first_a, "31 finished before 30 left its decode wait: {:?}", engine.calls);
     }
 
     /// `WW_PREFIX_QUEUE_PIN` (src/prefix_restore.rs): a job whose RAM hit is
