@@ -62,6 +62,9 @@ expert on the peer (20 × 35.4 MB resident, or streamed) and the owner's slots i
   join the owner's pending tail (one pending tail per thread, `HC_PENDING`).
 - Buffers used on the side stream are held until the join; owner buffers read by a pull are held until the owner's
   legacy stream waited for it. Every error path drains the side stream on the host before anything is freed.
+- The scratch pool does not fence reuse against other streams, so the temporaries a residual call frees on the side
+  stream (projection, its split-sum parts, `h_inv`) are kept with the tail too (`residual::release` in a side-stream
+  mirror scope).
 
 ## 2. Data per layer (12,288 rows)
 
