@@ -1,0 +1,9 @@
+label=X1 mode=t image=white-whale:f02174e env=[WW_COLD_PREFETCH_LAYERS=1] plan=1 big=0 start=2026-12-17T14:03:36-08:00
+power_cap=225000000 xid_before=0
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T14:04:55-08:00 xid=0
+prompts_start 2026-12-17T14:04:57-08:00
+plan_start 2026-12-17T14:05:38-08:00
+plan_end 2026-12-17T14:12:05-08:00
+done 2026-12-17T14:12:13-08:00 xid_after=0

@@ -1,0 +1,123 @@
+ww_build: 13:53:07 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 13:53:47 starting after 40 s of waiting
+ww_build: 13:53:47 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/src/ww-lanes-threaded); cleaning this workspace's own packages (dependencies stay)
+ww_build: 13:53:48 running in scope ww-build-2120910-1797544387.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+   Compiling white-whale v0.1.0 (/home/theo/src/ww-cold-prefetch)
+   Compiling ww-top v0.1.0 (/home/theo/src/ww-cold-prefetch/ww-top)
+    Finished `release` profile [optimized + debuginfo] target(s) in 43.95s
+ww_build: 13:54:33 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 13:55:32 starting after 59 s of waiting
+ww_build: 13:55:32 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/src/ww-mirror-h); cleaning this workspace's own packages (dependencies stay)
+ww_build: 13:55:32 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 13:55:32 running in scope ww-build-2152741-1797544472.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+   Compiling white-whale v0.1.0 (/home/theo/src/ww-cold-prefetch)
+   Compiling ww-top v0.1.0 (/home/theo/src/ww-cold-prefetch/ww-top)
+    Finished `release` profile [optimized + debuginfo] target(s) in 18.91s
+  Executable tests/engine_top.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/2a38dbd7dd697e53/out/engine_top-2a38dbd7dd697e53)
+ww_build: 13:55:52 test lock /tmp/ds4-gpu-job.lock: held by the caller (inherited)
+ww_build: 13:55:52 running in scope ww-build-2152741-1797544472-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/engine_top.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/2a38dbd7dd697e53/out/engine_top-2a38dbd7dd697e53)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+ww_build: 13:55:54 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 13:56:43 starting after 49 s of waiting
+ww_build: 13:56:43 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/src/ww-mirror-h); cleaning this workspace's own packages (dependencies stay)
+ww_build: 13:56:44 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 13:56:44 running in scope ww-build-2193744-1797544554.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+   Compiling white-whale v0.1.0 (/home/theo/src/ww-cold-prefetch)
+   Compiling ww-top v0.1.0 (/home/theo/src/ww-cold-prefetch/ww-top)
+    Finished `release` profile [optimized + debuginfo] target(s) in 19.07s
+  Executable tests/nvcc_cache.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/3e618b582c8bfeb0/out/nvcc_cache-3e618b582c8bfeb0)
+ww_build: 13:57:04 test lock /tmp/ds4-gpu-job.lock: held by the caller (inherited)
+ww_build: 13:57:04 running in scope ww-build-2193744-1797544554-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/nvcc_cache.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/3e618b582c8bfeb0/out/nvcc_cache-3e618b582c8bfeb0)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+ww_build: 13:57:06 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 13:57:08 starting after 2 s of waiting
+ww_build: 13:57:08 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 13:57:08 running in scope ww-build-2208080-1797544626.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+   Compiling white-whale v0.1.0 (/home/theo/src/ww-cold-prefetch)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.41s
+  Executable tests/hop_fusion_stage0.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/f6c1b8994cc4d9a5/out/hop_fusion_stage0-f6c1b8994cc4d9a5)
+ww_build: 13:57:10 test lock /tmp/ds4-gpu-job.lock: held by the caller (inherited)
+ww_build: 13:57:10 running in scope ww-build-2208080-1797544626-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running tests/hop_fusion_stage0.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/f6c1b8994cc4d9a5/out/hop_fusion_stage0-f6c1b8994cc4d9a5)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+ww_build: 13:57:13 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 13:57:19 starting after 6 s of waiting
+ww_build: 13:57:19 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/src/ww-lanes-threaded); cleaning this workspace's own packages (dependencies stay)
+ww_build: 13:57:19 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 13:57:19 running in scope ww-build-2209534-1797544632.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+   Compiling white-whale v0.1.0 (/home/theo/src/ww-cold-prefetch)
+   Compiling ww-top v0.1.0 (/home/theo/src/ww-cold-prefetch/ww-top)
+    Finished `release` profile [optimized + debuginfo] target(s) in 41.96s
+  Executable unittests src/main.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/e2b1cd6dbf356c0a/out/white_whale-e2b1cd6dbf356c0a)
+ww_build: 13:58:02 test lock /tmp/ds4-gpu-job.lock: held by the caller (inherited)
+ww_build: 13:58:02 running in scope ww-build-2209534-1797544632-tests.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target, not frozen (test run)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+     Running unittests src/main.rs (/home/theo/.cache/white-whale-target/release/build/white-whale/e2b1cd6dbf356c0a/out/white_whale-e2b1cd6dbf356c0a)
+running 1 test
+test model::batch::tests::cuda_cold_prefetch_matches ... model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+speculation width: WW_SPEC_K_SOLO=6 when one session verifies in a step, WW_SPEC_K=5 when two or more do (drafter width up to 6)
+confidence policy: fixed:0.4+survival:0.2/fixed:0.5+survival:0.2 (solo steps: fixed:0.4+survival:0.2; multi-session steps: fixed:0.5+survival:0.2 (replaces WW_CONFIDENCE_THRESHOLD + WW_CONFIDENCE_BATCH_DELTA)); traced as policy=fixed:0.4+survival:0.2/fixed:0.5+survival:0.2
+spec sampling: on for temperature > 0 (exact rule on learned drafts, draft temperature x1)
+spec sampling verification: split, 64 residual blocks per row (bit-identical), normaliser prefetch 8
+prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+meminfo cache: mode 2 (anchored, frees never credited), up to 8 estimates per anchor, served only while nothing tracked moved, anchors taken in the route wait
+split argmax: on (greedy and sampled rows select from per-half candidates)
+pdl: on (programmatic dependent launch on the decode step's same-stream chains)
+decode fuse: hop (exact launch-fusion groups on the decode step)
+decode arena v2: on, limit_bytes=134217728 per device, max_slice_bytes=67108864
+decode MoE path: resident waiting (WW_RESIDENT_NOWAIT unset)
+cold plan: 336 experts (4.2 GiB) pinned in 2 s from /home/theo/src/ww-cold-prefetch/benchmarks/results/agents/cold-prefetch-copy-hide-20261217/cold-test-plan.json
+cuBLAS workspace: engine-owned, tracked, legacy 32 MiB / side 32 MiB per context; cuBLAS default pool CUBLAS_WORKSPACE_CONFIG=:64:1 (WW_CUBLAS_WORKSPACE_MIB)
+dense context: device=0 role=legacy cublasCreate took 4194304 bytes (4.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+dense context: device=1 role=legacy cublasCreate took 4194304 bytes (4.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+fused residual boundaries: hyper-connection projection and mix update on a side stream (WW_HC_SIDE_STREAM=1)
+dense context: device=0 role=hc-side cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+dense context: device=1 role=hc-side cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+hop fusion: staging,tp,collect (mode flag, rows <= 36, landing 8.3 MiB per GPU incl. collect 4.2 MiB, collect push, spin bound 10000 ms)
+upload stream: attn,route (ring 96 x 32 KiB pinned + device per GPU, non-blocking copy stream)
+embedding table pinned: 1.23 GiB in 0.3 s
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+prefix tier: disk off, ram 1024 MiB
+prefix share: on (followers wait up to 2000 ms per leader chunk; at least 12288 shared tokens; chunk 12288)
+own-output reuse: idle replay 1 but inert: needs WW_PREFIX_TURN_STEPS in effect; decode-KV snapshots off
+prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+prompt rebalance: WW_PREFIX_STORE_ASYNC=1
+prompt buffer release: on, buffers above 128 MiB are freed after 1 step(s) with no prompt in progress
+prompt rebalance: WW_PROMPT_PEER_WORK=1
+prompt rebalance: WW_ENGRAM_RETURN_SLICED=1
+prompt index v2: score mode 8, 48 MiB per tile
+TP2 prompt index active on owner 0 and peer 1
+prefill tokens=36941 reused=0 seconds=61.696
+rank shards dropped: 47.9 GiB
+prompt buffers released: tp_staging=3648 dense=1640 rank_io=1680 kernel_scratch=1424 cold_scratch=193 peer_link=1253 MiB (total 9.61 GiB)
+meminfo cache: device=1 new max underestimate 127926272 bytes (estimate below the driver at a resync)
+meminfo cache: device=1 new max underestimate 140509184 bytes (estimate below the driver at a resync)
+decode MoE entry: route/x staging before the shared expert, on the link's stage stream (WW_EARLY_STAGING=1)
+speculative source=learned rounds=2 proposed=12 accepted=12 solo_width=6 solo_rounds=2 solo_proposed=12 solo_accepted=12
+prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+prefill tokens=36941 reused=0 seconds=6.629
+prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1439 cold_scratch=0 peer_link=1258 MiB (total 7.18 GiB)
+speculative source=learned rounds=2 proposed=12 accepted=12 solo_width=6 solo_rounds=2 solo_proposed=12 solo_accepted=12
+prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+prefill tokens=36941 reused=0 seconds=2.785
+prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1439 cold_scratch=0 peer_link=1258 MiB (total 7.18 GiB)
+speculative source=learned rounds=2 proposed=12 accepted=12 solo_width=6 solo_rounds=2 solo_proposed=12 solo_accepted=12
+prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+prefill tokens=36941 reused=0 seconds=2.792
+prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1439 cold_scratch=0 peer_link=1258 MiB (total 7.18 GiB)
+speculative source=learned rounds=2 proposed=12 accepted=12 solo_width=6 solo_rounds=2 solo_proposed=12 solo_accepted=12
+Error: the two off arms differ: the harness is not deterministic
+FAILED
+failures:
+failures:
+    model::batch::tests::cuda_cold_prefetch_matches
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1167 filtered out; finished in 82.90s
+error: test failed, to rerun pass `--bin white-whale`

@@ -1,7 +1,8 @@
 #!/bin/bash
-# One arm of plans/cold-prefetch-copy-hide.md. usage: arm.sh LABEL t|n [ENV=VAL...]; PLAN=1 adds planning greedy,
-# BIG=1 adds the cold ~505k prompt. t = timed cold prompts; n = engine under nsys (light), one 196k capture.
-# WW_IMAGE, WW_BENCH_OUT from the caller (session.sh); nested under its restore trap and GPU lock.
+# One arm of plans/cold-prefetch-copy-hide.md: arm.sh LABEL t|n [ENV=VAL...]; PLAN=1 planning,
+# BIG=1 505k; t = timed prompts, n = nsys 196k capture. Nested under session.sh.
+# The header was shortened in place during the session (2026-12-17 14:27) so a running arm kept its byte offsets
+# while the nsys arms gained WW_NVTX=1 WW_PREFILL_TIMING=1 (arms N1-N3 ran with them; C1-C2, X1-X3 without).
 D=$(cd "$(dirname "$0")" && pwd)
 source "$D/../../../harness/lib.sh"
 install_restore_trap
@@ -13,7 +14,8 @@ echo "power_cap=$(cat /sys/class/hwmon/hwmon5/power1_cap) xid_before=$x0" >> "$M
 nvidia-smi --query-gpu=index,clocks.sm,clocks.max.sm,clocks.mem,power.limit --format=csv,noheader -i 1,2 >> "$M"
 [ "$mode" = n ] && export WW_EXTRA_COMPOSE="-f $D/nsys-light.yml"
 harness_bg nvidia-smi --query-gpu=timestamp,index,memory.free --format=csv,noheader,nounits -lms 250 -i 1,2 -f "$OUT/$label.vram"
-server_up "$@" || { echo "boot_failed $(date -Is)" >> "$M"; exit 1; }
+extra=(); [ "$mode" = n ] && extra=(WW_NVTX=1 WW_PREFILL_TIMING=1)   # chunk windows for nsys_prefill.py
+server_up "${extra[@]}" "$@" || { echo "boot_failed $(date -Is)" >> "$M"; exit 1; }
 auth_header_file; harness_at_exit auth_cleanup
 echo "booted $(date -Is) xid=$(xid_count)" >> "$M"
 python3 "$REPO/tools/cold_prefill.py" --base "$BASE" --timing-only 5000,602047 > "$OUT/$label.warm" 2>&1

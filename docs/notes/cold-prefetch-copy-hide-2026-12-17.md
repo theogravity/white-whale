@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Fresh cold 196k profile on production (white-whale:c39f589, 1214 pack, 225 W): 900 ms per 12,288-row chunk, neither GPU busy 163 ms (123 ms with a copy running); cold-expert uploads 84 / 74 ms of link per GPU per chunk, all at expert time, never overlapping inbound P2P today. The static-cold-set premise is false: only ~640 of the 2,108 cold-plan experts of layers 0-20 get rows in a chunk (~16 per layer per GPU), so a whole-set prefetch would move 3.3x the bytes. Built WW_COLD_PREFETCH_LAYERS (runtime, default 0) with a history prediction (the previous chunk's ring set per layer and GPU); GPU bracket pending.
-link: ../../benchmarks/harness/plans/cold-prefetch-copy-hide.md
+<!-- status: rejected
+conclusion: Rejected 2026-12-17 (session cold-prefetch-copy-hide). The static-cold-set premise is false (~640 of the 2,108 cold-plan experts of layers 0-20 get rows per 12,288-row chunk, ~16 per layer per GPU), so WW_COLD_PREFETCH_LAYERS (built, runtime, default 0) predicts each layer's set from the previous chunk: 70 % of uploads arrive prefetched, 82 % of prefetches are read, outputs identical. But uploads moved into the attention / owner-only window collide with that window's peer copies on the shared host PCIe fabric (P2P 1->0 link 119 -> 181 ms, exposed 48 -> 96 ms per chunk): cold 60k / 196k TTFT +6.3 / +4.8 % (prefetch), +4.5 / +5.9 % (with copy hiding); copy hiding alone flat (-0.2 / +1.0 %).
+link: ../../benchmarks/reports/cold-prefetch-copy-hide-20261217.md
 -->
 # Cold-expert prefetch and copy hiding (2026-12-17)
+
+> **GPU result (2026-12-17, [session report](../../benchmarks/reports/cold-prefetch-copy-hide-20261217.md)):** rejected.
+> Identity holds and the prediction hits 70 % of uploads, but the moved uploads slow the attention-phase peer copies:
+> TTFT +4.5 to +6.3 %. Section 8.
 
 Design study for prompt-path lever "upload each layer's cold experts a layer ahead, then re-enable the r80 copy
 hiding". For whoever works on prefill overlap. Branch `experiment/cold-prefetch-copy-hide` (from `main` `11c29c75`).
@@ -205,6 +209,32 @@ regression (`c1` warm phase); Xid unchanged. Plan: [cold-prefetch-copy-hide](../
 - GPU (`#[ignore]`): `batch::tests::cuda_cold_prefetch_matches`: one 3 × 12,288 + 77-token prompt at lead 0, 1, 2,
   0 on one model: tokens and KV + DSpark snapshots identical, hits > 0 on the on arms, no counts on the off arms.
 
-## 8. Results
+## 8. Results (2026-12-17)
 
-Pending the GPU bracket.
+[Session report](../../benchmarks/reports/cold-prefetch-copy-hide-20261217.md); image `white-whale:f02174e`, one cold
+boot per arm, two seeds per size.
+
+| Arm | 60k TTFT | 196k TTFT | vs mean of controls (60k / 196k) | Hits / late / unused |
+|---|---:|---:|---|---|
+| C1 / C2 | 4.62 / 4.56 s | 14.83 / 14.36 s | — | — |
+| X1 prefetch (lead 1) | 4.88 s | 15.30 s | +6.3 % / +4.8 % | 21,854 / 9,261 / 4,860 |
+| X2 prefetch + copy hide | 4.80 s | 15.46 s | +4.5 % / +5.9 % | 22,122 / 9,599 / 4,862 |
+| X3 copy hide | 4.58 s | 14.74 s | −0.2 % / +1.0 % | — |
+
+- **Prediction (section 2's open question):** history predicts well: 70 % of the uploads arrive prefetched (h = 0.70),
+  82 % of the prefetched experts are read, the ring never runs short.
+- **Section 5's estimate was wrong in sign:** the uploads did leave the expert phase (overlap with expert kernels 32–35
+  → 6–8 ms per GPU), but their new window is not quiet. The attention phase carries P2P 1→0 (attention-output halves,
+  `wo_b`, Engram return) and 0→1 (mirror, `wo_b`) traffic; with the uploads beside it, P2P 1→0 link time rises 119 →
+  181 ms and its exposed time 48 → 96 ms per chunk, and GPU 1's uploads run at about half rate. Peer copies and
+  pinned-host reads share the host's PCIe fabric (no NVLink), so "the link is free at expert time" moved the
+  contention instead of removing it. Step 1 shows why today's placement works: in the expert phase the uploads overlap
+  no peer copy at all.
+- **Copy hiding alone** is flat on the 1214 pack (as r80 on 1017): P2P 0→1 exposure 63 → 44 ms, H2D exposure up by
+  about as much.
+- Identity: every arm hash-identical (cold prompts, planning `61da3309f2d4`); the GPU test is in the report.
+- VRAM: no new allocation; floors 66–1,118 MiB free across all arms, controls included.
+
+Reopen only with a window that carries no peer traffic for the uploads, e.g. the cold groups' own upload order
+re-sorted so the late uploads overlap only each other, or a host topology with a separate path for peer copies
+(NVLink). Not proposed again as "upload earlier".
