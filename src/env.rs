@@ -118,6 +118,7 @@ pub static INTS: &[Int] = &[
     int("WW_IMAGE_MAX_MIB", 0, MIB_MAX, "MiB, 0 = no cap"),
     int("WW_IMAGE_MAX_PER_REQUEST", 0, U32, "images, 0 = images refused"),
     int("WW_IMAGE_MAX_PIXELS", 1, 1 << 40, "pixels"),
+    int("WW_IMAGE_MAX_TOKENS", 16, 4096, "prompt positions per image"),
     int("WW_LANES_TEST_CHUNK", 1, U32, "tokens"),
     int("WW_LANES_TEST_CHUNKS", 1, U32, "chunks"),
     int("WW_LANES_TEST_DECODE", 0, U32, "steps"),
