@@ -22,6 +22,7 @@ on two RTX PRO 6000 Blackwell GPUs.
 |---|---|---|---|---|
 | [boeing](boeing/README.md) | A procedural Boeing 747-8 Intercontinental built by one headless Blender Python script (airframe, GEnx-style engines, landing gear and a code-painted livery), exported to GLB and shown on a three.js sunset apron with camera presets and spinning fans | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
 | [car](car/README.md) | An interactive Three.js / WebGL showroom of a procedural seven-seat European MPV / crossover: lofted body, wheels, lights and a full cabin built in code, with working doors, tailgate, steering, lights, turntable, exploded view and walk mode | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
+| [pelican](pelican/README.md) | A single self-contained SVG of a pelican riding a bicycle along a seaside path, plus the PNG the model rendered from it | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
 
 ## Layout of a sample
 
