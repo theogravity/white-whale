@@ -2,6 +2,7 @@
 //! tools/gen_vision_goldens.py from the vLLM stack's image load and the pack's `load_image`).
 
 use super::*;
+use crate::vision::plan::plan;
 use serde_json::Value;
 
 fn fixture(path: &str) -> Vec<u8> {

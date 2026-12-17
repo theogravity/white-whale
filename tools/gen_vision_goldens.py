@@ -13,7 +13,8 @@ them), with the pack mounted read-only. No GPU, and vLLM is never started:
 What it writes (design note docs/notes/vision-design-2026-12-16.md §8):
 
 - `grid.json`: the pack's `plan_image_grid` (`inference/image_processor.py`, loaded from its file path) for a table
-  of (width, height) pairs, with the pack's `config.json` vision settings.
+  of (width, height) pairs, with the pack's `config.json` vision settings (`cases`), and for a few sizes under other
+  token budgets and minimum areas (`budget_cases`: WW_IMAGE_MAX_TOKENS 256 and 4096, WW_IMAGE_MIN_PIXELS 100000).
 - `inputs/`: the test images: the pack's `inference/examples/images/carrots.jpeg` and `corn.jpeg` (copied), and
   synthetic images drawn here deterministically (an RGBA PNG with partial transparency, a palette PNG with a
   transparent index, a 1x1 PNG, a 10000x10 PNG, a solid-colour PNG, a lossy WebP, a two-frame GIF, a JPEG with
@@ -45,6 +46,16 @@ GRID_SIZES = [
     (9000, 7), (10, 10000), (10000, 10), (100, 20000), (20000, 100), (12000, 3), (3, 12000), (97, 89), (101, 103),
     (997, 991), (1009, 1013), (7919, 104729), (65535, 65535), (512, 513), (1430, 1430), (1431, 1430), (300, 200),
     (257, 190), (123, 77), (320, 240), (200, 150), (1024, 701), (450, 308),
+]
+
+
+# Token budgets other than the pack's 1024 (WW_IMAGE_MAX_TOKENS, WW_IMAGE_MIN_PIXELS): (max_tokens, min_pixels,
+# sizes). The 4096 sizes include the grids with the most patches and the tallest and widest ViT grids.
+BUDGET_CASES = [
+    (256, None, [(1920, 1080), (4000, 4000), (10000, 10), (3, 12000)]),
+    (4096, None, [(1920, 1080), (4000, 4000), (10000, 10), (3, 12000), (2604, 2730), (171906, 42), (42, 85974),
+                  (100000, 100000)]),
+    (1024, 100000, [(100, 100), (640, 480), (1, 1)]),
 ]
 
 
@@ -207,10 +218,22 @@ def main(argv=None):
                      "n_vit_h": best_h // vargs.vision_patch_size, "n_vit_w": best_w // vargs.vision_patch_size,
                      "n_llm_h": n_llm_h, "n_llm_w": n_llm_w,
                      "tokens": processor.num_image_tokens(n_llm_h, n_llm_w)})
+    budgets = []
+    for max_tokens, min_pixels, sizes in BUDGET_CASES:
+        bargs = SimpleNamespace(**vars(vargs))
+        bargs.vision_max_n_token = max_tokens
+        if min_pixels is not None:
+            bargs.vision_min_pixels = min_pixels
+        for w, h in sizes:
+            n_llm_h, n_llm_w, best_h, best_w = processor.plan_image_grid(w, h, bargs)
+            budgets.append({"max_tokens": max_tokens, "min_pixels": bargs.vision_min_pixels, "width": w, "height": h,
+                            "best_w": best_w, "best_h": best_h, "n_vit_h": best_h // bargs.vision_patch_size,
+                            "n_vit_w": best_w // bargs.vision_patch_size, "n_llm_h": n_llm_h, "n_llm_w": n_llm_w,
+                            "tokens": processor.num_image_tokens(n_llm_h, n_llm_w)})
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "grid.json").write_text(json.dumps({
         "source": source, "image_processor_sha256": sha(processor_path.read_bytes()),
-        "vision": vars(vargs), "cases": grid}, indent=1) + "\n")
+        "vision": vars(vargs), "cases": grid, "budget_cases": budgets}, indent=1) + "\n")
 
     inputs = args.out / "inputs"
     patches_dir = args.out / "patches"

@@ -44,6 +44,12 @@ class VisionGoldens(unittest.TestCase):
                 self.assertEqual(c["n_llm_h"], -(-c["n_vit_h"] // DOWNSAMPLE))
                 self.assertEqual(c["tokens"], c["n_llm_h"] * (c["n_llm_w"] + 1) + 2)
                 self.assertLessEqual(c["tokens"], MAX_TOKENS)
+        budgets = {c["max_tokens"] for c in grid["budget_cases"]}
+        self.assertTrue({256, 4096} <= budgets, budgets)
+        for c in grid["budget_cases"]:
+            with self.subTest(budget=c):
+                self.assertEqual(c["tokens"], c["n_llm_h"] * (c["n_llm_w"] + 1) + 2)
+                self.assertLessEqual(c["tokens"], c["max_tokens"])
 
     def test_every_patch_golden_has_its_input_and_reference_image(self):
         golden = json.loads((FIXTURES / "patches.json").read_text())

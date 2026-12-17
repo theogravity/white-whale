@@ -241,14 +241,14 @@ fn image_sources_decode_lazily_and_once() {
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     assert!(ptrs.windows(2).all(|w| w[0] == w[1]), "one cached decode");
-    let want = preprocess(&bytes, DEFAULT_MAX_PIXELS).unwrap();
+    let want = super::super::decode::preprocess(&bytes, DEFAULT_MAX_PIXELS).unwrap();
     let got = src.preprocessed().unwrap();
     assert_eq!((got.plan, &got.patches, got.digest), (want.plan, &want.patches, want.digest));
     assert_eq!(src.digest, want.digest);
     assert!(stats::stats(true, false).decode_ms_total > before);
     // prefetch after the decode is a no-op; on a fresh source it decodes in the background once.
     src.prefetch();
-    let fresh = Arc::new(ImageSource::new(bytes.clone(), DEFAULT_MAX_PIXELS).unwrap());
+    let fresh = Arc::new(ImageSource::new(bytes.clone(), DEFAULT_MAX_PIXELS, &PlanConfig::default()).unwrap());
     fresh.prefetch();
     fresh.prefetch();
     let _ = fresh.preprocessed().unwrap();
@@ -256,7 +256,7 @@ fn image_sources_decode_lazily_and_once() {
     // A valid PNG header with a truncated body: intake accepts it, the decode fails (and stays failed).
     let mut png = png();
     png.truncate(png.len() / 2);
-    let broken = ImageSource::new(png, DEFAULT_MAX_PIXELS).unwrap();
+    let broken = ImageSource::new(png, DEFAULT_MAX_PIXELS, &PlanConfig::default()).unwrap();
     let e1 = broken.preprocessed().err().unwrap().to_string();
     assert_eq!(broken.preprocessed().err().unwrap().to_string(), e1);
 }
@@ -273,4 +273,48 @@ fn insecure_tls_reaches_the_client_builder() {
     assert!(on.contains("danger_accept_invalid_certs") && on.contains("danger_accept_invalid_hostnames"), "{on}");
     assert_eq!(crate::env::parse_bool01(Some("1")), Ok(Some(true)));
     assert!(crate::env_registry::BOOL01.contains(&"WW_IMAGE_URL_INSECURE_TLS"));
+}
+
+/// The boot checks of the grid settings: `WW_IMAGE_MAX_TOKENS` 16..=4096 (`env::INTS`, the same
+/// range as `MAX_TOKENS_RANGE`), `WW_IMAGE_MIN_PIXELS` 1..=`WW_IMAGE_MAX_PIXELS`.
+#[test]
+fn grid_settings_are_checked_at_boot() {
+    let spec = crate::env::int_spec("WW_IMAGE_MAX_TOKENS").unwrap();
+    let range = super::super::plan::MAX_TOKENS_RANGE;
+    assert_eq!((spec.min, spec.max), (*range.start() as u64, *range.end() as u64));
+    for (v, ok) in [("15", false), ("16", true), ("1024", true), ("4096", true), ("4097", false), ("1k", false)] {
+        assert_eq!(spec.parse(v).is_ok(), ok, "{v}");
+    }
+    let check = |min: Option<&str>, max: Option<&str>| {
+        let (min, max) = (min.map(str::to_owned), max.map(str::to_owned));
+        check_min_pixels(&move |name: &str| match name {
+            "WW_IMAGE_MIN_PIXELS" => min.clone(),
+            "WW_IMAGE_MAX_PIXELS" => max.clone(),
+            _ => None,
+        })
+    };
+    assert!(check(None, None).is_ok());
+    assert!(check(Some("1"), None).is_ok());
+    assert!(check(Some("178956970"), None).is_ok());
+    let e = check(Some("178956971"), None).unwrap_err();
+    assert!(e.contains("WW_IMAGE_MIN_PIXELS") && e.contains("1..=178956970"), "{e}");
+    assert!(check(Some("0"), None).is_err());
+    assert!(check(Some("100"), Some("99")).is_err());
+    assert!(check(Some("99"), Some("99")).is_ok());
+    assert!(check(Some("x"), None).is_err());
+    assert_eq!(parse_min_pixels(None, 5), Ok(super::super::plan::MIN_PIXELS));
+}
+
+/// The policy's grid settings reach counting, the spans and the decode.
+#[test]
+fn the_token_budget_reaches_intake_and_the_decode() {
+    let small = Policy { plan: PlanConfig { max_tokens: 64, ..PlanConfig::default() }, ..Policy::default() };
+    let blocks = [openai(&data_url(&fixture("inputs/corn.jpeg")))];
+    let counted = ok(intake(&blocks, &paths(1), &small, true, "messages").unwrap());
+    let loaded = ok(intake(&blocks, &paths(1), &small, false, "messages").unwrap());
+    assert!(counted[0].plan().tokens() <= 64 && counted[0].plan() == loaded[0].plan());
+    let Intaken::Loaded(src) = &loaded[0] else { panic!() };
+    assert_eq!(src.preprocessed().unwrap().plan, src.plan);
+    let full = ok(intake(&blocks, &paths(1), &Policy::default(), true, "messages").unwrap());
+    assert!(full[0].plan().tokens() > 64);
 }

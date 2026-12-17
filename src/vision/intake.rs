@@ -14,9 +14,9 @@
 //! | `http://`, `https://` | `WW_IMAGE_URL_FETCH=1` (default) and the host is in `WW_IMAGE_URL_DOMAINS` (empty = any; every redirect hop is checked too) |
 //! | `file://` | the resolved path is under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
 
-use super::decode::{dimensions, preprocess, DEFAULT_MAX_PIXELS};
+use super::decode::{dimensions, preprocess_with, DEFAULT_MAX_PIXELS};
 use super::error::{classify, fail, refused, ImageError, ImageErrorCode};
-use super::plan::{plan, ImagePlan, Preprocessed, IMAGE_TOKEN_ID};
+use super::plan::{plan_with, ImagePlan, PlanConfig, Preprocessed, IMAGE_TOKEN_ID, MAX_TOKENS, MIN_PIXELS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
 use rayon::prelude::*;
@@ -59,6 +59,32 @@ pub struct Policy {
     pub insecure_tls: bool,
     /// `WW_IMAGE_ON_ERROR` (default `placeholder`): what a failed image does to its request.
     pub on_error: OnError,
+    /// `WW_IMAGE_MAX_TOKENS` (default 1024) and `WW_IMAGE_MIN_PIXELS` (default 544²): the grid plan.
+    pub plan: PlanConfig,
+}
+
+/// `WW_IMAGE_MIN_PIXELS`: unset or empty = 544² (`MIN_PIXELS`); otherwise an integer from 1 up to
+/// the pixel cap (`WW_IMAGE_MAX_PIXELS`, given here), else the boot fails.
+pub fn parse_min_pixels(raw: Option<&str>, max_pixels: u64) -> std::result::Result<u64, String> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(MIN_PIXELS),
+        Some(v) => v
+            .parse::<u64>()
+            .ok()
+            .filter(|n| v.bytes().all(|b| b.is_ascii_digit()) && (1..=max_pixels).contains(n))
+            .ok_or_else(|| {
+                crate::env::invalid("WW_IMAGE_MIN_PIXELS", v, &format!("an integer 1..={max_pixels} (pixels, at most WW_IMAGE_MAX_PIXELS)"))
+            }),
+    }
+}
+
+/// The boot check of `WW_IMAGE_MIN_PIXELS` (`env_registry::PARSED`): its range depends on the pixel cap.
+pub fn check_min_pixels(var: crate::env_registry::Lookup) -> std::result::Result<(), String> {
+    let max_pixels = match var("WW_IMAGE_MAX_PIXELS").filter(|v| !v.is_empty()) {
+        Some(v) => crate::env::int_spec("WW_IMAGE_MAX_PIXELS").expect("registered").parse(&v)?,
+        None => DEFAULT_MAX_PIXELS,
+    };
+    parse_min_pixels(var("WW_IMAGE_MIN_PIXELS").as_deref(), max_pixels).map(drop)
 }
 
 /// `WW_IMAGE_ON_ERROR`: a resent history must stay answerable, so a failed image becomes text by
@@ -95,6 +121,7 @@ impl Default for Policy {
             max_bytes: None,
             insecure_tls: false,
             on_error: OnError::Placeholder,
+            plan: PlanConfig::default(),
         }
     }
 }
@@ -115,8 +142,14 @@ impl Policy {
         if insecure_tls {
             eprintln!("warning: image URL fetch accepts invalid TLS certificates (WW_IMAGE_URL_INSECURE_TLS=1)");
         }
+        let max_pixels = crate::env::int_or("WW_IMAGE_MAX_PIXELS", DEFAULT_MAX_PIXELS);
+        let plan = PlanConfig {
+            max_tokens: crate::env::int_or("WW_IMAGE_MAX_TOKENS", MAX_TOKENS as u64) as usize,
+            min_pixels: parse_min_pixels(crate::env::flag("WW_IMAGE_MIN_PIXELS").as_deref(), max_pixels).map_err(|e| anyhow!(e))?,
+        };
         let on_error = parse_on_error(crate::env::flag("WW_IMAGE_ON_ERROR").as_deref()).map_err(|e| anyhow!(e))?;
         Ok(Self {
+            plan,
             insecure_tls,
             on_error,
             enabled: crate::env::bool01_or("WW_VISION", true),
@@ -125,7 +158,7 @@ impl Policy {
             fetch_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_FETCH_TIMEOUT_S", DEFAULT_FETCH_TIMEOUT_S)),
             local_path,
             max_per_request: crate::env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
-            max_pixels: crate::env::int_or("WW_IMAGE_MAX_PIXELS", DEFAULT_MAX_PIXELS),
+            max_pixels,
             max_bytes: crate::env::int_opt("WW_IMAGE_MAX_MIB").filter(|m| *m > 0).map(|m| m << 20),
         })
     }
@@ -421,17 +454,27 @@ pub struct ImageSource {
     pub digest: [u8; 32],
     /// `WW_IMAGE_MAX_PIXELS` at intake.
     pub max_pixels: u64,
+    /// `WW_IMAGE_MAX_TOKENS`, `WW_IMAGE_MIN_PIXELS` at intake (the decode plans with them again).
+    pub config: PlanConfig,
     cell: std::sync::OnceLock<Result<Preprocessed, String>>,
     prefetching: AtomicBool,
 }
 
 impl ImageSource {
     /// From the raw bytes: header-only size, plan and digest (no pixel decode).
-    pub fn new(bytes: Vec<u8>, max_pixels: u64) -> Result<Self> {
+    pub fn new(bytes: Vec<u8>, max_pixels: u64, config: &PlanConfig) -> Result<Self> {
         let (w, h) = dimensions(&bytes, max_pixels)?;
-        let plan = plan(w, h)?;
+        let plan = plan_with(w, h, config)?;
         let digest = <sha2::Sha256 as sha2::Digest>::digest(&bytes).into();
-        Ok(Self { bytes, plan, digest, max_pixels, cell: Default::default(), prefetching: AtomicBool::new(false) })
+        Ok(Self {
+            bytes,
+            plan,
+            digest,
+            max_pixels,
+            config: *config,
+            cell: Default::default(),
+            prefetching: AtomicBool::new(false),
+        })
     }
 
     /// The decoded patches: decoded on the first call (concurrent callers wait for that one
@@ -440,7 +483,7 @@ impl ImageSource {
         self.cell
             .get_or_init(|| {
                 let started = Instant::now();
-                let out = preprocess(&self.bytes, self.max_pixels).map_err(|e| format!("{e:#}"));
+                let out = preprocess_with(&self.bytes, self.max_pixels, &self.config).map_err(|e| format!("{e:#}"));
                 stats::decoded(started.elapsed());
                 if out.is_err() {
                     stats::failed(false);
@@ -539,9 +582,9 @@ pub fn intake(
                 let bytes = bytes.expect("every image was loaded")?;
                 if count {
                     let (w, h) = dimensions(&bytes, policy.max_pixels)?;
-                    Ok(Intaken::Counted(plan(w, h)?))
+                    Ok(Intaken::Counted(plan_with(w, h, &policy.plan)?))
                 } else {
-                    Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels)?)))
+                    Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels, &policy.plan)?)))
                 }
             };
             read().map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))

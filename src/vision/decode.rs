@@ -18,7 +18,7 @@
 //!
 //! Goldens: tests/fixtures/vision/patches.json (tools/gen_vision_goldens.py).
 
-use super::plan::{plan, ImagePlan, Preprocessed, PATCH, PATCH_FEATURES};
+use super::plan::{plan_with, ImagePlan, PlanConfig, Preprocessed, PATCH, PATCH_FEATURES};
 use super::error::{fail, ImageErrorCode};
 use anyhow::{bail, Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
@@ -85,9 +85,15 @@ pub fn dimensions(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32)> {
 
 /// Decode, plan, pad, normalise and patchify one image (module doc) under the pixel cap; the digest
 /// is the SHA-256 of `bytes`.
+#[allow(dead_code)] // the pack's defaults: goldens and GPU tests; the server uses `preprocess_with`
 pub fn preprocess(bytes: &[u8], max_pixels: u64) -> Result<Preprocessed> {
+    preprocess_with(bytes, max_pixels, &PlanConfig::default())
+}
+
+/// `preprocess` under the server's grid settings (`WW_IMAGE_MAX_TOKENS`, `WW_IMAGE_MIN_PIXELS`).
+pub fn preprocess_with(bytes: &[u8], max_pixels: u64, config: &PlanConfig) -> Result<Preprocessed> {
     let (w, h, rgb) = decode_rgb(bytes, max_pixels)?;
-    let plan = plan(w, h)?;
+    let plan = plan_with(w, h, config)?;
     let padded = pad(&rgb, w as usize, h as usize, &plan)?;
     Ok(Preprocessed { plan, patches: patchify(&padded, &plan), digest: Sha256::digest(bytes).into() })
 }
