@@ -595,10 +595,11 @@ Image blocks are model input: the engine runs the model's own vision encoder on 
 
 ### Images that cannot be processed
 
-With `WW_IMAGE_ON_ERROR=placeholder` (the default) a failed image does not fail the request: clients resend the
-whole conversation every turn, so a 400 would block it for good. The image becomes the text
-`[image could not be processed: <code>: <reason>]` in its place (the same text for the same input and settings, so the
-prefix cache keeps matching), and the request proceeds with a warning. `reject` answers 400 instead, as vLLM does.
+- `WW_IMAGE_ON_ERROR=placeholder` (the default): a failed image does not fail the request. Clients resend the whole
+  conversation every turn, so a 400 would block it for good.
+- The image becomes the text `[image could not be processed: <code>: <reason>]` in its place, and the request proceeds
+  with a warning. The text is the same for the same input and settings, so the prefix cache keeps matching.
+- `reject` answers 400 instead, as vLLM does.
 
 | Condition | `code` | Default | `reject` |
 |---|---|---|---|
