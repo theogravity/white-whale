@@ -261,21 +261,43 @@ fn cuda_vision_restored_spans_need_no_encode() -> Result<()> {
     Ok(())
 }
 
-/// Text-only prompts take today's path: with the encoder pinned or not, the same first tokens and KV snapshot, no
-/// encode, and layer 3's routes equal the host router with the plain bias. The text-only prefix keys are covered by
+/// The bytes two KV snapshots differ in (a length difference counts every missing byte) and the largest difference
+/// of one byte.
+fn snapshot_diff(a: &[u8], b: &[u8]) -> (usize, u8) {
+    let (mut bytes, mut max) = (a.len().abs_diff(b.len()), 0);
+    for (x, y) in a.iter().zip(b) {
+        if x != y {
+            bytes += 1;
+            max = max.max(x.abs_diff(*y));
+        }
+    }
+    (bytes, max)
+}
+
+/// Text-only prompts take today's path: with the encoder pinned or not, the same tokens, no encode, layer 3's routes
+/// equal to the host router with the plain bias (within the GPU router's tie tolerance), and a KV snapshot no further
+/// from the bare run's than two bare runs are from each other. A throwaway prompt warms the kernels first; the
+/// production prompt path takes other kernel families on a cold and a warm prompt, so two runs in one process are
+/// not always bit-identical (session of 2026-12-17: the control decides; exact equality is required when the control
+/// is exact, as on `tools/test_gpu.sh`'s environment). The text-only prefix keys are covered by
 /// `prefix::tests::image_spans_mix_their_digest_into_the_keys_and_text_keys_stay_the_same` (CPU) and the existing
 /// GPU determinism tests (`cuda_first_forward_matches_the_warm_forward`, `cuda_prompt_lanes_matches_serial`).
 #[test]
 #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
 fn cuda_vision_text_prompt_is_unchanged() -> Result<()> {
     let (mut model, tok, pack) = open()?;
-    let text: String = (0..150).map(|i| format!("fn step_{i}(x: u32) -> u32 {{ x.rotate_left({}) ^ {i} }}\n", i % 31)).collect();
-    let ids = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?.get_ids().to_vec();
+    let encode = |seed: u32| -> Result<Vec<u32>> {
+        let text: String = (0..150)
+            .map(|i| format!("fn step_{seed}_{i}(x: u32) -> u32 {{ x.rotate_left({}) ^ {i} }}\n", (i + seed) % 31))
+            .collect();
+        Ok(tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?.get_ids().to_vec())
+    };
+    let (warm_ids, ids) = (encode(7)?, encode(0)?);
     let before = stats::stats(true, false).encodes;
-    let arm = |model: &mut Model| -> Result<(Vec<u32>, Vec<u8>)> {
+    let arm = |model: &mut Model, ids: &[u32]| -> Result<(Vec<u32>, Vec<u8>)> {
         fresh_prefix(model, &pack)?;
         crate::moe::route_capture::arm(Some(3));
-        let mut session = model.start_request_images(ids.clone(), Vec::new(), 4, 0., None)?;
+        let mut session = model.start_request_images(ids.to_vec(), Vec::new(), 4, 0., None)?;
         ensure!(session.pos == 0, "restored from a prefix tier");
         let mut tokens = Vec::new();
         while !session.finished {
@@ -287,16 +309,35 @@ fn cuda_vision_text_prompt_is_unchanged() -> Result<()> {
         }
         Ok((tokens, session.cache.encode_snapshot(session.pos)?))
     };
-    let pinned = arm(&mut model)?;
-    let (rows, differ, _) = check_routes(&model, 3, &ids)?;
-    // Exact on the host router; the GPU router (production flags) may differ on float ties.
-    ensure!(differ * 200 <= rows, "{differ} of {rows} text rows route differently from the plain host router");
+    // Warm-up (discarded), then bare, pinned, bare: the control is the two bare runs.
+    arm(&mut model, &warm_ids)?;
+    crate::moe::route_capture::take();
     let encoder = model.vision.take();
-    let bare = arm(&mut model)?;
+    let bare = arm(&mut model, &ids)?;
     crate::moe::route_capture::take();
     model.vision = encoder;
-    ensure!(pinned.0 == bare.0, "tokens differ: {:?} vs {:?}", pinned.0, bare.0);
-    ensure!(pinned.1 == bare.1, "the KV snapshot differs with the encoder pinned");
+    let pinned = arm(&mut model, &ids)?;
+    let (rows, differ, _) = check_routes(&model, 3, &ids)?;
+    let encoder = model.vision.take();
+    let bare2 = arm(&mut model, &ids)?;
+    crate::moe::route_capture::take();
+    model.vision = encoder;
+    let control = snapshot_diff(&bare.1, &bare2.1);
+    let measured = snapshot_diff(&pinned.1, &bare.1);
+    eprintln!(
+        "text prompt: layer-3 rows {rows}, {differ} off the host router; KV bytes differing (count, max): bare vs bare \
+         {control:?}, pinned vs bare {measured:?}, pinned vs second bare {:?} of {} bytes",
+        snapshot_diff(&pinned.1, &bare2.1),
+        bare.1.len()
+    );
+    // Exact on the host router; the GPU router (production flags) may differ on float ties.
+    ensure!(differ * 200 <= rows, "{differ} of {rows} text rows route differently from the plain host router");
+    ensure!(pinned.0 == bare.0 && bare.0 == bare2.0, "tokens differ: {:?} / {:?} / {:?}", bare.0, pinned.0, bare2.0);
+    if control.0 == 0 {
+        ensure!(measured.0 == 0, "the KV snapshot differs with the encoder pinned (the control is exact)");
+    } else {
+        ensure!(measured.0 <= control.0, "pinned vs bare differ in more KV bytes ({}) than bare vs bare ({})", measured.0, control.0);
+    }
     ensure!(stats::stats(true, false).encodes == before, "a text prompt ran the encoder");
     Ok(())
 }

@@ -328,7 +328,7 @@ env -u SHELLOPTS bash tools/test_gpu.sh vision -- --nocapture
 | `cuda_vision_two_image_prompt_end_to_end` | The pack's two-image prompt finishes, names carrots and corn, encodes each image once; layer 3 routes image rows with `bias_vl` (equal to the host reference with `bias_vl`, different from the plain bias) |
 | `cuda_vision_straddling_span_merges_like_one_chunk` | Spans cut by chunk boundaries merge into the same residual rows as in one piece |
 | `cuda_vision_restored_spans_need_no_encode` | A second identical request restores both spans: no decode, no encode, `restored_spans` + 2 |
-| `cuda_vision_text_prompt_is_unchanged` | A text prompt: the same tokens and KV snapshot with and without the pinned encoder, no encode, layer 3 equal to the plain host router |
+| `cuda_vision_text_prompt_is_unchanged` | A text prompt after a warm-up: the same tokens with and without the pinned encoder, no encode, layer 3 equal to the plain host router; the pinned-vs-bare KV difference no larger than two bare runs' (exact when they are) |
 
 - `tools/test_gpu.sh`'s environment routes prompt chunks on the host router (512-row chunks).
 - For the GPU router and TP2 paths, export `benchmarks/harness/production.env` first (command in the file's header).
