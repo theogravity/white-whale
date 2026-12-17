@@ -19,7 +19,6 @@ use super::error::{classify, fail, refused, ImageError, ImageErrorCode};
 use super::plan::{plan_with, ImagePlan, PlanConfig, Preprocessed, IMAGE_TOKEN_ID, MAX_TOKENS, MIN_PIXELS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
-use rayon::prelude::*;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -32,8 +31,11 @@ pub const DEFAULT_MAX_PER_REQUEST: usize = 999;
 pub const DEFAULT_FETCH_TIMEOUT_S: u64 = 5;
 /// `VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB`: the `WW_IMAGE_MAX_MIB` default (security review 2026-12-16, F1).
 pub const DEFAULT_MAX_MIB: u64 = 256;
-/// URL fetches of one request that run at once.
-const FETCH_THREADS: usize = 8;
+/// Image loads (fetches, base64 decodes, file reads) of one request that run at once. vLLM gathers a
+/// prompt's images unbounded on its event loop; the bound keeps one request's sockets in check.
+const FETCH_CONCURRENCY: usize = 32;
+/// `WW_IMAGE_INTAKE_TIMEOUT_S` default: one request's whole image intake.
+pub const DEFAULT_INTAKE_TIMEOUT_S: u64 = 30;
 
 /// The image intake settings (boot-only, read with the server config).
 #[derive(Clone, Debug)]
@@ -46,6 +48,9 @@ pub struct Policy {
     pub url_domains: Vec<String>,
     /// `WW_IMAGE_FETCH_TIMEOUT_S` (default 5): one deadline for connect, redirects and body together.
     pub fetch_timeout: Duration,
+    /// `WW_IMAGE_INTAKE_TIMEOUT_S` (default 30): every image of one request loaded and read by then;
+    /// the rest fail with `invalid_image_url`.
+    pub intake_timeout: Duration,
     /// `WW_IMAGE_LOCAL_PATH`: the directory `file://` images must resolve under (canonical); None =
     /// `file://` refused.
     pub local_path: Option<PathBuf>,
@@ -116,6 +121,7 @@ impl Default for Policy {
             url_fetch: true,
             url_domains: vec![],
             fetch_timeout: Duration::from_secs(DEFAULT_FETCH_TIMEOUT_S),
+            intake_timeout: Duration::from_secs(DEFAULT_INTAKE_TIMEOUT_S),
             local_path: None,
             max_per_request: DEFAULT_MAX_PER_REQUEST,
             max_pixels: DEFAULT_MAX_PIXELS,
@@ -157,6 +163,7 @@ impl Policy {
             url_fetch: crate::env::bool01_or("WW_IMAGE_URL_FETCH", true),
             url_domains: parse_domains(&crate::env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
             fetch_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_FETCH_TIMEOUT_S", DEFAULT_FETCH_TIMEOUT_S)),
+            intake_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_INTAKE_TIMEOUT_S", DEFAULT_INTAKE_TIMEOUT_S)),
             local_path,
             max_per_request: crate::env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
             max_pixels,
@@ -558,12 +565,54 @@ impl Intaken {
     }
 }
 
-/// Every image block of a request, in prompt order (`paths`: each block's path in the request;
-/// `root`: `messages` or `input`, the per-request limit's param). The per-request limit first (the
-/// only error of the whole call, `too_many_images`), then the bytes (URL fetches up to
-/// `FETCH_THREADS` at once), then the header: size, plan and digest. No pixel is decoded here
-/// (`ImageSource::preprocessed` does it later); `count` keeps only the plan. Each image is its
-/// intake or its typed error (index 1-based in the message, the block's path as `param`).
+/// The per-request limit (`too_many_images`, the only error of a whole intake).
+fn check_count(images: usize, policy: &Policy, root: &str) -> Result<()> {
+    if images <= policy.max_per_request {
+        return Ok(());
+    }
+    let message = format!(
+        "the request has {images} images, over the limit of {} per request (WW_IMAGE_MAX_PER_REQUEST)",
+        policy.max_per_request
+    );
+    Err(ImageError {
+        code: ImageErrorCode::TooManyImages,
+        param: root.into(),
+        reason: "over WW_IMAGE_MAX_PER_REQUEST".into(),
+        message,
+        policy: false,
+    }
+    .into())
+}
+
+/// The block's URL when it is fetched over the network (`http`, `https`).
+fn http_url(block: &Value) -> Option<String> {
+    match source(block).ok()? {
+        Source::Url(url) => {
+            let scheme = url.split_once(':')?.0.to_ascii_lowercase();
+            matches!(scheme.as_str(), "http" | "https").then(|| url.to_owned())
+        }
+        Source::Base64(_) => None,
+    }
+}
+
+/// One image's intake after its bytes: `fetched` for an `http(s)` block (else `load` reads them),
+/// then the header: size, plan and digest, or the plan only (`count`).
+fn read_image(block: &Value, fetched: Option<Result<Vec<u8>>>, policy: &Policy, count: bool) -> Result<Intaken> {
+    let bytes = match fetched {
+        Some(bytes) => bytes?,
+        None => load(block, policy)?,
+    };
+    check_size(bytes.len() as u64, policy)?;
+    if count {
+        let (w, h) = dimensions(&bytes, policy.max_pixels)?;
+        Ok(Intaken::Counted(plan_with(w, h, &policy.plan)?))
+    } else {
+        Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels, &policy.plan)?)))
+    }
+}
+
+/// `intake_async` on a private runtime, for callers off the server's runtime (tests).
+#[cfg(test)]
 pub fn intake(
     blocks: &[Value],
     paths: &[String],
@@ -571,47 +620,75 @@ pub fn intake(
     count: bool,
     root: &str,
 ) -> Result<Vec<std::result::Result<Intaken, ImageError>>> {
-    if blocks.len() > policy.max_per_request {
-        let message = format!(
-            "the request has {} images, over the limit of {} per request (WW_IMAGE_MAX_PER_REQUEST)",
-            blocks.len(),
-            policy.max_per_request
-        );
-        return Err(ImageError {
-            code: ImageErrorCode::TooManyImages,
-            param: root.into(),
-            reason: "over WW_IMAGE_MAX_PER_REQUEST".into(),
-            message,
-            policy: false,
-        }
-        .into());
-    }
+    check_count(blocks.len(), policy, root)?;
     if blocks.is_empty() {
         return Ok(vec![]);
     }
-    let mut loaded: Vec<Option<Result<Vec<u8>>>> = (0..blocks.len()).map(|_| None).collect();
-    for (chunk, out) in blocks.chunks(FETCH_THREADS).zip(loaded.chunks_mut(FETCH_THREADS)) {
-        std::thread::scope(|s| {
-            let handles: Vec<_> = chunk.iter().map(|b| s.spawn(move || load(b, policy))).collect();
-            for (h, slot) in handles.into_iter().zip(out.iter_mut()) {
-                *slot = Some(h.join().unwrap_or_else(|_| Err(anyhow!("the image loader panicked"))));
-            }
+    block_on(intake_async(blocks.to_vec(), paths.to_vec(), Arc::new(policy.clone()), count, root))
+}
+
+/// Every image block of a request, in prompt order (`paths`: each block's path in the request;
+/// `root`: `messages` or `input`, the per-request limit's param). The per-request limit first (the
+/// only error of the whole call, `too_many_images`), then every image at once, at most
+/// `FETCH_CONCURRENCY` loading together: its bytes (an `http(s)` fetch on the runtime, base64 and
+/// `file://` on the blocking pool), then its header: size, plan and digest. The whole intake ends
+/// by `WW_IMAGE_INTAKE_TIMEOUT_S`; an image not done by then fails with `invalid_image_url` (security
+/// review 2026-12-16, F2). No pixel is decoded here (`ImageSource::preprocessed` does it later);
+/// `count` keeps only the plan. Each image is its intake or its typed error (index 1-based in the
+/// message, the block's path as `param`).
+pub async fn intake_async(
+    blocks: Vec<Value>,
+    paths: Vec<String>,
+    policy: Arc<Policy>,
+    count: bool,
+    root: &str,
+) -> Result<Vec<std::result::Result<Intaken, ImageError>>> {
+    check_count(blocks.len(), &policy, root)?;
+    let n = blocks.len();
+    let end = tokio::time::Instant::from_std(Instant::now() + policy.intake_timeout);
+    let permits = Arc::new(tokio::sync::Semaphore::new(FETCH_CONCURRENCY));
+    // Dropped with the request (a client that went away): the loads still running are aborted.
+    let mut tasks = tokio::task::JoinSet::new();
+    for (i, block) in blocks.into_iter().enumerate() {
+        let (policy, permits) = (policy.clone(), permits.clone());
+        tasks.spawn(async move {
+            let one = async {
+                let _permit = permits.acquire_owned().await;
+                let fetched = match http_url(&block) {
+                    Some(url) => Some(fetch(&url, &policy, Instant::now() + policy.fetch_timeout).await),
+                    None => None,
+                };
+                let policy = policy.clone();
+                tokio::task::spawn_blocking(move || read_image(&block, fetched, &policy, count))
+                    .await
+                    .unwrap_or_else(|_| Err(anyhow!("the image loader panicked")))
+            };
+            let result = match tokio::time::timeout_at(end, one).await {
+                Ok(result) => result,
+                Err(_) => Err(fail(
+                    ImageErrorCode::InvalidImageUrl,
+                    "image intake timed out (WW_IMAGE_INTAKE_TIMEOUT_S)",
+                    format!(
+                        "the request's images were not all loaded within {} s (WW_IMAGE_INTAKE_TIMEOUT_S)",
+                        policy.intake_timeout.as_secs()
+                    ),
+                )),
+            };
+            (i, result)
         });
     }
-    Ok(loaded
-        .into_par_iter()
+    let mut out: Vec<Option<Result<Intaken>>> = (0..n).map(|_| None).collect();
+    while let Some(joined) = tasks.join_next().await {
+        if let Ok((i, result)) = joined {
+            out[i] = Some(result);
+        }
+    }
+    Ok(out
+        .into_iter()
         .enumerate()
-        .map(|(i, bytes)| {
-            let read = || -> Result<Intaken> {
-                let bytes = bytes.expect("every image was loaded")?;
-                if count {
-                    let (w, h) = dimensions(&bytes, policy.max_pixels)?;
-                    Ok(Intaken::Counted(plan_with(w, h, &policy.plan)?))
-                } else {
-                    Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels, &policy.plan)?)))
-                }
-            };
-            read().map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))
+        .map(|(i, result)| {
+            let result = result.unwrap_or_else(|| Err(anyhow!("the image loader panicked")));
+            result.map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))
         })
         .collect())
 }

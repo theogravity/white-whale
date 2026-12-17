@@ -225,6 +225,23 @@ fn placeholders_expand_into_spans_in_order() {
     assert!(e.contains("1 image placeholders for 2 images"), "{e}");
 }
 
+/// F2 (security review 2026-12-16): one budget for a request's whole intake. An image whose host
+/// outlasts `WW_IMAGE_INTAKE_TIMEOUT_S` fails with `invalid_image_url` when the budget ends; the other
+/// images of the request are unaffected.
+#[test]
+fn the_intake_budget_ends_every_unfinished_image() {
+    let base = server();
+    let policy = Policy { fetch_timeout: Duration::from_secs(10), intake_timeout: Duration::from_secs(1), ..Policy::default() };
+    let blocks = [openai(&format!("{base}/slow")), openai(&data_url(&png()))];
+    let t0 = Instant::now();
+    let results = intake(&blocks, &paths(2), &policy, true, "messages").unwrap();
+    assert!(t0.elapsed() < Duration::from_millis(2500), "{:?}", t0.elapsed());
+    let e = results[0].as_ref().err().expect("the slow image failed");
+    assert_eq!((e.code, e.param.as_str()), (ImageErrorCode::InvalidImageUrl, "p[0]"));
+    assert!(e.message.contains("within 1 s (WW_IMAGE_INTAKE_TIMEOUT_S)"), "{}", e.message);
+    assert!(results[1].is_ok());
+}
+
 /// F1 (security review 2026-12-16): `WW_IMAGE_MAX_MIB` defaults to vLLM's 256 MiB download cap and
 /// also bounds base64 data and data URLs (refused from the encoded length before decoding).
 #[test]

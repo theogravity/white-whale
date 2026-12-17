@@ -2144,6 +2144,15 @@ source = "src/vision/intake.rs"
 doc = "Seconds an http(s) image URL may take to fetch: one deadline for connect, redirects, headers and the whole body, so a server that drips its body cannot hold the fetch longer; then the image fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). One attempt (vLLM's VLLM_IMAGE_FETCH_TIMEOUT, whose stack retries up to 3 times with timeouts 5, 20, 80 s)."
 note = "Integer 1..=3600 (src/vision/intake.rs@@fetch_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_FETCH_TIMEOUT_S\", DEFAULT_FETCH_TIMEOUT_S)),@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md). Design: docs/notes/vision-design-2026-12-16.md §2b."
 
+[flags.WW_IMAGE_INTAKE_TIMEOUT_S]
+group = "server"
+kind = "int"
+default = "30 s"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Seconds one request's whole image intake may take: every image fetched or read and its header checked. The images load at once (up to 32 together), outside the request slots; an image not done when the budget ends fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). Token counting goes through the same intake. vLLM has no request-wide budget (it gathers a prompt's images with one asyncio.gather)."
+note = "Integer 1..=3600 (src/vision/intake.rs@@intake_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_INTAKE_TIMEOUT_S\", DEFAULT_INTAKE_TIMEOUT_S)),@@). Added by the security review of 2026-12-16 (F2, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
 [flags.WW_IMAGE_LOCAL_PATH]
 group = "server"
 kind = "path"
@@ -2233,7 +2242,7 @@ default = "1 (http(s) image URLs are fetched)"
 status = "experimental"
 source = "src/vision/intake.rs"
 doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
-note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A request's images load at once (up to 32 together) on the server's runtime, outside the request slots, within WW_IMAGE_INTAKE_TIMEOUT_S. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_URL_INSECURE_TLS]
 group = "server"
