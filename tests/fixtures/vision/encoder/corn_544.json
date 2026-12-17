@@ -13,6 +13,11 @@
   "file": "corn_544.out.bin",
   "rows": 169,
   "row_stride": 1,
-  "sha256": "189035bc56efeb194da494a74c34e8f5122901f1ee691bd7163a208feb36ee6d"
+  "sha256": "189035bc56efeb194da494a74c34e8f5122901f1ee691bd7163a208feb36ee6d",
+  "noise": {
+   "mean_abs": 0.0007681348361074924,
+   "mean_cos": 0.9989947080612183,
+   "min_cos": 0.8938305377960205
+  }
  }
 }

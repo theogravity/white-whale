@@ -13,6 +13,11 @@
   "file": "grid_73x72.out.bin",
   "rows": 600,
   "row_stride": 1,
-  "sha256": "7aeddabf76563b40452a0eb2b632ec92a5b3b48ca34a923957b89cadd9e6e097"
+  "sha256": "7aeddabf76563b40452a0eb2b632ec92a5b3b48ca34a923957b89cadd9e6e097",
+  "noise": {
+   "mean_abs": 0.002588303992524743,
+   "mean_cos": 0.9939943552017212,
+   "min_cos": 0.8597486615180969
+  }
  }
 }

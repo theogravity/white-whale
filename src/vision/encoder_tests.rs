@@ -248,7 +248,22 @@ struct Golden {
     /// Aligner rows as stored (every `stride`-th row).
     out: Vec<u16>,
     stride: usize,
-    vit: Option<Vec<u16>>,
+    /// The reference's BF16-vs-F32 noise floor of the aligner output (all rows).
+    out_noise: Noise,
+    vit: Option<(Vec<u16>, Noise)>,
+}
+
+/// `noise` block of a golden: BF16 reference against the same modules in F32.
+#[derive(Clone, Copy, Debug)]
+struct Noise {
+    mean_abs: f64,
+    mean_cos: f64,
+    min_cos: f64,
+}
+
+fn noise(block: &serde_json::Value) -> Result<Noise> {
+    let f = |k: &str| block["noise"][k].as_f64().with_context(|| format!("noise.{k}"));
+    Ok(Noise { mean_abs: f("mean_abs")?, mean_cos: f("mean_cos")?, min_cos: f("min_cos")? })
 }
 
 fn goldens() -> Result<Vec<Golden>> {
@@ -279,15 +294,17 @@ fn goldens() -> Result<Vec<Golden>> {
         let out_bits = read_bf16(&fixtures().join(output["file"].as_str().context("output file")?))?;
         ensure!(out_bits.len() == rows.div_ceil(stride) * LLM_DIM, "{file}: output size");
         let vit = match meta["vit"]["file"].as_str() {
-            Some(f) => Some(read_bf16(&fixtures().join(f))?),
+            Some(f) => Some((read_bf16(&fixtures().join(f))?, noise(&meta["vit"])?)),
             None => None,
         };
+        let out_noise = noise(output)?;
         let plan = ImagePlan { best_w: n_vit_w * PATCH, best_h: n_vit_h * PATCH, n_vit_h, n_vit_w, n_llm_h, n_llm_w };
         out.push(Golden {
             name: meta["case"].as_str().unwrap_or(&file).to_owned(),
             image: Preprocessed { plan, patches, digest: [0; 32] },
             out: out_bits,
             stride,
+            out_noise,
             vit,
         });
     }
@@ -328,7 +345,8 @@ fn validate_rejects_inconsistent_images() {
     let mut bad = plan;
     bad.n_llm_w = 3;
     assert!(validate(&Preprocessed { plan: bad, patches: vec![0; 36 * PATCH_FEATURES], digest: [0; 32] }).is_err());
-    let big = plan_for(32, 32);
+    // One row of 4094 aligner rows: 36,846 patches, past the 4096-token maximum (36,837).
+    let big = plan_for(1, 4094);
     let err = validate(&Preprocessed { plan: big, patches: vec![0; big.patches() * PATCH_FEATURES], digest: [0; 32] });
     assert!(err.is_err());
 }
@@ -342,13 +360,14 @@ fn bf16_value(bits: u16) -> f32 {
 /// Per-row cosine and absolute errors of `actual` rows against `expected` rows (both BF16, `width` wide).
 struct Errors {
     min_cosine: f64,
+    mean_cosine: f64,
     max_abs: f32,
     mean_abs: f64,
 }
 
 fn compare(actual: &[u16], expected: &[u16], width: usize) -> Errors {
     assert_eq!(actual.len(), expected.len());
-    let mut e = Errors { min_cosine: 1.0, max_abs: 0.0, mean_abs: 0.0 };
+    let mut e = Errors { min_cosine: 1.0, mean_cosine: 0.0, max_abs: 0.0, mean_abs: 0.0 };
     for (a, b) in actual.chunks(width).zip(expected.chunks(width)) {
         let (mut dot, mut na, mut nb) = (0f64, 0f64, 0f64);
         for (&x, &y) in a.iter().zip(b) {
@@ -359,8 +378,11 @@ fn compare(actual: &[u16], expected: &[u16], width: usize) -> Errors {
             e.max_abs = e.max_abs.max((x - y).abs());
             e.mean_abs += f64::from((x - y).abs());
         }
-        e.min_cosine = e.min_cosine.min(dot / (na.sqrt() * nb.sqrt()).max(1e-30));
+        let cosine = dot / (na.sqrt() * nb.sqrt()).max(1e-30);
+        e.min_cosine = e.min_cosine.min(cosine);
+        e.mean_cosine += cosine;
     }
+    e.mean_cosine /= (actual.len() / width) as f64;
     e.mean_abs /= actual.len() as f64;
     e
 }
@@ -377,14 +399,21 @@ fn read_rows(rt: &Runtime, dev: &Dev, elements: usize) -> Result<Vec<u16>> {
     Ok(unpack_bf16(&rt.to_host(dev)?, elements))
 }
 
-/// Provisional bounds (set before the first GPU run; tighten them to the measured values plus margin). Golden
-/// magnitudes: aligner rows |x| mean ~0.03, max < 0.7; ViT rows mean ~0.01, max < 0.2.
-const MIN_COSINE: f64 = 0.999;
-const OUT_MAX_ABS: f32 = 0.05;
-const OUT_MEAN_ABS: f64 = 0.004;
-const VIT_MAX_ABS: f32 = 0.02;
-const VIT_MEAN_ABS: f64 = 0.002;
+/// Bounds scaled by each case's own noise floor (the BF16 reference against F32, stored by the generator): a
+/// 32-block BF16 tower cannot reach a fixed per-row cosine such as 0.999, and low-norm ViT rows of random-pixel
+/// inputs make the per-row cosine of the ViT output meaningless (the reference itself drops to 0.25 there).
+fn within_noise(e: &Errors, n: &Noise) -> bool {
+    e.mean_abs <= 1.5 * n.mean_abs && e.mean_cosine >= n.mean_cos - 0.002
+}
+/// Sanity floor of the per-row cosine of the aligner output (not applied to the ViT output, see above).
+const OUT_MIN_COSINE: f64 = 0.85;
 
+/// The encoder against the reference goldens. First GPU run (2026-12-16, kernels of d4cea022; min cosine, max abs,
+/// mean abs against the BF16 reference; aligner output unless "ViT"): corn_544 0.992034 / 0.01465 / 0.000454 (103 ms);
+/// grid_11x17 0.989148 / 0.02930 / 0.001248, ViT 0.471146 / 0.03906 / 0.000570; grid_2x3 0.999913 / 0.00391 /
+/// 0.000755, ViT 0.999872 / - / 0.000318; grid_39x39 0.981789 / 0.02661 / 0.000809; grid_73x72 0.898021 / 0.05652 /
+/// 0.001638; grid_8x8 0.998358 / 0.00977 / 0.001136, ViT 0.986265 / - / 0.000723; grid_92x91 0.995572 / 0.00903 /
+/// 0.000459 (211 ms). The reference's own BF16 noise (vs F32) was as large or larger on every case.
 #[test]
 #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
 fn cuda_vision_encoder_matches_goldens() -> Result<()> {
@@ -395,31 +424,38 @@ fn cuda_vision_encoder_matches_goldens() -> Result<()> {
         let out = encoder.encode(&mut rt, &g.image)?;
         let all = read_rows(&rt, &out, plan.image_rows() * LLM_DIM)?;
         let ms = started.elapsed().as_secs_f64() * 1e3;
+        assert_eq!(encoder.scratch_peak_bytes(), scratch_estimate(plan), "{}: scratch estimate", g.name);
         let sampled: Vec<u16> = all.chunks(LLM_DIM).step_by(g.stride).flatten().copied().collect();
         let e = compare(&sampled, &g.out, LLM_DIM);
+        let n = g.out_noise;
         println!(
-            "{}: {}x{} patches, {} rows: min cosine {:.6}, max abs {:.5}, mean abs {:.6}, scratch peak {:.1} MiB, {ms:.1} ms (with read-back)",
+            "{}: {}x{} patches, {} rows: min cosine {:.6}, mean cosine {:.6}, max abs {:.5}, mean abs {:.6} \
+             (reference noise: min cosine {:.6}, mean cosine {:.6}, mean abs {:.6}), scratch peak {:.1} MiB, {ms:.1} ms (with read-back)",
             g.name,
             plan.n_vit_h,
             plan.n_vit_w,
             plan.image_rows(),
             e.min_cosine,
+            e.mean_cosine,
             e.max_abs,
             e.mean_abs,
+            n.min_cos,
+            n.mean_cos,
+            n.mean_abs,
             encoder.scratch_peak_bytes() as f64 / (1 << 20) as f64,
         );
-        assert!(e.min_cosine >= MIN_COSINE, "{}: cosine {}", g.name, e.min_cosine);
-        assert!(e.max_abs <= OUT_MAX_ABS && e.mean_abs <= OUT_MEAN_ABS, "{}: abs errors", g.name);
-        if let Some(vit) = &g.vit {
+        assert!(within_noise(&e, &n), "{}: errors above the reference's noise floor", g.name);
+        assert!(e.min_cosine >= OUT_MIN_COSINE, "{}: min cosine {}", g.name, e.min_cosine);
+        if let Some((vit, n)) = &g.vit {
             let vit_dev = encoder.encode_vit(&mut rt, &g.image)?;
             let got = read_rows(&rt, &vit_dev, plan.patches() * VIT_DIM)?;
             let e = compare(&got, vit, VIT_DIM);
             println!(
-                "{} ViT: min cosine {:.6}, max abs {:.5}, mean abs {:.6}",
-                g.name, e.min_cosine, e.max_abs, e.mean_abs
+                "{} ViT: min cosine {:.6}, mean cosine {:.6}, max abs {:.5}, mean abs {:.6} (reference noise: min \
+                 cosine {:.6}, mean cosine {:.6}, mean abs {:.6})",
+                g.name, e.min_cosine, e.mean_cosine, e.max_abs, e.mean_abs, n.min_cos, n.mean_cos, n.mean_abs
             );
-            assert!(e.min_cosine >= MIN_COSINE, "{} ViT: cosine {}", g.name, e.min_cosine);
-            assert!(e.max_abs <= VIT_MAX_ABS && e.mean_abs <= VIT_MEAN_ABS, "{} ViT: abs errors", g.name);
+            assert!(within_noise(&e, n), "{} ViT: errors above the reference's noise floor", g.name);
         }
     }
     Ok(())
@@ -461,7 +497,8 @@ fn cuda_vision_encoder_scratch_stays_under_the_cap_and_is_released() -> Result<(
         held as f64 / (1 << 20) as f64,
         before.saturating_sub(after) as f64 / (1 << 20) as f64
     );
-    assert!(peak < 512 << 20, "scratch peak {peak} bytes");
+    assert_eq!(peak, scratch_estimate(&largest.image.plan));
+    assert!(peak < SCRATCH_TARGET, "scratch peak {peak} bytes");
     // Everything the encode allocated sits in the pool (or is the output) until trimmed: the pool can only hold
     // what was allocated, so `held` bounds the device memory one encode needs.
     assert!(held < 512 << 20, "device memory held after the encode: {held} bytes");
@@ -594,6 +631,71 @@ fn cuda_vision_merge_round_trips_rows_and_delimiters() -> Result<()> {
             assert_eq!(o.is_none(), chunk_pos >= span_start + tokens || chunk_pos + chunk_rows <= span_start);
         }
         assert_eq!(merged, tokens, "the two straddled chunks together carry the whole span");
+    }
+    Ok(())
+}
+
+#[test]
+fn scratch_estimate_matches_the_measured_peaks() {
+    const MIB: f64 = (1 << 20) as f64;
+    let l = Layout::reference();
+    // The tracked peaks of the first GPU run (2026-12-16, d4cea022). That encode held one more [n, 1024] BF16 buffer
+    // through the blocks (`xn`, since replaced by reusing `qkv` and `att`): its peak was today's + 2048 n bytes.
+    for ((h, w), measured) in [((2, 3), 190.4), ((11, 17), 195.4), ((39, 39), 232.9), ((73, 72), 286.1), ((92, 91), 323.3)] {
+        let plan = ImagePlan {
+            best_w: w * PATCH,
+            best_h: h * PATCH,
+            n_vit_h: h,
+            n_vit_w: w,
+            n_llm_h: usize::div_ceil(h, 3),
+            n_llm_w: usize::div_ceil(w, 3),
+        };
+        let n = plan.patches();
+        let estimate = scratch_estimate(&plan);
+        assert!(l.early_aligner(n), "{h}x{w}: the aligner overlaps the last blocks at 1024 tokens");
+        assert_eq!(estimate, l.vit_scratch(n) + l.aligner.bytes, "{h}x{w}: the blocks phase is the peak");
+        let then = (estimate + 2048 * n) as f64 / MIB;
+        assert!((then - measured).abs() < 0.05, "{h}x{w}: {then:.2} MiB vs {measured} MiB measured");
+    }
+    // The largest grids at the 4096-token budget: the aligner is staged after the ViT, and every peak stays under
+    // the 1024-token target.
+    for (llm_h, llm_w, expected_mib) in [(1, 4093, 451.9), (2047, 1, 407.6), (63, 63, 440.7)] {
+        let plan = plan_for(llm_h, llm_w);
+        let estimate = scratch_estimate(&plan);
+        assert!(estimate < SCRATCH_TARGET);
+        assert!((estimate as f64 / MIB - expected_mib).abs() < 0.05, "{llm_h}x{llm_w}: {}", estimate as f64 / MIB);
+    }
+    assert!(!l.early_aligner(36_837) && l.early_aligner(18_423));
+}
+
+/// Encode a synthetic image of the largest 4096-token grids (no goldens): it completes, two runs are bit-identical,
+/// the tracked peak equals [`scratch_estimate`], and the output is finite. Prints the peak and the time.
+#[test]
+#[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
+fn cuda_vision_encoder_large_grids_smoke() -> Result<()> {
+    let (mut rt, encoder) = open_runtime()?;
+    for (llm_h, llm_w, seed) in [(1, 4093, 11), (63, 63, 12)] {
+        let plan = plan_for(llm_h, llm_w);
+        let image = Preprocessed { plan, patches: synthetic_patches(plan.n_vit_h, plan.n_vit_w, seed), digest: [0; 32] };
+        let mut runs = Vec::new();
+        for _ in 0..2 {
+            let started = std::time::Instant::now();
+            let out = encoder.encode(&mut rt, &image)?;
+            let bits = read_rows(&rt, &out, plan.image_rows() * LLM_DIM)?;
+            println!(
+                "{}x{} patches ({} aligner rows): scratch peak {:.1} MiB (estimate {:.1}), {:.0} ms (with read-back)",
+                plan.n_vit_h,
+                plan.n_vit_w,
+                plan.image_rows(),
+                encoder.scratch_peak_bytes() as f64 / (1 << 20) as f64,
+                scratch_estimate(&plan) as f64 / (1 << 20) as f64,
+                started.elapsed().as_secs_f64() * 1e3
+            );
+            assert_eq!(encoder.scratch_peak_bytes(), scratch_estimate(&plan));
+            assert!(bits.iter().all(|&b| bf16_value(b).is_finite()), "non-finite output");
+            runs.push(bits);
+        }
+        assert!(runs[0] == runs[1], "{}x{}: two encodes differ", plan.n_vit_h, plan.n_vit_w);
     }
     Ok(())
 }
