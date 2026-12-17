@@ -284,8 +284,9 @@ The growths that retry:
 
 The context-parallel index (off) still falls back instead.
 
-- Each recovery logs `scratch recovery: <buffer> device=… needed X MiB, evicted N slots` (or `scratch recovery failed:
-  …`).
+- Each recovery logs `scratch recovery: <buffer> device=… needed X MiB, evicted N slots, caller=<caller>` (or
+  `scratch recovery failed: …`). `caller` is `vision-encode` for an allocation of the
+  [image encoder](notes/vision-design-2026-12-16.md), else `model` (prompt or decode).
 - `/metrics` counts them as `scratch_recoveries` and `scratch_recovery_failures`.
 - Outputs are unchanged, because only allocation placement moves.
 

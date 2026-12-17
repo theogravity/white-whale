@@ -553,6 +553,7 @@ impl Encoder {
     fn run(&self, rt: &mut Runtime, image: &Preprocessed, aligner: bool) -> Result<Dev> {
         validate(image)?;
         ensure!(!crate::decode_graph::capturing(), "vision encode inside a decode graph recording");
+        let _caller = crate::scratch_recovery::caller("vision-encode");
         let scratch = Scratch::default();
         let out = self.run_with(rt, image, aligner, &scratch);
         self.last_peak.store(scratch.peak.get(), Ordering::Relaxed);

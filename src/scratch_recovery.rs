@@ -43,14 +43,30 @@ pub(crate) fn margin() -> usize {
     boot.max(crate::moe::transient_floor::bytes())
 }
 
+thread_local! {
+    static CALLER: std::cell::Cell<&'static str> = const { std::cell::Cell::new("model") };
+}
+
+/// Restores the previous caller tag when dropped.
+pub(crate) struct CallerGuard(&'static str);
+impl Drop for CallerGuard {
+    fn drop(&mut self) {
+        CALLER.with(|c| c.set(self.0));
+    }
+}
+
+/// Tag the recoveries on this thread with `name` until the guard drops (the vision encoder sets `vision-encode`;
+/// everything else logs `model`). The allocations that recover run on the thread that asked for them.
+pub(crate) fn caller(name: &'static str) -> CallerGuard {
+    CallerGuard(CALLER.with(|c| c.replace(name)))
+}
+
 /// The one log line per recovery (kept in one place for the log test).
 pub(crate) fn recovery_line(buffer: &str, device: i32, needed: usize, evicted: usize, ok: bool) -> String {
     let mib = needed.div_ceil(1 << 20);
-    if ok {
-        format!("scratch recovery: {buffer} device={device} needed {mib} MiB, evicted {evicted} slots")
-    } else {
-        format!("scratch recovery failed: {buffer} device={device} needed {mib} MiB, evicted {evicted} slots")
-    }
+    let caller = CALLER.with(std::cell::Cell::get);
+    let failed = if ok { "" } else { " failed" };
+    format!("scratch recovery{failed}: {buffer} device={device} needed {mib} MiB, evicted {evicted} slots, caller={caller}")
 }
 
 /// Run a plain scratch growth with at most one evict-and-retry.
@@ -177,14 +193,28 @@ mod tests {
     }
 
     #[test]
-    fn log_line_names_buffer_size_and_evictions() {
+    fn log_line_names_buffer_size_evictions_and_caller() {
         assert_eq!(
             recovery_line("dense layers.0.attn.wq_b.weight", 2, 805 << 20, 12, true),
-            "scratch recovery: dense layers.0.attn.wq_b.weight device=2 needed 805 MiB, evicted 12 slots"
+            "scratch recovery: dense layers.0.attn.wq_b.weight device=2 needed 805 MiB, evicted 12 slots, caller=model"
         );
         assert_eq!(
             recovery_line("tp-staging", 1, (1 << 20) + 1, 0, false),
-            "scratch recovery failed: tp-staging device=1 needed 2 MiB, evicted 0 slots"
+            "scratch recovery failed: tp-staging device=1 needed 2 MiB, evicted 0 slots, caller=model"
         );
+        {
+            let _outer = caller("vision-encode");
+            assert!(recovery_line("pooled-scratch", 0, 240 << 20, 0, true).ends_with("evicted 0 slots, caller=vision-encode"));
+            {
+                let _inner = caller("inner");
+                assert!(recovery_line("x", 0, 1, 0, true).ends_with(", caller=inner"));
+            }
+            assert!(recovery_line("x", 0, 1, 0, true).ends_with(", caller=vision-encode"), "restored on drop");
+        }
+        assert!(recovery_line("x", 0, 1, 0, true).ends_with(", caller=model"));
+        // Per thread: another thread keeps the default while this one is tagged.
+        let _tag = caller("vision-encode");
+        let other = std::thread::spawn(|| recovery_line("x", 0, 1, 0, true)).join().unwrap();
+        assert!(other.ends_with(", caller=model"), "{other}");
     }
 }
