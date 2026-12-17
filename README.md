@@ -16,6 +16,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 ## Contents
 
 - [Headline benchmarks](#headline-benchmarks)
+- [Showcase](#showcase)
 - [Requirements](#requirements)
 - [Run](#run)
   - [Run without cloning](#run-without-cloning)
@@ -126,6 +127,17 @@ Where vLLM leads ([details](BENCHMARKS.md#where-vllm-still-wins)):
 | First client of a six-prompt burst | 180.0 s | 37.7 s | Prompt order, not prefill speed (†); White Whale's last first token comes 6 s sooner |
 
 Earlier benchmark tables and reports are collected in [docs/notes/benchmark-history.md](docs/notes/benchmark-history.md).
+
+## Showcase
+
+Apps the model wrote on White Whale, each with its verbatim prompt, the engine version, reasoning effort and harness
+([showcase](showcase/README.md)).
+
+| Sample | What it shows |
+|---|---|
+| [Car showroom](showcase/car/README.md) | A Three.js / WebGL showroom of a seven-seat crossover built entirely in code, with working doors, tailgate, steering, lights and walk mode. White Whale v1.2.0, effort `max` |
+
+<a href="showcase/car/README.md"><img src="showcase/car/screenshots/01-showroom-hero.jpg" alt="Car showroom sample: the procedural crossover in the studio" width="640"></a>
 
 ## Requirements
 
@@ -478,6 +490,7 @@ Health, runtime flags, reasoning style, upgrade, rollback and the prefix-tier wi
 | HTTP API: endpoints, wires, client recipes | [API.md](API.md) |
 | API clients, context limits, KV offload | [Serving guide](docs/serving.md) |
 | Reproduce benchmarks | [Benchmark index](benchmarks/) |
+| Apps written by the model on White Whale | [Showcase](showcase/README.md) |
 | Every variable, flag, route and profile | [CONFIGURATION.md](CONFIGURATION.md) |
 | Design and analysis notes, open items | [Notes index](docs/notes/README.md) · [Open items](benchmarks/experiment-ledger.md#open-items-2026-12-09) |
 | Architecture and tuning options | [Engine guide](docs/engine.md) |
