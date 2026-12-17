@@ -199,3 +199,18 @@ at the same time: they share only the `Preprocessed` type, fixed in V1's first c
 | Encoder on a third GPU | GPU 0 is the desktop card; the portability rule keeps two inference GPUs |
 | Formats beyond the `image` crate (AVIF, PSD, …) | Add a decoder when a client sends one |
 | vLLM's per-URL byte cache | Clients send base64; a fetch is already bounded by the timeout |
+
+## 11. Corrections
+
+Appended after the [security review](vision-security-review-2026-12-16.md) (V3.5); the sections above keep their
+original text.
+
+| Date | Section | Correction |
+|---|---|---|
+| 2026-12-17 | §2b "Sources", "Decoded size" (review L1) | This vLLM build caps every remote media download at 256 MiB (`VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB`, enforced while streaming) and retries a fetch up to 3 times with timeouts 5, 20 and 80 s; "no raw-byte cap" was wrong. The engine now matches the cap (`WW_IMAGE_MAX_MIB` default 256 MiB, for fetched bodies, base64, data URLs and local files) and makes one attempt per image within `WW_IMAGE_FETCH_TIMEOUT_S` (5 s for the whole fetch: connect, redirects, headers, body) |
+| 2026-12-17 | §3 "Limits", §5 step 2 (review F1, F2) | `WW_IMAGE_MAX_MIB` default 256, not 0. A request's images load all at once (up to 32 together) on the server's runtime, outside the request slots, within `WW_IMAGE_INTAKE_TIMEOUT_S` (default 30 s; an image not done by then is `invalid_image_url`); `count_tokens` takes the same path |
+| 2026-12-17 | §5 step 3 (review F3) | The pixel decodes run on their own pool (`WW_IMAGE_DECODE_THREADS`, default 4), not on rayon's global pool. The inference thread never waits on a decode: a session whose next chunk meets a span still decoding sits that step out and keeps its slot |
+| 2026-12-17 | §5 step 1 (review F4) | An image stands in the normalised text as a marker of Unicode noncharacters (U+FDD0, index, U+FDD1), not as the placeholder spelling; request text holding either code point is refused, and only image blocks inside content lists skip the refusal |
+| 2026-12-17 | §3 "Prefix key" (review F5) | The key record also mixes the pixel plan (`best_w`, `best_h`, `n_vit_h`, `n_vit_w`) after the grid; `PROMPT_PATH_EPOCH` stays 2 |
+| 2026-12-17 | §3 "Image mask", §7 placeholder row (review L6) | The placeholder spelling is refused in client-written text only; in assistant content, reasoning and tool calls (where a sampled id 129264 puts it) it is ordinary text, never an image. The reference refuses it there too |
+| 2026-12-17 | §7 (review L2) | An image whose header is valid but whose pixels do not decode fails its first request mid-prefill (`invalid_image_format`, class `image`); its digest is then recorded (1024 digests, process-wide), and later requests with the same bytes substitute or refuse it at intake per `WW_IMAGE_ON_ERROR` |
