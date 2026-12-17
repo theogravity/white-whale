@@ -2,8 +2,8 @@
 # and publishes only when it passes). No GPU, no CUDA toolkit, no model pack (ops review M13,
 # docs/notes/code-review-ops-2026-12-13.md; what runs where: docs/testing.md, "Continuous integration").
 #
-# Runs: the Python suite, the docs checks, `bash -n` on every tracked script, and `cargo test -p ww-top` (the
-# CUDA-free dashboard crate).
+# Runs: the Python suite (3 parallel shards, tools/test_shards.py), the docs checks, `bash -n` on every tracked
+# script, and `cargo test -p ww-top` (the CUDA-free dashboard crate).
 # Not here: the engine crate's `cargo test`. Its build script compiles the CUDA kernels with nvcc and the
 # recipe-prefill / flashinfer-prefill features need the model pack's recipe kernels and a FlashInfer checkout; its
 # pack-dependent tests (tokenizer goldens) are compiled as ignored without the pack. It runs on the GPU host
@@ -37,9 +37,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  python-docs-shell:
+  docs-shell:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
         with:
@@ -61,11 +61,31 @@ jobs:
           python3 tools/gen_configuration.py --check
           python3 tools/gen_notes_index.py --check
           python3 tools/env_rename.py --check .
-      - name: Python suite (pack-dependent tests report as skipped; tests/_sandbox.py, docs/testing.md "Test sandbox")
+      - name: The shard split covers every test module
+        run: python3 tools/test_shards.py --of 3 --check
+
+  # The Python suite in parallel shards, one module per shard (tools/test_shards.py); the shard count is the
+  # matrix length and the --of value below.
+  python:
+    name: python (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
+        with:
+          python-version: "3.12"
+      - name: Python suite, shard ${{ matrix.shard }}/3 (pack-dependent tests report as skipped; tests/_sandbox.py, docs/testing.md "Test sandbox")
         env:
           CUDA_VISIBLE_DEVICES: ""
           WW_TEST_SANDBOX: "1"
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+        run: python3 tools/test_shards.py --of 3 --shard ${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Skipped Python tests
         if: always()
         run: grep -E ' \.\.\. skipped' "$RUNNER_TEMP/unittest.log" || echo "none"

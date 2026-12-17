@@ -167,12 +167,19 @@ Pack-dependent CPU tests (since 2026-12-13, [ops review M13](notes/code-review-o
 
 `.github/workflows/ci.yml` runs on every push and pull request, without GPU, CUDA toolkit or model pack:
 
-| Step | What |
+| Job | What |
 |---|---|
-| `bash -n` | every tracked `*.sh` |
-| Docs checks | `check_links.py`, `check_names.py`, `gen_configuration.py --check`, `gen_notes_index.py --check`, `env_rename.py --check .` |
-| Python suite | `python3 -m unittest discover -s tests -p 'test_*.py' -v`; the skipped tests are listed in a separate step |
-| `cargo test -p ww-top --locked` | the CUDA-free dashboard crate, Rust 1.100.0 |
+| `docs-shell` | `bash -n` on every tracked `*.sh`; the docs checks (`check_links.py`, `check_names.py`, `gen_configuration.py --check`, `gen_notes_index.py --check`, `env_rename.py --check .`); `test_shards.py --of 3 --check` |
+| `python (1/3)` … `python (3/3)` | The Python suite in three parallel shards: `python3 tools/test_shards.py --of 3 --shard N`; the skipped tests are listed in a separate step |
+| `ww-top` | `cargo test -p ww-top --locked`: the CUDA-free dashboard crate, Rust 1.100.0 |
+
+The shards split the suite by module ([`tools/test_shards.py`](../tools/test_shards.py)):
+
+- Every `tests/test_*.py` runs in exactly one shard, loaded by the same discovery as
+  `python3 -m unittest discover -s tests -p 'test_*.py'` (still the command for a local full run).
+- Modules go heaviest first onto the least-loaded shard, by the seconds in its `WEIGHTS` table; a module not listed
+  counts 1 s, so a new test file needs no edit there.
+- `--list` prints the split; refresh `WEIGHTS` from a CI log when one shard runs much longer than the others.
 
 - **Release gate:** `release-image.yml` calls this workflow on the release tag (job `tests`) and publishes only when it passes.
 - **Not in CI:** the engine crate's `cargo test`. Its build script compiles the CUDA kernels with nvcc, and the production features need the pack's `recipe/` kernels and a FlashInfer checkout. It runs on the GPU host with `tools/test_all.sh` before every promotion.
