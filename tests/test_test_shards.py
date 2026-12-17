@@ -63,5 +63,63 @@ class Run(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stderr)
 
 
+class Parallel(unittest.TestCase):
+    """--jobs N: the same outcomes as a serial run, on worker processes."""
+
+    def run_jobs(self, d, files, jobs=3):
+        for name, body in files.items():
+            (Path(d) / name).write_text(body)
+        return subprocess.run([sys.executable, str(REPO / "tools" / "test_shards.py"), "--tests", d, "--of", "1",
+                               "--shard", "1", "--jobs", str(jobs)], capture_output=True, text=True, timeout=120)
+
+    def test_outcomes_counts_and_exit_status(self):
+        ok = ("import unittest\nclass T(unittest.TestCase):\n"
+              "    def test_a(self): pass\n    def test_b(self): pass\n"
+              "    @unittest.skip('why') \n    def test_c(self): pass\n")
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_jobs(d, {"test_one.py": ok})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("test_a (test_one.T.test_a) ... ok", r.stderr)
+            self.assertIn("test_c (test_one.T.test_c) ... skipped 'why'", r.stderr)
+            self.assertIn("Ran 3 tests", r.stderr)
+            self.assertIn("OK (skipped=1)", r.stderr)
+            r = self.run_jobs(d, {"test_two.py": "import unittest\nclass U(unittest.TestCase):\n"
+                                                 "    def test_bad(self): self.assertEqual(1, 2)\n"})
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("FAIL: test_bad (test_two.U.test_bad)", r.stderr)
+            self.assertIn("AssertionError: 1 != 2", r.stderr)
+            self.assertIn("Ran 4 tests", r.stderr)
+            self.assertIn("FAILED (failures=1, skipped=1)", r.stderr)
+
+    def test_class_fixtures_run_once_per_class(self):
+        with tempfile.TemporaryDirectory() as d:
+            marks = Path(d) / "marks"
+            marks.mkdir()
+            body = ("import os, unittest\nclass C(unittest.TestCase):\n"
+                    "    @classmethod\n    def setUpClass(cls):\n"
+                    f"        open(os.path.join({str(marks)!r}, str(os.getpid())), 'a').write('x')\n"
+                    + "".join(f"    def test_{i}(self): pass\n" for i in range(6)))
+            r = self.run_jobs(d, {"test_fix.py": body}, jobs=4)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual([p.read_text() for p in marks.iterdir()], ["x"], "one setUpClass, in one worker")
+
+    def test_import_failure_fails_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_jobs(d, {"test_ok.py": "import unittest\nclass T(unittest.TestCase):\n"
+                                                "    def test_a(self): pass\n",
+                                  "test_broken.py": "raise ImportError('broken on purpose')\n"})
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("broken on purpose", r.stderr)
+
+    def test_a_worker_exiting_non_zero_fails_the_run(self):
+        # what the sandbox does on a blocked call outside any test (tests/_sandbox.py, _at_exit)
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_jobs(d, jobs=2, files={"test_exit.py": "import atexit, os, sys, unittest\n"
+                                                  "if '--worker' in sys.argv: atexit.register(lambda: os._exit(1))\n"
+                                                  "class T(unittest.TestCase):\n    def test_a(self): pass\n"})
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("worker 1 exited 1", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -169,17 +169,23 @@ Pack-dependent CPU tests (since 2026-12-13, [ops review M13](notes/code-review-o
 
 | Job | What |
 |---|---|
-| `docs-shell` | `bash -n` on every tracked `*.sh`; the docs checks (`check_links.py`, `check_names.py`, `gen_configuration.py --check`, `gen_notes_index.py --check`, `env_rename.py --check .`); `test_shards.py --of 3 --check` |
-| `python (1/3)` … `python (3/3)` | The Python suite in three parallel shards: `python3 tools/test_shards.py --of 3 --shard N`; the skipped tests are listed in a separate step |
+| `docs-shell` | `bash -n` on every tracked `*.sh`; the docs checks (`check_links.py`, `check_names.py`, `gen_configuration.py --check`, `gen_notes_index.py --check`, `env_rename.py --check .`); `test_shards.py --of 1 --check` |
+| `python` | The Python suite on 8 worker processes: `python3 tools/test_shards.py --of 1 --shard 1 --jobs 8`; the skipped tests are listed in a separate step |
 | `ww-top` | `cargo test -p ww-top --locked`: the CUDA-free dashboard crate, Rust 1.100.0 |
 
-The shards split the suite by module ([`tools/test_shards.py`](../tools/test_shards.py)):
+The `python` job runs the suite in parallel ([`tools/test_shards.py`](../tools/test_shards.py)):
 
-- Every `tests/test_*.py` runs in exactly one shard, loaded by the same discovery as
-  `python3 -m unittest discover -s tests -p 'test_*.py'` (still the command for a local full run).
-- Modules go heaviest first onto the least-loaded shard, by the seconds in its `WEIGHTS` table; a module not listed
-  counts 1 s, so a new test file needs no edit there.
-- `--list` prints the split; refresh `WEIGHTS` from a CI log when one shard runs much longer than the others.
+- **Workers:** 8 processes, each with its own [test sandbox](#test-sandbox) (temp directory, blocked-command log, stub
+  engine port). Inside a worker, tests run one at a time, so the sandbox's per-test checks hold.
+- **Unit of work:** one test; a class with `setUpClass` / `tearDownClass` or a module with `setUpModule` /
+  `tearDownModule` goes to one worker whole, so shared fixtures run as in a serial run.
+- **Output:** the serial run's shape (`<test> ... <outcome>` lines, failure details, `Ran N tests`, `OK` / `FAILED`).
+- **Time (2026-12-17):** 592 tests in ~25 s on 4 CPUs (10 of 10 runs clean), against ~3 minutes serially.
+- **Locally:** `python3 -m unittest discover -s tests -p 'test_*.py'` still runs the whole suite serially; add the
+  same `test_shards.py --jobs N` command for the parallel run. Run it outside `tools/ww_build.sh`: the wrapper's
+  `CARGO_TARGET_DIR` and `WW_BUILD_INSIDE` change what two tests see.
+- **Shards:** `--of N --shard K` still splits the suite by module across jobs (`--list` prints the split), for when
+  one runner is no longer enough.
 
 - **Release gate:** `release-image.yml` calls this workflow on the release tag (job `tests`) and publishes only when it passes.
 - **Not in CI:** the engine crate's `cargo test`. Its build script compiles the CUDA kernels with nvcc, and the production features need the pack's `recipe/` kernels and a FlashInfer checkout. It runs on the GPU host with `tools/test_all.sh` before every promotion.
