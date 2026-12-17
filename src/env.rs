@@ -114,6 +114,7 @@ pub static INTS: &[Int] = &[
     int("WW_FREE_BATCH_SPIN_US", 0, I32, "microseconds"),
     int("WW_FULL_TAIL_ROWS", 0, U32, "rows, 0 = off"),
     int("WW_HOT_VERIFY", 0, U32, "stride, 0 = off"),
+    int("WW_IMAGE_DECODE_THREADS", 1, 256, "threads"),
     int("WW_IMAGE_FETCH_TIMEOUT_S", 1, 3600, "seconds"),
     int("WW_IMAGE_INTAKE_TIMEOUT_S", 1, 3600, "seconds"),
     int("WW_IMAGE_MAX_MIB", 0, MIB_MAX, "MiB, 0 = no cap"),

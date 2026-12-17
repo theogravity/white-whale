@@ -154,3 +154,31 @@ fn prefixes_share_images_only_when_their_digests_and_grids_match() {
     assert!(!same_images(&a, &b[..1], 0, 40));
     assert!(same_images(&[], &[], 0, 40));
 }
+
+/// Security review 2026-12-16, F3: `decoded_for` never waits. While a span the chunk still has to encode is not
+/// decoded it answers false at once and starts that decode on the decode pool; once the decode has finished it
+/// answers true. Spans outside the chunk are neither counted nor started.
+#[test]
+fn decoded_for_starts_the_decode_and_never_waits() {
+    use crate::vision::intake::ImageSource;
+    let fresh = || {
+        let bytes = std::fs::read(format!("{}/tests/fixtures/vision/inputs/corn.jpeg", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        std::sync::Arc::new(
+            ImageSource::new(bytes, crate::vision::decode::DEFAULT_MAX_PIXELS, &crate::vision::plan::PlanConfig::default())
+                .unwrap(),
+        )
+    };
+    let mut spans = two();
+    spans[0].source = fresh();
+    spans[1].source = fresh();
+    let images: SessionImages<u32> = SessionImages::new(spans, 40);
+    assert!(images.decoded_for(0, 5), "no span in the chunk");
+    assert!(!images.decoded_for(0, 15), "span 0 not decoded yet");
+    let t0 = std::time::Instant::now();
+    while !images.spans()[0].source.decoded() {
+        assert!(t0.elapsed() < std::time::Duration::from_secs(20), "the decode was not started");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(images.decoded_for(0, 15));
+    assert!(!images.spans()[1].source.decoded(), "span 1 is outside the chunk: not started");
+}

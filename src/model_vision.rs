@@ -5,7 +5,7 @@
 //! | Step | Where | Text prompt |
 //! |---|---|---|
 //! | Span check, prefetch of the pixel decode | `start_request_images` (`check_spans`, `SessionImages::new`) | skipped (no spans) |
-//! | Pixel decode wait, encode (layer-0 device) | `prefill_run` → `encode_chunk_images` | `to_encode` of an empty list |
+//! | Decode check (the scheduler defers a session whose chunk is still decoding), encode (layer-0 device) | `images_waiting`, `prefill_run` → `encode_chunk_images` | `to_encode` of an empty list |
 //! | Merge into `h` | `forward_layers` / `forward_layers_two_chunks` → `merge_chunk_images` | `ForwardItem::images` is `None` |
 //! | Routing mask | `prefill_run` → `Runtime::image_rows` | stays `None` |
 //! | Encoded rows dropped | after the chunk (`release_before`), on suspend (`drop_encoded`) | nothing held |
@@ -62,10 +62,19 @@ pub(super) fn chunk_mask(chunk_ids: &[u32], images: bool) -> Option<RouteMask> {
 }
 
 impl Model {
+    /// The session's next prompt chunk meets an image span whose pixel decode has not finished (security review
+    /// 2026-12-16, F3): the scheduler leaves the session out of this step, the others step, and it is checked again
+    /// at the next one. A prompt chunk is at most two chunk sizes (`plan_step`), the window checked here.
+    pub(crate) fn images_waiting(&self, session: &Session) -> bool {
+        session.is_prefill()
+            && !session.images.is_empty()
+            && !session.images.decoded_for(session.pos, 2 * self.chunk.max(1))
+    }
+
     /// Before a prompt chunk of `rows` rows at `pos`: encode every image span the chunk computes rows of and that is
-    /// not encoded yet, on the layer-0 device (where the chunk's embedding runs). Waits for the span's pixel decode
-    /// (started at admission); a decode failure fails the request as an image error (`vision::error::ImageError`,
-    /// recorded under `/metrics` `request_errors.image`).
+    /// not encoded yet, on the layer-0 device (where the chunk's embedding runs). The caller has checked that their
+    /// pixel decodes finished (`prefill_run`); a decode failure fails the request as an image error
+    /// (`vision::error::ImageError`, recorded under `/metrics` `request_errors.image`).
     pub(super) fn encode_chunk_images(&mut self, session: &mut Session, pos: usize, rows: usize) -> Result<()> {
         let todo = session.images.to_encode(pos, rows);
         if todo.is_empty() {
@@ -78,7 +87,8 @@ impl Model {
             let span = &session.images.spans()[index];
             let image = span
                 .source
-                .preprocessed()
+                .try_preprocessed()
+                .context("an image span reached its encode before its pixel decode finished")?
                 .map_err(|e| anyhow::Error::from(classify(e, index, &format!("images[{index}]"))))?;
             let started = std::time::Instant::now();
             let encoded = encoder.encode(&mut self.rt, image)?;

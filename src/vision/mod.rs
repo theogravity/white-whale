@@ -4,6 +4,7 @@
 //! CUDA encoder (ViT + aligner) are built on top of them.
 
 pub mod decode;
+pub mod decode_pool;
 pub mod encoder;
 pub mod error;
 pub mod intake;

@@ -2135,6 +2135,15 @@ source = "src/model.rs"
 doc = "Longest session (tokens) whose finished turn is prefilled on idle GPUs while the client runs a tool."
 note = "Clamped to the max context. Only turns that generated >= 512 tokens and can be warmed qualify (src/model.rs@@pub(crate) fn finished_tool(&mut self, mut session: Session) {@@). Invalid integer fails boot. Read when a turn finishes, so a runtime change applies to turns that finish after it; a replay already pending keeps going. With WW_IDLE_OWN_OUTPUT in effect a finished response gets the own-output replay instead (it covers the same rows and more), and a tool replay never displaces a waiting own-output replay."
 
+[flags.WW_IMAGE_DECODE_THREADS]
+group = "server"
+kind = "int"
+default = "4"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Threads of the image decode pool: the pixel decodes (decode, orientation, alpha, resize, patches) of admitted requests run there, at most this many at once, never on the pool the engine's per-step CPU work uses. A session whose next prompt chunk meets an image still decoding sits that step out (the others step) instead of the inference thread waiting. Each decode at the pixel cap takes about 2 s and 2.7 GB of transient memory (estimates), so the count bounds both the CPU and the memory decodes take."
+note = "Integer 1..=256 (src/vision/intake.rs@@crate::env::int_or(\"WW_IMAGE_DECODE_THREADS\", super::decode_pool::DEFAULT_THREADS as u64) as usize,@@). Added by the security review of 2026-12-16 (F3, docs/notes/vision-security-review-2026-12-16.md). Boot-only: the pool's threads start with the first decode and are not resized."
+
 [flags.WW_IMAGE_FETCH_TIMEOUT_S]
 group = "server"
 kind = "int"

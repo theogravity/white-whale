@@ -2540,6 +2540,8 @@ mod tests {
     #[derive(Default)]
     pub(super) struct TestEngine {
         pub(super) calls: Vec<Vec<u32>>,
+        /// Sessions (by id) whose next step waits on an image decode (`images_waiting`).
+        pub(super) images_pending: Arc<Mutex<std::collections::HashSet<u32>>>,
         // Inject requests after the first quantum of an existing request.
         pub(super) arrivals: Option<(mpsc::Sender<Job>, Vec<Job>)>,
         pub(super) arrival_step: usize,
@@ -2761,6 +2763,9 @@ mod tests {
         fn probe_fault(&mut self) -> Option<String> {
             self.sticky.clone()
         }
+        fn images_waiting(&self, s: &TestSession) -> bool {
+            self.images_pending.lock().unwrap().contains(&s.id)
+        }
         fn step(&mut self, sessions: &mut [&mut TestSession]) -> Vec<Result<Step>> {
             self.calls.push(sessions.iter().map(|s| s.id).collect());
             if self.sticky.is_some() {
@@ -2922,6 +2927,36 @@ mod tests {
             assert_eq!(engine.read_at_start, vec![(11, None), (10, Some(ok))], "ok={ok}");
             assert!(engine.reads.has_room(1), "the admission released its slot");
         }
+    }
+
+    /// Security review 2026-12-16, F3: a session whose next chunk waits on an image decode sits the
+    /// steps out (no step runs it) while another session steps to its end; it runs once the decode
+    /// has finished. The inference thread never blocks on the decode meanwhile.
+    #[test]
+    fn a_session_waiting_on_an_image_decode_sits_out_while_others_step() {
+        let (tok, token) = tokenizer();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let pending = Arc::new(Mutex::new(std::collections::HashSet::from([30u32])));
+        let mut engine = TestEngine { output_token: token, images_pending: pending.clone(), ..Default::default() };
+        let (tx, rx) = mpsc::channel(4);
+        let (a, reply_a) = job(30, 2);
+        let (b, reply_b) = job(31, 3);
+        tx.try_send(a).unwrap_or_else(|_| panic!("queue full"));
+        tx.try_send(b).unwrap_or_else(|_| panic!("queue full"));
+        drop(tx);
+        let decoded = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            pending.lock().unwrap().clear();
+        });
+        let metrics = Mutex::new(Metrics::default());
+        let limits = Limits { resident: 2, live: 4, quantum: 8 };
+        schedule(&mut engine, &tok, rx, limits, &metrics, runtime.handle());
+        decoded.join().unwrap();
+        assert!(reply_a.blocking_recv().unwrap().is_ok());
+        assert!(reply_b.blocking_recv().unwrap().is_ok());
+        let first_a = engine.calls.iter().position(|c| c.contains(&30)).expect("30 stepped");
+        let last_b = engine.calls.iter().rposition(|c| c.contains(&31)).expect("31 stepped");
+        assert!(last_b < first_a, "31 finished before 30 left its decode wait: {:?}", engine.calls);
     }
 
     /// `WW_PREFIX_QUEUE_PIN` (src/prefix_restore.rs): a job whose RAM hit is

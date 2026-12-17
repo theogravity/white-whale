@@ -155,6 +155,9 @@ impl Policy {
             min_pixels: parse_min_pixels(crate::env::flag("WW_IMAGE_MIN_PIXELS").as_deref(), max_pixels).map_err(|e| anyhow!(e))?,
         };
         let on_error = parse_on_error(crate::env::flag("WW_IMAGE_ON_ERROR").as_deref()).map_err(|e| anyhow!(e))?;
+        super::decode_pool::configure(
+            crate::env::int_or("WW_IMAGE_DECODE_THREADS", super::decode_pool::DEFAULT_THREADS as u64) as usize,
+        );
         Ok(Self {
             plan,
             insecure_tls,
@@ -526,19 +529,25 @@ impl ImageSource {
             .map_err(|e| anyhow!("{e}"))
     }
 
-    /// Start the decode on the rayon pool unless it has started or finished (idempotent).
+    /// The decoded patches if the decode has finished (its error included); `None` while it has not
+    /// run or is running. Never waits: the inference thread reads decodes only through this.
+    pub fn try_preprocessed(&self) -> Option<Result<&Preprocessed>> {
+        self.cell.get().map(|r| r.as_ref().map_err(|e| anyhow!("{e}")))
+    }
+
+    /// Start the decode on the image decode pool (`decode_pool`, never rayon's global pool, which the
+    /// engine's step work shares) unless it has started or finished (idempotent).
     pub fn prefetch(self: &Arc<Self>) {
         if self.cell.get().is_some() || self.prefetching.swap(true, Ordering::AcqRel) {
             return;
         }
         let me = self.clone();
-        rayon::spawn(move || {
+        super::decode_pool::spawn(move || {
             let _ = me.preprocessed();
         });
     }
 
-    /// The decode has run (tests).
-    #[cfg(test)]
+    /// The decode has finished (successfully or not).
     pub fn decoded(&self) -> bool {
         self.cell.get().is_some()
     }
