@@ -34,7 +34,7 @@ fn tokens(seed: u32, len: usize) -> Vec<u32> {
 
 /// The production rule (bounded replay, no pipeline, no prune), cold.
 fn rule(chunk: usize, draft: bool) -> StepRule {
-    StepRule { chunk, replay: chunk > 128, pipeline: false, prune: false, draft, interruptible: false }
+    StepRule { chunk, replay: chunk > 128, pipeline: false, pair_observe: false, prune: false, draft, interruptible: false }
 }
 
 /// The plans a session runs from `from` (restored there, or 0 = cold) to the
@@ -148,6 +148,7 @@ fn without_clips_the_plans_are_the_pre_flag_plans() {
                     chunk,
                     replay: bits & 1 != 0 && chunk > 128,
                     pipeline: bits & 2 != 0,
+                    pair_observe: false,
                     prune: bits & 4 != 0,
                     draft: bits & 8 != 0,
                     interruptible: bits & 16 != 0,

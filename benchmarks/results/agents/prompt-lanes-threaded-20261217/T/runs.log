@@ -2,3 +2,7 @@
 2026-12-17T14:48:54-08:00 same rc=101 in 10 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
 2026-12-17T14:49:24-08:00 cross rc=101 in 30 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.00s :: 
 2026-12-17T14:49:24-08:00 gpu tests done rc=1; Xid 0
+2026-12-17T14:54:35-08:00 divergence rc=101 in 291 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 223.86s :: 
+2026-12-17T14:57:07-08:00 same rc=101 in 152 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 140.05s :: 
+2026-12-17T14:59:08-08:00 cross rc=101 in 121 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 97.60s :: 
+2026-12-17T14:59:08-08:00 gpu tests done rc=1; Xid 0

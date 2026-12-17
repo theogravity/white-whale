@@ -1391,9 +1391,11 @@ mod tests {
         let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let chunk = crate::env::int_or("WW_LANES_TEST_CHUNK", 12288) as usize;
-        let chunks = crate::env::int_or("WW_LANES_TEST_CHUNKS", 6) as usize;
+        // 8 chunks: one double step that does not end at a drafter-observed
+        // point (49,152-73,728; the old path refuses the others).
+        let chunks = crate::env::int_or("WW_LANES_TEST_CHUNKS", 8) as usize;
         let mut model = Model::open(&pack, &tok, [0, 1], 131072, chunk)?;
-        let text: String = (0..12000)
+        let text: String = (0..16000)
             .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
             .collect();
         let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -1420,6 +1422,9 @@ mod tests {
             }
             Ok((tokens, snapshots))
         };
+        // Discarded: the first prompt after boot takes other prompt kernel
+        // families (cold expert cache), so every compared arm starts warm.
+        arm("warm-up", false, false)?;
         let serial = arm("serial", false, false);
         let shared = arm("pipeline-shared", true, true);
         let lanes = arm("pipeline-lane-local", true, false);

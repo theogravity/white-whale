@@ -83,6 +83,10 @@ struct LaneChunk<'a> {
     /// Lane B of a same-session pair: its attention in layers 0–19 runs with
     /// the session's second chunk-local set (`AttentionState::swap_lane_local`).
     swap_local: bool,
+    /// The drafter's feature rows of a chunk with `capture_features` (layers
+    /// 37–39 of its retained rows, captured in the tail as `forward_layers`
+    /// captures them).
+    features: Option<Dev>,
 }
 
 impl<'a> LaneChunk<'a> {
@@ -104,6 +108,7 @@ impl<'a> LaneChunk<'a> {
             dead: None,
             label,
             swap_local: false,
+            features: None,
         }
     }
 }
@@ -144,6 +149,7 @@ impl LaneChunk<'_> {
         self.prepared = None;
         self.ffn = None;
         self.gathered = None;
+        self.features = None;
         if self.dead.is_none() {
             self.dead = Some(error);
         }
@@ -257,7 +263,9 @@ impl Model {
         let half = self.chunk;
         anyhow::ensure!(plan.n == 2 * half && half > 128, "same-session pair shape");
         let (plan_a, plan_b) = super::split_double(plan, half);
-        let pairable = !plan.observe && self.chunk_pairable(s, &plan_a) && self.chunk_pairable(s, &plan_b);
+        // Chunk B may be the drafter's observed chunk: the lane tail
+        // captures its features (`capture_features`).
+        let pairable = self.chunk_pairable(s, &plan_a) && self.chunk_pairable(s, &ChunkPlan { observe: false, ..plan_b });
         if !pairable || !self.admit_lane_b() {
             prompt_lanes::stats::same_session_serial();
             let first = self.prefill_run(s, plan_a)?;
@@ -287,20 +295,20 @@ impl Model {
         // overlap on the host (one thread, or the issue baton), lane B uses
         // the second chunk-local set, and the per-layer order is enforced
         // (`attention_ready`, publish fences).
-        let item = |pos: usize, rows: usize, logit_rows: usize| ForwardItem {
+        let item = |pos: usize, rows: usize, logit_rows: usize, capture_features: bool| ForwardItem {
             home,
             cache: unsafe { &mut *cache },
             ids,
             pos,
             rows,
             logit_rows,
-            capture_features: false,
+            capture_features,
             feed: None,
             images: None,
         };
-        let a = PairChunk { item: item(plan_a.pos, plan_a.n, 0), skip_decoder: true, remaining: remaining_a, new_tokens };
+        let a = PairChunk { item: item(plan_a.pos, plan_a.n, 0, false), skip_decoder: true, remaining: remaining_a, new_tokens };
         let b = PairChunk {
-            item: item(plan_b.pos, plan_b.n, usize::from(plan.last)),
+            item: item(plan_b.pos, plan_b.n, usize::from(plan.last), plan_b.observe),
             skip_decoder: plan.skip_decoder,
             remaining: remaining_b,
             new_tokens,
@@ -648,6 +656,15 @@ impl Model {
             self.rt.trace_act_with(|| format!("{}engram layer {layer}", c.label), h)?;
             phase::add(phase::ENGRAM_APPLY, t);
         }
+        // DSpark observe rows (same-session lane B before a drafter-observed
+        // point): as `forward_layers` captures them, at the top of layers 37–39.
+        if c.item.capture_features && layer >= 37 {
+            if layer == 37 {
+                c.features = Some(self.rt.buffer(rows * 3 * DIM)?);
+            }
+            let features = c.features.as_mut().context("lane feature buffer")?;
+            residual::capture(&self.rt, h, features, layer - 37, rows)?;
+        }
         let t = phase::start();
         let mut x = match c.prepared.take() {
             Some(x) => x,
@@ -824,9 +841,10 @@ impl Model {
             logits = Some(self.rt.head_logits(&inputs, logit_rows)?);
         }
         phase::add(phase::TAIL, tail_timer);
+        anyhow::ensure!(!c.item.capture_features || c.features.is_some(), "lane chunk lost its feature rows");
         Ok(Target {
             logits,
-            features: None,
+            features: c.features.take(),
         })
     }
 }
@@ -888,6 +906,8 @@ mod tests {
             let code = |on: bool| Some(u64::from(on));
             SAME.set(code(same));
             THREADED.set(code(threaded));
+            // Serial arms run one lane (no cross-session pair either).
+            model.force_lanes = Some(if same || threaded { 2 } else { 1 });
             let fresh = PrefixCache::new(&pack, chunk, 131072)?;
             drop(std::mem::replace(&mut model.prefix, fresh));
             let mut sessions = prompts[..n]
@@ -911,9 +931,14 @@ mod tests {
             }
             SAME.set(None);
             THREADED.set(None);
+            model.force_lanes = None;
             Ok(snaps.into_iter().zip(tokens).collect())
         };
         let stats = || prompt_lanes::stats::stats().unwrap_or_else(|| panic!("prompt_lanes stats missing"));
+        // A discarded first arm: the first prompts after boot take other prompt
+        // kernel families (cold expert cache; the r80 harness note), so the
+        // compared arms all start warm.
+        arm("warm-up (discarded)", 2, false, false)?;
         let s0 = stats();
         let serial1 = arm("serial", 1, false, false)?;
         let s1 = stats();

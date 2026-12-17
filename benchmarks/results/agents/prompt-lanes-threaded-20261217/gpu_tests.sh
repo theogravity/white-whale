@@ -22,7 +22,7 @@ run() { # run LABEL FILTER EXTRA_ENV...
 rc=0
 case ${1:-all} in
     divergence|all)
-        run divergence model::batch::tests::cuda_pipeline_prefill_selection WW_ACT_TRACE=1 WW_PREFILL_TIMING=1 WW_LANES_TEST_CHUNKS=4 || rc=1 ;;&
+        run divergence model::batch::tests::cuda_pipeline_prefill_selection WW_ACT_TRACE=1 WW_PREFILL_TIMING=1 || rc=1 ;;&
     same|all)
         run same model::prompt_lanes_forward::tests::cuda_same_session_lanes_matches_serial WW_PROMPT_LANES=2 || rc=1 ;;&
     cross|all)

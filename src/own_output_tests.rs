@@ -235,7 +235,7 @@ fn own_output_images_round_trip_and_refuse_bad_layouts() {
 
 /// The production rule (bounded replay, no pipeline, no prune), foreground.
 fn rule(chunk: usize, draft: bool) -> StepRule {
-    StepRule { chunk, replay: chunk > 128, pipeline: false, prune: false, draft, interruptible: false }
+    StepRule { chunk, replay: chunk > 128, pipeline: false, pair_observe: false, prune: false, draft, interruptible: false }
 }
 
 /// The plans from `from` to `until` (or the end) of a `prompt`-row prompt

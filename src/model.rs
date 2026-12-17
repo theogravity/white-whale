@@ -473,8 +473,14 @@ struct StepRule {
     chunk: usize,
     /// `WW_PREFILL_BOUNDED_REPLAY=1` with a chunk above 128 rows.
     replay: bool,
-    /// `WW_PIPELINE_PREFILL=1`.
+    /// `WW_PIPELINE_PREFILL=1`, or same-session prompt lanes: steps of two
+    /// chunks where the plan allows them.
     pipeline: bool,
+    /// Same-session prompt lanes (`WW_PROMPT_LANES_SAME_SESSION`): a double
+    /// step may end at a point whose last 128 rows the drafter observes (the
+    /// second chunk captures the features; the `WW_PIPELINE_PREFILL` path
+    /// cannot, so it keeps refusing such steps).
+    pair_observe: bool,
     /// `WW_PREFILL_DECODER_PRUNE=1`.
     prune: bool,
     /// The session runs the DSpark drafter.
@@ -497,7 +503,7 @@ fn plan_step(pos: usize, prompt: usize, stop: Option<usize>, rule: StepRule, dec
         let n2 = prefill_rows(pos, prompt, 2 * rule.chunk, stop);
         let skip2 = skip_replay_chunk(pos, n2, horizon);
         let observe2 = rule.draft && !skip2 && pos + n2 > horizon.saturating_sub(128);
-        if n2 == 2 * rule.chunk && !observe2 {
+        if n2 == 2 * rule.chunk && (!observe2 || rule.pair_observe) {
             n = n2;
         }
     }
@@ -3856,6 +3862,7 @@ impl Model {
             // own-output replay keeps its single-chunk steps (its step bound,
             // `replay_step_rows`, is checked on them).
             pipeline: batch::pipeline_prefill() || (self.same_session_now() && !self.own_step),
+            pair_observe: self.same_session_now() && !self.own_step && !batch::pipeline_prefill(),
             prune: self.prune_prefill_decoder,
             draft: session.draft.is_some(),
             interruptible,
@@ -4750,9 +4757,9 @@ mod tests {
         for (prompt, want_pairs) in fixtures.into_iter().chain(sweep) {
             for draft in [false, true] {
                 let points = checkpoints(prompt, chunk);
-                let rule = StepRule { chunk, replay: true, pipeline: false, prune: true, draft, interruptible: false };
+                let rule = StepRule { chunk, replay: true, pipeline: false, pair_observe: false, prune: true, draft, interruptible: false };
                 let serial = schedule(prompt, &points, rule);
-                let double = schedule(prompt, &points, StepRule { pipeline: true, ..rule });
+                let double = schedule(prompt, &points, StepRule { pipeline: true, pair_observe: true, ..rule });
                 let mut expanded = Vec::new();
                 let mut pairs = 0;
                 for plan in double {
@@ -4765,8 +4772,10 @@ mod tests {
                     }
                 }
                 assert_eq!(expanded, serial, "prompt {prompt} draft {draft}");
-                if let (Some(want), false) = (want_pairs, draft) {
-                    assert_eq!(pairs, want, "pairs of a {prompt}-token prompt");
+                // With the drafter too: a pair may end at a drafter-observed
+                // point (its second chunk captures the features).
+                if let Some(want) = want_pairs {
+                    assert_eq!(pairs, want, "pairs of a {prompt}-token prompt (draft {draft})");
                 }
             }
         }
