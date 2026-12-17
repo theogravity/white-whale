@@ -165,7 +165,9 @@ def environment(path: str):
             v = m.group(2).strip()
             # An inline comment after the value (`  # ...`), as PyYAML drops it; the two parsers must agree
             # (CI has no PyYAML and read `1  # ...` as the production value, 2026-12-17).
-            if not v.startswith(('"', "'")):
+            if v.startswith("#"):
+                v = ""
+            elif not v.startswith(('"', "'")):
                 v = re.split(r"\s+#", v, maxsplit=1)[0].rstrip()
             if v.startswith('"') and v.endswith('"'):
                 v = v[1:-1]
