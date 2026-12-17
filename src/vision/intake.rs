@@ -15,6 +15,7 @@
 //! | `file://` | the resolved path is under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
 
 use super::decode::{dimensions, preprocess, DEFAULT_MAX_PIXELS};
+use super::error::{classify, fail, refused, ImageError, ImageErrorCode};
 use super::plan::{plan, ImagePlan, Preprocessed, IMAGE_TOKEN_ID};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
@@ -56,6 +57,29 @@ pub struct Policy {
     /// `WW_IMAGE_URL_INSECURE_TLS` (default 0): `https` image fetches accept invalid certificates
     /// (self-signed, expired, another host's). Plain `http` is unaffected.
     pub insecure_tls: bool,
+    /// `WW_IMAGE_ON_ERROR` (default `placeholder`): what a failed image does to its request.
+    pub on_error: OnError,
+}
+
+/// `WW_IMAGE_ON_ERROR`: a resent history must stay answerable, so a failed image becomes text by
+/// default; `reject` answers 400 instead (vLLM's behaviour).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnError {
+    /// The image block becomes `[image could not be processed: <code>: <reason>]` and the request
+    /// proceeds with a warning.
+    #[default]
+    Placeholder,
+    /// The request fails with 400 and the image's code.
+    Reject,
+}
+
+/// `WW_IMAGE_ON_ERROR`: unset or empty = `placeholder`; any other word fails the boot.
+pub fn parse_on_error(raw: Option<&str>) -> std::result::Result<OnError, String> {
+    match raw.map(str::trim) {
+        None | Some("") | Some("placeholder") => Ok(OnError::Placeholder),
+        Some("reject") => Ok(OnError::Reject),
+        Some(other) => Err(crate::env::invalid("WW_IMAGE_ON_ERROR", other, "placeholder or reject")),
+    }
 }
 
 impl Default for Policy {
@@ -70,6 +94,7 @@ impl Default for Policy {
             max_pixels: DEFAULT_MAX_PIXELS,
             max_bytes: None,
             insecure_tls: false,
+            on_error: OnError::Placeholder,
         }
     }
 }
@@ -90,8 +115,10 @@ impl Policy {
         if insecure_tls {
             eprintln!("warning: image URL fetch accepts invalid TLS certificates (WW_IMAGE_URL_INSECURE_TLS=1)");
         }
+        let on_error = parse_on_error(crate::env::flag("WW_IMAGE_ON_ERROR").as_deref()).map_err(|e| anyhow!(e))?;
         Ok(Self {
             insecure_tls,
+            on_error,
             enabled: crate::env::bool01_or("WW_VISION", true),
             url_fetch: crate::env::bool01_or("WW_IMAGE_URL_FETCH", true),
             url_domains: parse_domains(&crate::env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
@@ -107,20 +134,6 @@ impl Policy {
 /// `WW_IMAGE_URL_DOMAINS`: comma-separated host names, compared exactly and case-insensitively.
 pub fn parse_domains(raw: &str) -> Vec<String> {
     raw.split(',').map(|d| d.trim().to_ascii_lowercase()).filter(|d| !d.is_empty()).collect()
-}
-
-/// An image the policy refuses (`/metrics` `vision.url_refused`).
-#[derive(Debug)]
-pub struct Refused(pub String);
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Refused {}
-
-fn refused(msg: impl Into<String>) -> anyhow::Error {
-    Refused(msg.into()).into()
 }
 
 /// Where an image block's bytes are: inline base64 or a URL.
@@ -140,31 +153,48 @@ fn source(block: &Value) -> Result<Source<'_>> {
     match block["type"].as_str() {
         Some("image_url") => match url_of(&block["image_url"]) {
             Some(url) if !url.is_empty() => Ok(Source::Url(url)),
-            _ => bail!("the image_url block has no url"),
+            _ => Err(fail(ImageErrorCode::InvalidImageUrl, "the image block has no URL", "the image_url block has no url")),
         },
         Some("input_image") => {
             if block.get("file_id").is_some_and(|f| !f.is_null()) {
-                return Err(refused("input_image file_id is not supported: this server stores no files; send image_url"));
+                return Err(refused(
+                    "file_id is not supported",
+                    "input_image file_id is not supported: this server stores no files; send image_url",
+                ));
             }
             match url_of(&block["image_url"]) {
                 Some(url) if !url.is_empty() => Ok(Source::Url(url)),
-                _ => bail!("the input_image block has no image_url"),
+                _ => Err(fail(ImageErrorCode::InvalidImageUrl, "the image block has no URL", "the input_image block has no image_url")),
             }
         }
         Some("image") => {
             let source = &block["source"];
             match source["type"].as_str() {
-                Some("base64") => Ok(Source::Base64(source["data"].as_str().context("image source.data must be a base64 string")?)),
+                Some("base64") => match source["data"].as_str() {
+                    Some(data) => Ok(Source::Base64(data)),
+                    None => Err(fail(ImageErrorCode::InvalidImageFormat, "invalid base64 data", "image source.data must be a base64 string")),
+                },
                 Some("url") => match source["url"].as_str() {
                     Some(url) if !url.is_empty() => Ok(Source::Url(url)),
-                    _ => bail!("the image source has no url"),
+                    _ => Err(fail(ImageErrorCode::InvalidImageUrl, "the image block has no URL", "the image source has no url")),
                 },
-                Some("file") => Err(refused("image source type file is not supported: this server stores no files")),
+                Some("file") => Err(refused(
+                    "source type file is not supported",
+                    "image source type file is not supported: this server stores no files",
+                )),
                 // The reference also takes a bare `source.data` / `source.url`.
                 None if source["data"].is_string() => Ok(Source::Base64(source["data"].as_str().unwrap())),
                 None if source["url"].is_string() => Ok(Source::Url(source["url"].as_str().unwrap())),
-                Some(other) => bail!("unsupported image source type {other}"),
-                None => bail!("the image block does not contain a valid source"),
+                Some(other) => Err(fail(
+                    ImageErrorCode::InvalidImageUrl,
+                    "unsupported image source type",
+                    format!("unsupported image source type {other}"),
+                )),
+                None => Err(fail(
+                    ImageErrorCode::InvalidImageUrl,
+                    "the image block has no source",
+                    "the image block does not contain a valid source",
+                )),
             }
         }
         other => bail!("not an image block: {}", other.unwrap_or("(no type)")),
@@ -179,13 +209,19 @@ fn base64_bytes(payload: &str) -> Result<Vec<u8>> {
             .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
     );
     let compact: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-    ENGINE.decode(compact.as_bytes()).map_err(|e| anyhow!("invalid base64 image data: {e}"))
+    ENGINE
+        .decode(compact.as_bytes())
+        .map_err(|e| fail(ImageErrorCode::InvalidImageFormat, "invalid base64 data", format!("invalid base64 image data: {e}")))
 }
 
 fn check_size(len: u64, policy: &Policy) -> Result<()> {
     if let Some(max) = policy.max_bytes {
         if len > max {
-            bail!("the image is {len} bytes, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20);
+            return Err(fail(
+                ImageErrorCode::ImageTooLarge,
+                "over WW_IMAGE_MAX_MIB",
+                format!("the image is {len} bytes, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20),
+            ));
         }
     }
     Ok(())
@@ -199,20 +235,29 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
             let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
             match scheme.as_str() {
                 "data" => {
-                    let (header, payload) = url.split_once(',').context("malformed data URL (no comma)")?;
+                    let (header, payload) = url.split_once(',').ok_or_else(|| {
+                        fail(ImageErrorCode::InvalidImageUrl, "malformed data URL", "malformed data URL (no comma)")
+                    })?;
                     if !header.contains(";base64") {
-                        bail!("unsupported data URL encoding: {header} (only base64 data URLs are accepted)");
+                        return Err(fail(
+                            ImageErrorCode::InvalidImageUrl,
+                            "only base64 data URLs are accepted",
+                            format!("unsupported data URL encoding: {header} (only base64 data URLs are accepted)"),
+                        ));
                     }
                     base64_bytes(payload)?
                 }
                 "http" | "https" => fetch(url, policy)?,
                 "file" => read_local(url, policy)?,
                 _ => {
-                    return Err(refused(format!(
-                        "unsupported image URL {}: send a data: URL, an http(s) URL or a file:// URL under \
-                         WW_IMAGE_LOCAL_PATH",
-                        truncate(url)
-                    )))
+                    return Err(refused(
+                        "unsupported image URL scheme",
+                        format!(
+                            "unsupported image URL {}: send a data: URL, an http(s) URL or a file:// URL under \
+                             WW_IMAGE_LOCAL_PATH",
+                            truncate(url)
+                        ),
+                    ))
                 }
             }
         }
@@ -247,15 +292,27 @@ fn client_builder(policy: &Policy) -> reqwest::blocking::ClientBuilder {
 /// `WW_IMAGE_FETCH_TIMEOUT_S`, the body capped by `WW_IMAGE_MAX_MIB` when set.
 fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     if !policy.url_fetch {
-        return Err(refused("http(s) image URLs are refused on this server (WW_IMAGE_URL_FETCH=0); send a data: URL"));
+        return Err(refused(
+            "http(s) image URLs are refused (WW_IMAGE_URL_FETCH=0)",
+            "http(s) image URLs are refused on this server (WW_IMAGE_URL_FETCH=0); send a data: URL",
+        ));
     }
-    let parsed = reqwest::Url::parse(url).with_context(|| format!("invalid image URL {}", truncate(url)))?;
+    let parsed = reqwest::Url::parse(url).map_err(|e| {
+        fail(ImageErrorCode::InvalidImageUrl, "invalid image URL", format!("invalid image URL {}: {e}", truncate(url)))
+    })?;
     if !host_allowed(&policy.url_domains, &parsed) {
-        return Err(refused(format!(
-            "image host {} is not allowed (WW_IMAGE_URL_DOMAINS)",
-            parsed.host_str().unwrap_or("(none)")
-        )));
+        return Err(refused(
+            "image host not allowed (WW_IMAGE_URL_DOMAINS)",
+            format!("image host {} is not allowed (WW_IMAGE_URL_DOMAINS)", parsed.host_str().unwrap_or("(none)")),
+        ));
     }
+    let failed = |reason: &str, detail: String| fail(ImageErrorCode::InvalidImageUrl, reason, detail);
+    let timed_out = || {
+        failed(
+            "fetch timed out (WW_IMAGE_FETCH_TIMEOUT_S)",
+            format!("fetching the image timed out after {} s (WW_IMAGE_FETCH_TIMEOUT_S)", policy.fetch_timeout.as_secs()),
+        )
+    };
     let domains = policy.url_domains.clone();
     let hop_refused = Arc::new(AtomicBool::new(false));
     let flag = hop_refused.clone();
@@ -272,19 +329,22 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
             }
         }))
         .build()
-        .context("cannot build the HTTP client")?;
+        .map_err(|e| failed("fetch failed", format!("cannot build the HTTP client: {e}")))?;
     let response = client.get(parsed).send();
     let mut response = match response {
         Ok(r) => r,
-        Err(e) if hop_refused.load(Ordering::Relaxed) => return Err(refused(format!("{:#}", anyhow!(e)))),
-        Err(e) if e.is_timeout() => {
-            bail!("fetching the image timed out after {} s (WW_IMAGE_FETCH_TIMEOUT_S)", policy.fetch_timeout.as_secs())
+        Err(e) if hop_refused.load(Ordering::Relaxed) => {
+            return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", format!("{:#}", anyhow!(e))))
         }
-        Err(e) => return Err(anyhow!(e).context("cannot fetch the image")),
+        Err(e) if e.is_timeout() => return Err(timed_out()),
+        Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {:#}", anyhow!(e)))),
     };
     let status = response.status();
     if !status.is_success() {
-        bail!("fetching the image answered HTTP {status}");
+        return Err(failed(
+            &format!("fetch answered HTTP {}", status.as_u16()),
+            format!("fetching the image answered HTTP {status}"),
+        ));
     }
     if let (Some(len), Some(_)) = (response.content_length(), policy.max_bytes) {
         check_size(len, policy)?;
@@ -296,9 +356,9 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     };
     read.map_err(|e| {
         if e.kind() == std::io::ErrorKind::TimedOut || e.to_string().contains("timed out") {
-            anyhow!("fetching the image timed out after {} s (WW_IMAGE_FETCH_TIMEOUT_S)", policy.fetch_timeout.as_secs())
+            timed_out()
         } else {
-            anyhow!(e).context("cannot read the image response")
+            failed("fetch failed", format!("cannot read the image response: {e}"))
         }
     })?;
     Ok(bytes)
@@ -307,19 +367,31 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
 /// `file://`: only a path that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.
 fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
     let Some(root) = &policy.local_path else {
-        return Err(refused("file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)"));
+        return Err(refused(
+            "file:// image URLs are refused (WW_IMAGE_LOCAL_PATH unset)",
+            "file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)",
+        ));
     };
-    let path = reqwest::Url::parse(url)
-        .ok()
-        .and_then(|u| u.to_file_path().ok())
-        .with_context(|| format!("invalid file URL {}", truncate(url)))?;
+    let path = reqwest::Url::parse(url).ok().and_then(|u| u.to_file_path().ok()).ok_or_else(|| {
+        fail(ImageErrorCode::InvalidImageUrl, "invalid file URL", format!("invalid file URL {}", truncate(url)))
+    })?;
     let resolved = std::fs::canonicalize(&path).ok();
     match resolved {
         Some(p) if p.starts_with(root) && p.is_file() => {
-            check_size(std::fs::metadata(&p)?.len(), policy)?;
-            std::fs::read(&p).with_context(|| format!("cannot read {}", p.display()))
+            let unreadable = |e: std::io::Error| {
+                fail(
+                    ImageErrorCode::InvalidImageUrl,
+                    "file not readable under WW_IMAGE_LOCAL_PATH",
+                    format!("cannot read {}: {e}", p.display()),
+                )
+            };
+            check_size(std::fs::metadata(&p).map_err(unreadable)?.len(), policy)?;
+            std::fs::read(&p).map_err(unreadable)
         }
-        _ => Err(refused(format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", path.display()))),
+        _ => Err(refused(
+            "file not readable under WW_IMAGE_LOCAL_PATH",
+            format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", path.display()),
+        )),
     }
 }
 
@@ -419,17 +491,33 @@ impl Intaken {
     }
 }
 
-/// Every image block of a request, in prompt order: the per-request limit first, then the bytes
-/// (URL fetches up to `FETCH_THREADS` at once), then the header: size, plan and digest. No pixel is
-/// decoded here (`ImageSource::preprocessed` does it later); `count` keeps only the plan. An error
-/// names the first failing image (1-based, prompt order) and the reason.
-pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Intaken>> {
+/// Every image block of a request, in prompt order (`paths`: each block's path in the request;
+/// `root`: `messages` or `input`, the per-request limit's param). The per-request limit first (the
+/// only error of the whole call, `too_many_images`), then the bytes (URL fetches up to
+/// `FETCH_THREADS` at once), then the header: size, plan and digest. No pixel is decoded here
+/// (`ImageSource::preprocessed` does it later); `count` keeps only the plan. Each image is its
+/// intake or its typed error (index 1-based in the message, the block's path as `param`).
+pub fn intake(
+    blocks: &[Value],
+    paths: &[String],
+    policy: &Policy,
+    count: bool,
+    root: &str,
+) -> Result<Vec<std::result::Result<Intaken, ImageError>>> {
     if blocks.len() > policy.max_per_request {
-        bail!(
+        let message = format!(
             "the request has {} images, over the limit of {} per request (WW_IMAGE_MAX_PER_REQUEST)",
             blocks.len(),
             policy.max_per_request
         );
+        return Err(ImageError {
+            code: ImageErrorCode::TooManyImages,
+            param: root.into(),
+            reason: "over WW_IMAGE_MAX_PER_REQUEST".into(),
+            message,
+            policy: false,
+        }
+        .into());
     }
     if blocks.is_empty() {
         return Ok(vec![]);
@@ -443,33 +531,22 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
             }
         });
     }
-    let results: Vec<Result<Intaken>> = loaded
+    Ok(loaded
         .into_par_iter()
-        .map(|bytes| {
-            let bytes = bytes.expect("every image was loaded")?;
-            if count {
-                let (w, h) = dimensions(&bytes, policy.max_pixels)?;
-                Ok(Intaken::Counted(plan(w, h)?))
-            } else {
-                Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels)?)))
-            }
+        .enumerate()
+        .map(|(i, bytes)| {
+            let read = || -> Result<Intaken> {
+                let bytes = bytes.expect("every image was loaded")?;
+                if count {
+                    let (w, h) = dimensions(&bytes, policy.max_pixels)?;
+                    Ok(Intaken::Counted(plan(w, h)?))
+                } else {
+                    Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels)?)))
+                }
+            };
+            read().map_err(|e| classify(e, i, paths.get(i).map_or("", String::as_str)))
         })
-        .collect();
-    let mut out = Vec::with_capacity(results.len());
-    let mut first: Option<anyhow::Error> = None;
-    for (i, r) in results.into_iter().enumerate() {
-        match r {
-            Ok(img) => out.push(img),
-            Err(e) => {
-                stats::failed(e.downcast_ref::<Refused>().is_some());
-                first.get_or_insert_with(|| e.context(format!("image {}", i + 1)));
-            }
-        }
-    }
-    match first {
-        Some(e) => Err(e),
-        None => Ok(out),
-    }
+        .collect())
 }
 
 /// Replace each placeholder id (`IMAGE_TOKEN_ID`) of the encoded prompt by its span: `plan.tokens()`
@@ -509,6 +586,7 @@ pub mod stats {
     static IMAGE_TOKENS: AtomicU64 = AtomicU64::new(0);
     static FAILURES: AtomicU64 = AtomicU64::new(0);
     static URL_REFUSED: AtomicU64 = AtomicU64::new(0);
+    static SUBSTITUTED: AtomicU64 = AtomicU64::new(0);
     static DECODE_US: AtomicU64 = AtomicU64::new(0);
 
     #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -524,6 +602,8 @@ pub mod stats {
         pub failures: u64,
         /// Of those, refused by the source policy (URL fetch off, domain list, `file://`, `file_id`).
         pub url_refused: u64,
+        /// Of those, replaced by the failure text in the prompt (`WW_IMAGE_ON_ERROR=placeholder`).
+        pub substituted: u64,
         /// Wall time of the pixel decodes that ran (`ImageSource::preprocessed`), summed, ms.
         pub decode_ms_total: f64,
     }
@@ -536,11 +616,19 @@ pub mod stats {
             image_tokens: IMAGE_TOKENS.load(Ordering::Relaxed),
             failures: FAILURES.load(Ordering::Relaxed),
             url_refused: URL_REFUSED.load(Ordering::Relaxed),
+            substituted: SUBSTITUTED.load(Ordering::Relaxed),
             decode_ms_total: DECODE_US.load(Ordering::Relaxed) as f64 / 1e3,
         }
     }
     pub(super) fn decoded(took: Duration) {
         DECODE_US.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
+    }
+    /// One image failed (`substituted`: its text stands in the prompt).
+    pub fn image_failed(refused: bool, substituted: bool) {
+        failed(refused);
+        if substituted {
+            SUBSTITUTED.fetch_add(1, Ordering::Relaxed);
+        }
     }
     pub(super) fn failed(refused: bool) {
         FAILURES.fetch_add(1, Ordering::Relaxed);

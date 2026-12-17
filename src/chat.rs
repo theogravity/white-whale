@@ -134,22 +134,56 @@ const GROUNDING: [&str; 8] = [
 /// The rendered prompt: `(text, control)` segments, and the image blocks of the request in the order
 /// their placeholders appear (`Prompt::image`, design note §5 step 1).
 #[derive(Default)]
-pub struct Prompt(Vec<(String, bool)>, Vec<Value>);
+pub struct Prompt(Vec<(String, bool)>, Vec<Value>, Vec<String>);
 
 impl Prompt {
     /// The image blocks, one per `<｜deepseek_image｜>` control segment, in prompt order.
     pub fn images(&self) -> &[Value] {
         &self.1
     }
+    /// Each image block's path in the request as the client sent it (`messages[3].content[1]`,
+    /// `input[2].content[0]`, `system[0]`, ...), in the order of `images`.
+    pub fn image_paths(&self) -> &[String] {
+        &self.2
+    }
     /// One image: the placeholder control token, and the block it stands for.
-    fn image(&mut self, block: &Value) {
+    fn image(&mut self, block: &Value, path: &str) {
         self.control(crate::vision::plan::IMAGE_PLACEHOLDER);
         self.1.push(block.clone());
+        self.2.push(path.into());
+    }
+    /// Image `k` (index into `images`) could not be processed: its control token becomes `text`,
+    /// ordinary text in the block's place joined to its neighbours as a text block would have been,
+    /// and the image leaves `images`.
+    pub fn substitute_image(&mut self, k: usize, text: &str) {
+        use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+        let at = self
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, (s, control))| *control && s == MARK)
+            .nth(k)
+            .map(|(i, _)| i)
+            .expect("one control segment per image");
+        self.1.remove(k);
+        self.2.remove(k);
+        let mut merged = text.to_owned();
+        let mut start = at;
+        if at > 0 && !self.0[at - 1].1 {
+            start = at - 1;
+            merged.insert_str(0, &self.0[at - 1].0);
+        }
+        let mut end = at + 1;
+        if end < self.0.len() && !self.0[end].1 {
+            merged.push_str(&self.0[end].0);
+            end += 1;
+        }
+        self.0.splice(start..end, [(merged, false)]);
     }
     /// Message text that may hold image markers (`image_marker`): each marker becomes the image's
     /// placeholder (`image`), the text between them goes through `text` or, for assistant-written
     /// text, `assistant`. Without images the text is rendered exactly as before.
-    fn content(&mut self, mut s: &str, images: &[Value], assistant: bool) {
+    fn content(&mut self, mut s: &str, images: &[(Value, String)], assistant: bool) {
         use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
         let plain = |p: &mut Self, t: &str| if assistant { p.assistant(t) } else { p.text(t) };
         if images.is_empty() {
@@ -160,7 +194,8 @@ impl Prompt {
             let rest = &s[pos + MARK.len()..];
             let end = rest.find(MARK).expect("an image marker is closed");
             let index: usize = rest[..end].parse().expect("an image marker holds its index");
-            self.image(&images[index]);
+            let (block, path) = &images[index];
+            self.image(block, path);
             s = &rest[end + MARK.len()..];
         }
         plain(self, s)
@@ -311,7 +346,7 @@ fn substitute(b: &Value) -> Option<Option<String>> {
 /// Image blocks met while normalising a request: with vision on (`Some`) each block is kept and
 /// stands in the message text as a marker (`image_marker`) that `Prompt::content` renders as the
 /// placeholder control token; with vision off (`None`) it becomes `IMAGE_PLACEHOLDER` text as before.
-struct Images(Option<Vec<Value>>);
+struct Images(Option<Vec<(Value, String)>>);
 
 fn is_image(b: &Value) -> bool {
     matches!(b["type"].as_str(), Some("image" | "input_image" | "image_url"))
@@ -326,25 +361,28 @@ fn image_marker(index: usize) -> String {
 }
 
 impl Images {
-    /// The marker for an image block, `None` with vision off.
-    fn keep(&mut self, b: &Value) -> Option<String> {
+    /// The marker for an image block at `path` (a Responses block carries its original path,
+    /// `responses_content`), `None` with vision off.
+    fn keep(&mut self, b: &Value, path: String) -> Option<String> {
         let images = self.0.as_mut()?;
-        images.push(b.clone());
+        let path = b[RESPONSES_PATH].as_str().map_or(path, str::to_owned);
+        images.push((b.clone(), path));
         Some(image_marker(images.len() - 1))
     }
 }
 
-fn text_content(v: &Value, images: &mut Images) -> Result<String> {
+/// `path`: the content list's path in the request (each block appends `[k]`).
+fn text_content(v: &Value, images: &mut Images, path: &str) -> Result<String> {
     if let Some(text) = v.as_str() {
         return Ok(text.into());
     }
     let mut parts = Vec::new();
-    for b in array(v, "content")? {
+    for (k, b) in array(v, "content")?.iter().enumerate() {
         if matches!(b["type"].as_str(), Some("text" | "input_text" | "output_text")) {
             parts.push(string(&b["text"], "text")?.to_owned());
             continue;
         }
-        if let Some(marker) = is_image(b).then(|| images.keep(b)).flatten() {
+        if let Some(marker) = is_image(b).then(|| images.keep(b, format!("{path}[{k}]"))).flatten() {
             parts.push(marker);
             continue;
         }
@@ -419,8 +457,8 @@ fn append_user(messages: &mut Vec<Message>, blocks: Vec<Block>) {
         messages.push(Message::User(blocks))
     }
 }
-fn append_system(messages: &mut Vec<Message>, content: &Value, images: &mut Images) -> Result<()> {
-    let text = text_content(content, images)?;
+fn append_system(messages: &mut Vec<Message>, content: &Value, images: &mut Images, path: &str) -> Result<()> {
+    let text = text_content(content, images, path)?;
     let text = if text.starts_with("x-anthropic-billing-header") {
         [text.find('\n'), text.find("You are")]
             .into_iter()
@@ -439,18 +477,19 @@ fn append_system(messages: &mut Vec<Message>, content: &Value, images: &mut Imag
 fn normalize(req: &Value, images: &mut Images) -> Result<Vec<Message>> {
     let mut messages = Vec::new();
     if !req["system"].is_null() {
-        append_system(&mut messages, &req["system"], images)?
+        append_system(&mut messages, &req["system"], images, "system")?
     }
-    for msg in array(&req["messages"], "messages")? {
+    for (i, msg) in array(&req["messages"], "messages")?.iter().enumerate() {
         let c = &msg["content"];
+        let at = format!("messages[{i}].content");
         match string(&msg["role"], "role")? {
-            "system" | "developer" => append_system(&mut messages, c, images)?,
+            "system" | "developer" => append_system(&mut messages, c, images, &at)?,
             "user" => {
                 let mut blocks = Vec::new();
                 if let Some(s) = c.as_str() {
                     blocks.push(Block::Text(s.into()))
                 } else {
-                    for b in array(c, "user content")? {
+                    for (j, b) in array(c, "user content")?.iter().enumerate() {
                         let block = match b["type"].as_str() {
                             Some("text" | "input_text") => {
                                 Block::Text(string(&b["text"], "text")?.into())
@@ -460,10 +499,10 @@ fn normalize(req: &Value, images: &mut Images) -> Result<Vec<Message>> {
                                 text: if b["content"].is_null() {
                                     String::new()
                                 } else {
-                                    text_content(&b["content"], images)?
+                                    text_content(&b["content"], images, &format!("{at}[{j}].content"))?
                                 },
                             },
-                            _ if is_image(b) && images.0.is_some() => Block::Text(images.keep(b).unwrap()),
+                            _ if is_image(b) && images.0.is_some() => Block::Text(images.keep(b, format!("{at}[{j}]")).unwrap()),
                             _ => match substitute(b) {
                                 Some(Some(text)) => Block::Text(text),
                                 Some(None) => continue,
@@ -479,7 +518,7 @@ fn normalize(req: &Value, images: &mut Images) -> Result<Vec<Message>> {
                 &mut messages,
                 vec![Block::Tool {
                     id: msg["tool_call_id"].as_str().unwrap_or("").into(),
-                    text: text_content(c, images)?,
+                    text: text_content(c, images, &at)?,
                 }],
             ),
             "assistant" => {
@@ -494,11 +533,13 @@ fn normalize(req: &Value, images: &mut Images) -> Result<Vec<Message>> {
                 if let Some(s) = c.as_str() {
                     texts.push(s.into())
                 } else if !c.is_null() {
-                    for b in array(c, "assistant content")? {
+                    for (j, b) in array(c, "assistant content")?.iter().enumerate() {
                         match b["type"].as_str() {
                             Some("text" | "output_text") => texts.push(string(&b["text"], "text")?.into()),
                             // In place among the text blocks, as the reference joins them.
-                            _ if is_image(b) && images.0.is_some() => texts.push(images.keep(b).unwrap()),
+                            _ if is_image(b) && images.0.is_some() => {
+                                texts.push(images.keep(b, format!("{at}[{j}]")).unwrap())
+                            }
                             Some("thinking") => {
                                 reason.push_str(string(&b["thinking"], "thinking")?)
                             }
@@ -728,18 +769,28 @@ fn responses_text(v: &Value, field: &str) -> Result<String> {
 /// A Responses content list as chat content: the joined text (`responses_text`), or, when it holds an
 /// `input_image`, a list of chat blocks (text parts as `text` blocks, image and file parts as they
 /// are) so the renderer sees each image in place; both render the same text.
-fn responses_content(v: &Value, field: &str) -> Result<Value> {
+/// The key a Responses image block carries through the conversion: its path in the request as the
+/// client sent it (`input[i].content[k]`), which `Images::keep` reports instead of the converted path.
+const RESPONSES_PATH: &str = "_ww_path";
+
+/// `path`: the content list's path in the Responses request.
+fn responses_content(v: &Value, field: &str, path: &str) -> Result<Value> {
     let Some(parts) = v.as_array().filter(|p| p.iter().any(|p| p["type"] == "input_image")) else {
         return responses_text(v, field).map(Value::String);
     };
     let mut blocks = Vec::with_capacity(parts.len());
-    for part in parts {
+    for (k, part) in parts.iter().enumerate() {
         blocks.push(match part["type"].as_str() {
             Some("input_text" | "output_text" | "text" | "summary_text" | "reasoning_text") => {
                 json!({"type":"text","text":string(&part["text"], "text")?})
             }
             Some("refusal") => json!({"type":"text","text":string(&part["refusal"], "refusal")?}),
-            Some("input_image" | "input_file") => part.clone(),
+            Some("input_image") => {
+                let mut part = part.clone();
+                part[RESPONSES_PATH] = json!(format!("{path}[{k}]"));
+                part
+            }
+            Some("input_file") => part.clone(),
             _ => bail!("unsupported {field} part type {}", part["type"]),
         });
     }
@@ -846,7 +897,7 @@ pub fn responses_request_with(req: &Value, vision: bool) -> Result<Value> {
     match &req["input"] {
         Value::String(s) => messages.push(json!({"role":"user","content":s})),
         Value::Array(items) => {
-            for item in items {
+            for (i, item) in items.iter().enumerate() {
                 let ty = match item["type"].as_str() {
                     Some(t) => t,
                     None if item.get("role").is_some() => "message",
@@ -857,7 +908,7 @@ pub fn responses_request_with(req: &Value, vision: bool) -> Result<Value> {
                         let role = string(&item["role"], "role")?;
                         if role == "assistant" {
                             let content = if vision {
-                                responses_content(&item["content"], "content")?
+                                responses_content(&item["content"], "content", &format!("input[{i}].content"))?
                             } else {
                                 Value::String(responses_text(&item["content"], "content")?)
                             };
@@ -868,7 +919,7 @@ pub fn responses_request_with(req: &Value, vision: bool) -> Result<Value> {
                                 "unsupported input message role {role}"
                             );
                             flush(&mut messages, &mut turn);
-                            let content = responses_content(&item["content"], "content")?;
+                            let content = responses_content(&item["content"], "content", &format!("input[{i}].content"))?;
                             messages.push(json!({"role":role,"content":content}));
                         }
                     }
@@ -889,7 +940,8 @@ pub fn responses_request_with(req: &Value, vision: bool) -> Result<Value> {
                     }
                     "function_call_output" => {
                         flush(&mut messages, &mut turn);
-                        let output = responses_content(&item["output"], "function_call_output output")?;
+                        let output =
+                            responses_content(&item["output"], "function_call_output output", &format!("input[{i}].output"))?;
                         messages.push(json!({"role":"tool","tool_call_id":item["call_id"],"content":output}));
                     }
                     "item_reference" => bail!(
@@ -969,13 +1021,55 @@ fn reject_placeholder_text(req: &Value) -> Result<()> {
             _ => false,
         }
     }
-    if holds(&req["system"]) {
-        bail!("system contains the image placeholder '{MARK}': send images as image content blocks");
+    let place = if holds(&req["system"]) {
+        Some("system".to_owned())
+    } else {
+        req["messages"].as_array().and_then(|m| m.iter().position(holds)).map(|i| format!("messages[{i}]"))
+    };
+    match place {
+        Some(param) => Err(placeholder_error(param)),
+        None => Ok(()),
     }
-    if let Some(i) = req["messages"].as_array().and_then(|m| m.iter().position(holds)) {
-        bail!("messages[{i}] contains the image placeholder '{MARK}': send images as image content blocks");
+}
+
+/// `invalid_image_placeholder` at `param`.
+fn placeholder_error(param: String) -> anyhow::Error {
+    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+    crate::vision::error::ImageError {
+        code: crate::vision::error::ImageErrorCode::InvalidImagePlaceholder,
+        message: format!("{param} contains the image placeholder '{MARK}': send images as image content blocks"),
+        param,
+        reason: "image placeholder in text".into(),
+        policy: false,
     }
-    Ok(())
+    .into()
+}
+
+/// `reject_placeholder_text` for a Responses request before its conversion, so the error names the
+/// item the client sent (`instructions`, `input`, `input[i]`).
+pub fn reject_placeholder_in_responses(req: &Value) -> Result<()> {
+    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+    fn holds(v: &Value) -> bool {
+        match v {
+            Value::String(s) => s.contains(MARK),
+            Value::Array(items) => items.iter().any(holds),
+            Value::Object(fields) => {
+                !matches!(v["type"].as_str(), Some("input_image")) && fields.values().any(holds)
+            }
+            _ => false,
+        }
+    }
+    if holds(&req["instructions"]) {
+        return Err(placeholder_error("instructions".into()));
+    }
+    match &req["input"] {
+        Value::Array(items) => match items.iter().position(holds) {
+            Some(i) => Err(placeholder_error(format!("input[{i}]"))),
+            None => Ok(()),
+        },
+        v if holds(v) => Err(placeholder_error("input".into())),
+        _ => Ok(()),
+    }
 }
 
 /// A whitespace-only reasoning of a re-sent assistant turn (omp's deepseek
@@ -1052,7 +1146,7 @@ fn render_blank(
     };
     let mut images = Images(vision.then(Vec::new));
     let mut messages = normalize(req, &mut images)?;
-    let images = images.0.unwrap_or_default();
+    let images: Vec<(Value, String)> = images.0.unwrap_or_default();
     if blank {
         blank_reasoning_as_empty(&mut messages);
     }
@@ -2434,7 +2528,8 @@ mod tests {
             {"role":"assistant","content":"Looking.","reasoning_content":"sum",
              "tool_calls":[{"id":"c1","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"ls\"}"}}]},
             {"role":"tool","tool_call_id":"c1","content":"a.txt"},
-            {"role":"user","content":[{"type":"text","text":"next"},{"type":"input_image","image_url":"data:,"}]}]));
+            {"role":"user","content":[{"type":"text","text":"next"},
+                {"type":"input_image","image_url":"data:,","_ww_path":"input[6].content[1]"}]}]));
         let (p, thinking, _) = render(&chat).unwrap();
         assert!(thinking);
         let text: String = p.0.iter().map(|(s, _)| s.as_str()).collect();

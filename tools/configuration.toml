@@ -2180,6 +2180,16 @@ source = "src/vision/intake.rs"
 doc = "Largest image accepted, in pixels (width x height from the header, checked before any pixel is decoded); larger images fail with 400 (vLLM's VLLM_MAX_IMAGE_PIXELS)."
 note = "Integer 1..=1099511627776 (src/vision/intake.rs@@max_pixels: crate::env::int_or(\"WW_IMAGE_MAX_PIXELS\", DEFAULT_MAX_PIXELS),@@). Applies to token counting too. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
+[flags.WW_IMAGE_ON_ERROR]
+group = "server"
+kind = "enum"
+values = "placeholder, reject"
+default = "placeholder"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "What an image that cannot be processed (undecodable, over a cap, refused or failed URL, unsupported source) does to its request. placeholder: the block becomes the text [image could not be processed: <code>: <reason>] in its place (stable for the same input and settings, so the prefix cache holds across turns) and the request proceeds with a warning: the x-white-whale-image-warnings header, a top-level warnings array in JSON bodies, one SSE comment per warning before the first event of a stream. reject: 400 invalid_request_error with the image's code (invalid_image_format, image_too_large, invalid_image_url) and its block path as param, as vLLM refuses. too_many_images and invalid_image_placeholder are 400 in both modes."
+note = "Unset or empty = placeholder; any other word fails the boot (src/vision/intake.rs@@pub fn parse_on_error(raw: Option<&str>) -> std::result::Result<OnError, String> {@@). Every failed image logs a request-error line of class image (/metrics request_errors.image; vision.failures, vision.substituted). Clients resend the whole history every turn, so a 400 per bad image would block the conversation for good: hence the default. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
 [flags.WW_IMAGE_TAG]
 group = "observability"
 kind = "string"

@@ -19,6 +19,7 @@
 //! Goldens: tests/fixtures/vision/patches.json (tools/gen_vision_goldens.py).
 
 use super::plan::{plan, ImagePlan, Preprocessed, PATCH, PATCH_FEATURES};
+use super::error::{fail, ImageErrorCode};
 use anyhow::{bail, Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use sha2::{Digest, Sha256};
@@ -31,25 +32,39 @@ const GREY: u8 = 127;
 
 /// The decoder of `bytes`, its oriented size (width, height) and orientation, after the pixel cap.
 fn open(bytes: &[u8], max_pixels: u64) -> Result<(impl ImageDecoder + '_, (u32, u32), image::metadata::Orientation)> {
-    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().context("cannot read the image")?;
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| fail(ImageErrorCode::InvalidImageFormat, "cannot read the image", format!("cannot read the image: {e}")))?;
     let Some(format) = reader.format() else {
-        bail!("unsupported or unrecognised image format");
+        return Err(fail(
+            ImageErrorCode::InvalidImageFormat,
+            "unrecognised image format",
+            "unsupported or unrecognised image format",
+        ));
     };
     let mut reader = reader;
     let mut limits = Limits::no_limits();
     // The decoder's own allocations: room for the capped pixel count at 16 bits per RGBA channel.
     limits.max_alloc = Some(max_pixels.saturating_mul(8).saturating_add(64 << 20));
     reader.limits(limits);
-    let mut decoder = reader
-        .into_decoder()
-        .with_context(|| format!("cannot decode the image ({})", format.to_mime_type()))?;
+    let mut decoder = reader.into_decoder().map_err(|e| {
+        fail(
+            ImageErrorCode::InvalidImageFormat,
+            "cannot decode the image",
+            format!("cannot decode the image ({}): {e}", format.to_mime_type()),
+        )
+    })?;
     let (w, h) = decoder.dimensions();
     let pixels = u64::from(w) * u64::from(h);
     if pixels > max_pixels {
-        bail!("the image is {w}x{h} ({pixels} pixels), over the limit of {max_pixels} pixels (WW_IMAGE_MAX_PIXELS)");
+        return Err(fail(
+            ImageErrorCode::ImageTooLarge,
+            "over WW_IMAGE_MAX_PIXELS",
+            format!("the image is {w}x{h} ({pixels} pixels), over the limit of {max_pixels} pixels (WW_IMAGE_MAX_PIXELS)"),
+        ));
     }
     if pixels == 0 {
-        bail!("the image is empty ({w}x{h})");
+        return Err(fail(ImageErrorCode::InvalidImageFormat, "empty image", format!("the image is empty ({w}x{h})")));
     }
     // vLLM suppresses every orientation error (`normalize_image`); so does the engine.
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);

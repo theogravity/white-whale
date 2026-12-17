@@ -23,7 +23,7 @@ fn openai(url: &str) -> Value {
 }
 fn err(r: Result<Vec<u8>>) -> (String, bool) {
     let e = r.err().expect("an error");
-    (format!("{e:#}"), e.downcast_ref::<Refused>().is_some())
+    (format!("{e:#}"), e.downcast_ref::<super::super::error::Failure>().is_some_and(|f| f.policy))
 }
 
 /// A loopback HTTP/1.1 server: `/img.png` (200), `/redirect` (302 to `/img.png` on the same
@@ -163,9 +163,9 @@ fn file_urls_resolve_only_under_the_local_path() {
 fn intake_counts_from_the_header_and_names_the_failing_image() {
     let good = openai(&data_url(&png()));
     let blocks = [good.clone(), openai(&data_url(&fixture("inputs/wide_10000x10.png")))];
-    let counted = intake(&blocks, &Policy::default(), true).unwrap();
+    let counted = ok(intake(&blocks, &paths(2), &Policy::default(), true, "messages").unwrap());
     assert!(counted.iter().all(|i| matches!(i, Intaken::Counted(_))));
-    let decoded = intake(&blocks, &Policy::default(), false).unwrap();
+    let decoded = ok(intake(&blocks, &paths(2), &Policy::default(), false, "messages").unwrap());
     for (c, d) in counted.iter().zip(&decoded) {
         assert_eq!(c.plan(), d.plan());
         let Intaken::Loaded(src) = d else { panic!("not loaded") };
@@ -173,23 +173,39 @@ fn intake_counts_from_the_header_and_names_the_failing_image() {
         let p = src.preprocessed().unwrap();
         assert_eq!(p.patches.len(), p.plan.patches() * super::super::plan::PATCH_FEATURES);
     }
-    // The pixel cap holds in count mode too (from the header).
+    // The pixel cap holds in count mode too (from the header); each image is its result.
     let capped = Policy { max_pixels: 99_999, ..Policy::default() };
-    let e = format!("{:#}", intake(&blocks, &capped, true).err().unwrap());
-    assert!(e.starts_with("image 2: ") && e.contains("WW_IMAGE_MAX_PIXELS"), "{e}");
-    let e = format!("{:#}", intake(&[good.clone(), openai("data:image/png;base64,AAAA"), openai("x")], &Policy::default(), false).err().unwrap());
-    assert!(e.contains("unrecognised image format"), "{e}");
-    assert!(e.starts_with("image 2: "), "{e}");
+    let out = intake(&blocks, &paths(2), &capped, true, "messages").unwrap();
+    assert!(out[0].is_ok());
+    let e = out[1].as_ref().err().unwrap();
+    assert_eq!((e.code, e.param.as_str(), e.reason.as_str()), (ImageErrorCode::ImageTooLarge, "p[1]", "over WW_IMAGE_MAX_PIXELS"));
+    assert!(e.message.starts_with("image 2: ") && e.message.contains("WW_IMAGE_MAX_PIXELS"), "{}", e.message);
+    let out = intake(&[good.clone(), openai("data:image/png;base64,AAAA"), openai("x")], &paths(3), &Policy::default(), false, "messages").unwrap();
+    let e = out[1].as_ref().err().unwrap();
+    assert_eq!((e.code, e.reason.as_str()), (ImageErrorCode::InvalidImageFormat, "unrecognised image format"));
+    assert!(e.message.starts_with("image 2: "), "{}", e.message);
+    let e = out[2].as_ref().err().unwrap();
+    assert_eq!((e.code, e.policy, e.reason.as_str()), (ImageErrorCode::InvalidImageUrl, true, "unsupported image URL scheme"));
+    assert_eq!(e.placeholder_text(), "[image could not be processed: invalid_image_url: unsupported image URL scheme]");
     let few = Policy { max_per_request: 1, ..Policy::default() };
-    let e = format!("{:#}", intake(&blocks, &few, false).err().unwrap());
-    assert!(e.contains("2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)"), "{e}");
-    assert!(intake(&blocks[..1], &few, false).is_ok());
+    let e = intake(&blocks, &paths(2), &few, false, "input").err().unwrap();
+    let e = e.downcast_ref::<ImageError>().unwrap();
+    assert_eq!((e.code, e.param.as_str()), (ImageErrorCode::TooManyImages, "input"));
+    assert!(e.message.contains("2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)"), "{}", e.message);
+    assert!(intake(&blocks[..1], &paths(1), &few, false, "messages").is_ok());
+}
+
+fn paths(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("p[{i}]")).collect()
+}
+fn ok(v: Vec<std::result::Result<Intaken, ImageError>>) -> Vec<Intaken> {
+    v.into_iter().map(|r| r.unwrap_or_else(|e| panic!("{e}"))).collect()
 }
 
 #[test]
 fn placeholders_expand_into_spans_in_order() {
     let blocks = [openai(&data_url(&png())), openai(&data_url(&fixture("inputs/one_pixel.png")))];
-    let images = intake(&blocks, &Policy::default(), false).unwrap();
+    let images = ok(intake(&blocks, &paths(2), &Policy::default(), false, "messages").unwrap());
     let (t0, t1) = (images[0].plan().tokens(), images[1].plan().tokens());
     let ids = vec![1, 2, IMAGE_TOKEN_ID, 3, IMAGE_TOKEN_ID, 4];
     let (out, spans) = expand(ids, &images).unwrap();
@@ -202,7 +218,7 @@ fn placeholders_expand_into_spans_in_order() {
     assert_eq!(out[out.len() - 1], 4);
     assert_eq!(spans[0].digest, <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(png())));
     // Counted images expand the ids but carry no span.
-    let counted = intake(&blocks, &Policy::default(), true).unwrap();
+    let counted = ok(intake(&blocks, &paths(2), &Policy::default(), true, "messages").unwrap());
     let (out2, spans2) = expand(vec![1, 2, IMAGE_TOKEN_ID, 3, IMAGE_TOKEN_ID, 4], &counted).unwrap();
     assert_eq!((out2, spans2.len()), (out, 0));
     let e = expand(vec![IMAGE_TOKEN_ID], &images).err().unwrap().to_string();
@@ -214,7 +230,7 @@ fn placeholders_expand_into_spans_in_order() {
 #[test]
 fn image_sources_decode_lazily_and_once() {
     let bytes = fixture("inputs/corn.jpeg");
-    let images = intake(&[openai(&data_url(&bytes))], &Policy::default(), false).unwrap();
+    let images = ok(intake(&[openai(&data_url(&bytes))], &paths(1), &Policy::default(), false, "messages").unwrap());
     let Intaken::Loaded(src) = &images[0] else { panic!("not loaded") };
     assert!(!src.decoded());
     let (_, spans) = expand(vec![IMAGE_TOKEN_ID], &images).unwrap();

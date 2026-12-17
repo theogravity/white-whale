@@ -202,3 +202,44 @@ fn responses_assistant_images_render_as_the_reference() {
     let text: String = off.0.iter().map(|(s, _)| s.as_str()).collect();
     assert!(text.contains(&format!("Here is <｜ref｜>one<｜/ref｜>:\n\n{IMAGE_PLACEHOLDER}\n\nDone.")), "{text}");
 }
+
+/// Every image block reports its path in the request as the client sent it; Responses blocks
+/// report the original `input[i]` path, not the converted message's.
+#[test]
+fn image_paths_name_the_block_as_sent() {
+    let img = json!({"type":"image","source":{"type":"url","url":"data:x;base64,AA"}});
+    let req = json!({"system":[{"type":"text","text":"s"}, img],"messages":[
+        {"role":"user","content":[{"type":"text","text":"a"}, img]},
+        {"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{}}]},
+        {"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":"r"}, img]}]},
+        {"role":"tool","tool_call_id":"t","content":[img]}]});
+    let p = render_vision(&req, true).unwrap();
+    assert_eq!(p.image_paths(), ["system[1]", "messages[0].content[1]", "messages[2].content[0].content[1]", "messages[3].content[0]"]);
+    let url = "data:image/png;base64,AA";
+    let responses = responses_request(&json!({"model":"m","input":[
+        {"type":"message","role":"user","content":[{"type":"input_text","text":"a"},{"type":"input_image","image_url":url}]},
+        {"type":"function_call","call_id":"c","name":"f","arguments":"{}"},
+        {"type":"function_call_output","call_id":"c","output":[{"type":"input_image","image_url":url}]},
+        {"type":"message","role":"assistant","content":[{"type":"input_image","image_url":url}]},
+        {"type":"message","role":"user","content":"next"}]}))
+    .unwrap();
+    let p = render_vision(&responses, true).unwrap();
+    assert_eq!(p.image_paths(), ["input[0].content[1]", "input[2].output[0]", "input[3].content[0]"]);
+}
+
+/// A failed image's text takes the block's place exactly as a text block would: the same segments
+/// as the request with that text instead of the image.
+#[test]
+fn a_substituted_image_renders_as_a_text_block() {
+    let text = "[image could not be processed: invalid_image_url: fetch answered HTTP 404]";
+    let with = |middle: Value| {
+        json!({"messages":[{"role":"user","content":[{"type":"text","text":"a"}, middle, {"type":"text","text":"b"},
+            {"type":"image_url","image_url":"data:x;base64,AA"}]}]})
+    };
+    let mut p = render_vision(&with(json!({"type":"image_url","image_url":"data:y;base64,AA"})), true).unwrap();
+    p.substitute_image(0, text);
+    let want = render_vision(&with(json!({"type":"text","text":text})), true).unwrap();
+    assert_eq!(p.0, want.0);
+    assert_eq!((p.images(), p.image_paths()), (want.images(), want.image_paths()));
+    assert_eq!(p.image_paths(), ["messages[0].content[3]"]);
+}
