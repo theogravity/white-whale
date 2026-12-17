@@ -51,6 +51,8 @@ ww-top = { path = "ww-top" }
 # Image input (src/vision/decode.rs, docs/notes/vision-design-2026-12-16.md §2b): the decoders Pillow's common
 # formats map to. AVIF is left out (its default feature is an encoder that pulls in rav1e).
 image = { version = "0.25", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
+# Base64 image data and data URLs (src/vision/intake.rs); already in the tree through reqwest.
+base64 = "0.22"
 # `http(s)` image URLs (src/vision/intake.rs): blocking client on the request's tokenizer worker, rustls only
 # (no OpenSSL in the image).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }

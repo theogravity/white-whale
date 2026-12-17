@@ -1,0 +1,206 @@
+//! Block shapes, the URL policy (a loopback HTTP server, no external network), `file://`, the
+//! limits, counting and the span expansion.
+
+use super::*;
+use serde_json::json;
+use std::io::Write;
+use std::net::TcpListener;
+
+fn fixture(path: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/tests/fixtures/vision/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+fn png() -> Vec<u8> {
+    fixture("inputs/rgba_partial.png")
+}
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+fn data_url(bytes: &[u8]) -> String {
+    format!("data:image/png;base64,{}", b64(bytes))
+}
+fn openai(url: &str) -> Value {
+    json!({"type":"image_url","image_url":{"url":url,"detail":"high"}})
+}
+fn err(r: Result<Vec<u8>>) -> (String, bool) {
+    let e = r.err().expect("an error");
+    (format!("{e:#}"), e.downcast_ref::<Refused>().is_some())
+}
+
+/// A loopback HTTP/1.1 server: `/img.png` (200), `/redirect` (302 to `/img.png` on the same
+/// host), `/redirect-localhost` (302 to `localhost`), `/missing` (404), `/slow` (answers after 3 s).
+fn server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let body = png();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let mut req = vec![];
+                let mut buf = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => req.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let path = String::from_utf8_lossy(&req).split_whitespace().nth(1).unwrap_or("").to_owned();
+                let head = |status: &str, extra: &str, len: usize| {
+                    format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\nConnection: close\r\n{extra}\r\n")
+                };
+                let reply: Vec<u8> = match path.as_str() {
+                    "/img.png" => [head("200 OK", "Content-Type: image/png\r\n", body.len()).into_bytes(), body].concat(),
+                    "/redirect" => head("302 Found", &format!("Location: http://127.0.0.1:{port}/img.png\r\n"), 0).into_bytes(),
+                    "/redirect-localhost" => {
+                        head("302 Found", &format!("Location: http://localhost:{port}/img.png\r\n"), 0).into_bytes()
+                    }
+                    "/slow" => {
+                        std::thread::sleep(Duration::from_secs(3));
+                        [head("200 OK", "", body.len()).into_bytes(), body].concat()
+                    }
+                    _ => head("404 Not Found", "", 0).into_bytes(),
+                };
+                let _ = stream.write_all(&reply);
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+#[test]
+fn block_shapes_of_the_three_wires() {
+    let bytes = png();
+    let url = data_url(&bytes);
+    let policy = Policy::default();
+    for block in [
+        openai(&url),
+        json!({"type":"image_url","image_url":url}),
+        json!({"type":"input_image","image_url":url,"detail":"auto"}),
+        json!({"type":"input_image","image_url":{"url":url}}),
+        json!({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":b64(&bytes)}}),
+        json!({"type":"image","source":{"type":"url","url":url}}),
+    ] {
+        assert_eq!(load(&block, &policy).unwrap(), bytes, "{block}");
+    }
+    // Base64 with line breaks and without padding.
+    let wrapped = b64(&bytes).trim_end_matches('=').as_bytes().chunks(76).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join("\n");
+    let block = json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":wrapped}});
+    assert_eq!(load(&block, &policy).unwrap(), bytes);
+    for (block, want, is_refused) in [
+        (json!({"type":"input_image","file_id":"file-1"}), "file_id is not supported", true),
+        (json!({"type":"image","source":{"type":"file","file_id":"f"}}), "source type file is not supported", true),
+        (json!({"type":"image","source":{}}), "does not contain a valid source", false),
+        (json!({"type":"image_url","image_url":{"detail":"low"}}), "has no url", false),
+        (openai("data:image/png,rawbytes"), "unsupported data URL encoding", false),
+        (openai("data:image/png;base64,@@@"), "invalid base64", false),
+        (openai("/etc/passwd"), "unsupported image URL", true),
+        (openai("ftp://example.com/a.png"), "unsupported image URL", true),
+    ] {
+        let (msg, r) = err(load(&block, &policy));
+        assert!(msg.contains(want), "{block}: {msg}");
+        assert_eq!(r, is_refused, "{block}: {msg}");
+    }
+}
+
+#[test]
+fn http_urls_follow_the_fetch_switch_the_domain_list_and_redirects() {
+    let base = server();
+    let bytes = png();
+    let policy = Policy::default();
+    assert_eq!(load(&openai(&format!("{base}/img.png")), &policy).unwrap(), bytes);
+    assert_eq!(load(&openai(&format!("{base}/redirect")), &policy).unwrap(), bytes);
+    let (msg, r) = err(load(&openai(&format!("{base}/missing")), &policy));
+    assert!(msg.contains("HTTP 404") && !r, "{msg}");
+
+    let off = Policy { url_fetch: false, ..Policy::default() };
+    let (msg, r) = err(load(&openai(&format!("{base}/img.png")), &off));
+    assert!(msg.contains("WW_IMAGE_URL_FETCH=0") && r, "{msg}");
+
+    let listed = Policy { url_domains: parse_domains(" 127.0.0.1 , Example.com"), ..Policy::default() };
+    assert_eq!(listed.url_domains, ["127.0.0.1", "example.com"]);
+    assert_eq!(load(&openai(&format!("{base}/redirect")), &listed).unwrap(), bytes);
+    let (msg, r) = err(load(&openai(&format!("{base}/redirect-localhost")), &listed));
+    assert!(msg.contains("localhost is not allowed") && r, "{msg}");
+    let other = Policy { url_domains: parse_domains("example.com"), ..Policy::default() };
+    let (msg, r) = err(load(&openai(&format!("{base}/img.png")), &other));
+    assert!(msg.contains("127.0.0.1 is not allowed (WW_IMAGE_URL_DOMAINS)") && r, "{msg}");
+
+    let capped = Policy { max_bytes: Some(1000), ..Policy::default() };
+    let (msg, _) = err(load(&openai(&format!("{base}/img.png")), &capped));
+    assert!(msg.contains("WW_IMAGE_MAX_MIB"), "{msg}");
+
+    let quick = Policy { fetch_timeout: Duration::from_secs(1), ..Policy::default() };
+    let t0 = Instant::now();
+    let (msg, r) = err(load(&openai(&format!("{base}/slow")), &quick));
+    assert!(msg.contains("timed out after 1 s (WW_IMAGE_FETCH_TIMEOUT_S)") && !r, "{msg}");
+    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+}
+
+#[test]
+fn file_urls_resolve_only_under_the_local_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let inside = dir.path().join("allowed");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::write(inside.join("a.png"), png()).unwrap();
+    std::fs::write(dir.path().join("outside.png"), png()).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("outside.png"), inside.join("link.png")).unwrap();
+    let url = |p: &std::path::Path| openai(&reqwest::Url::from_file_path(p).unwrap().to_string());
+
+    let (msg, r) = err(load(&url(&inside.join("a.png")), &Policy::default()));
+    assert!(msg.contains("WW_IMAGE_LOCAL_PATH is unset") && r, "{msg}");
+    let policy = Policy { local_path: Some(std::fs::canonicalize(&inside).unwrap()), ..Policy::default() };
+    assert_eq!(load(&url(&inside.join("a.png")), &policy).unwrap(), png());
+    for p in [dir.path().join("outside.png"), inside.join("link.png"), inside.join("../outside.png"), inside.join("none.png")] {
+        let (msg, r) = err(load(&url(&p), &policy));
+        assert!(msg.contains("not a readable file under WW_IMAGE_LOCAL_PATH") && r, "{}: {msg}", p.display());
+    }
+    let capped = Policy { max_bytes: Some(100), ..policy };
+    assert!(err(load(&url(&inside.join("a.png")), &capped)).0.contains("WW_IMAGE_MAX_MIB"));
+}
+
+#[test]
+fn intake_counts_from_the_header_and_names_the_failing_image() {
+    let good = openai(&data_url(&png()));
+    let blocks = [good.clone(), openai(&data_url(&fixture("inputs/wide_10000x10.png")))];
+    let counted = intake(&blocks, &Policy::default(), true).unwrap();
+    assert!(counted.iter().all(|i| matches!(i, Intaken::Counted(_))));
+    let decoded = intake(&blocks, &Policy::default(), false).unwrap();
+    for (c, d) in counted.iter().zip(&decoded) {
+        assert_eq!(c.plan(), d.plan());
+        assert!(matches!(d, Intaken::Decoded(p) if p.patches.len() == p.plan.patches() * super::super::plan::PATCH_FEATURES));
+    }
+    // The pixel cap holds in count mode too (from the header).
+    let capped = Policy { max_pixels: 99_999, ..Policy::default() };
+    let e = format!("{:#}", intake(&blocks, &capped, true).err().unwrap());
+    assert!(e.starts_with("image 2: ") && e.contains("WW_IMAGE_MAX_PIXELS"), "{e}");
+    let e = format!("{:#}", intake(&[good.clone(), openai("data:image/png;base64,AAAA"), openai("x")], &Policy::default(), false).err().unwrap());
+    assert!(e.starts_with("image 2: "), "{e}");
+    let few = Policy { max_per_request: 1, ..Policy::default() };
+    let e = format!("{:#}", intake(&blocks, &few, false).err().unwrap());
+    assert!(e.contains("2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)"), "{e}");
+    assert!(intake(&blocks[..1], &few, false).is_ok());
+}
+
+#[test]
+fn placeholders_expand_into_spans_in_order() {
+    let blocks = [openai(&data_url(&png())), openai(&data_url(&fixture("inputs/one_pixel.png")))];
+    let images = intake(&blocks, &Policy::default(), false).unwrap();
+    let (t0, t1) = (images[0].plan().tokens(), images[1].plan().tokens());
+    let ids = vec![1, 2, IMAGE_TOKEN_ID, 3, IMAGE_TOKEN_ID, 4];
+    let (out, spans) = expand(ids, &images).unwrap();
+    assert_eq!(out.len(), 6 - 2 + t0 + t1);
+    assert_eq!(spans.len(), 2);
+    assert_eq!((spans[0].start, spans[0].len), (2, t0));
+    assert_eq!((spans[1].start, spans[1].len), (2 + t0 + 1, t1));
+    assert!(out[2..2 + t0].iter().all(|&t| t == IMAGE_TOKEN_ID));
+    assert_eq!(out[2 + t0], 3);
+    assert_eq!(out[out.len() - 1], 4);
+    assert_eq!(spans[0].digest, <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(png())));
+    // Counted images expand the ids but carry no span.
+    let counted = intake(&blocks, &Policy::default(), true).unwrap();
+    let (out2, spans2) = expand(vec![1, 2, IMAGE_TOKEN_ID, 3, IMAGE_TOKEN_ID, 4], &counted).unwrap();
+    assert_eq!((out2, spans2.len()), (out, 0));
+    let e = expand(vec![IMAGE_TOKEN_ID], &images).err().unwrap().to_string();
+    assert!(e.contains("1 image placeholders for 2 images"), "{e}");
+}
