@@ -2141,7 +2141,7 @@ kind = "int"
 default = "5 s"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Seconds an http(s) image URL may take to fetch: connect, redirects and body together; then the request fails with 400 naming the image (vLLM's VLLM_IMAGE_FETCH_TIMEOUT)."
+doc = "Seconds an http(s) image URL may take to fetch: one deadline for connect, redirects, headers and the whole body, so a server that drips its body cannot hold the fetch longer; then the image fails with invalid_image_url (substituted or 400 per WW_IMAGE_ON_ERROR). One attempt (vLLM's VLLM_IMAGE_FETCH_TIMEOUT, whose stack retries up to 3 times with timeouts 5, 20, 80 s)."
 note = "Integer 1..=3600 (src/vision/intake.rs@@fetch_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_FETCH_TIMEOUT_S\", DEFAULT_FETCH_TIMEOUT_S)),@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md). Design: docs/notes/vision-design-2026-12-16.md §2b."
 
 [flags.WW_IMAGE_LOCAL_PATH]
@@ -2156,11 +2156,11 @@ note = "Must be an existing directory, else the boot fails (src/vision/intake.rs
 [flags.WW_IMAGE_MAX_MIB]
 group = "server"
 kind = "int"
-default = "0 (no cap)"
+default = "256 (vLLM's VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB)"
 status = "experimental"
 source = "src/vision/intake.rs"
-doc = "Largest raw image accepted, in MiB, for base64 data, fetched bodies and local files; larger images fail with 400. 0 = no cap (vLLM has none; the pixel cap still applies)."
-note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: crate::env::int_opt(\"WW_IMAGE_MAX_MIB\").filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+doc = "Largest raw image accepted, in MiB, for base64 data, data: URLs, fetched bodies and local files; larger images fail with image_too_large (substituted or 400 per WW_IMAGE_ON_ERROR). A fetch is refused from its Content-Length when the server sends one, else stopped as soon as the body passes the cap; base64 is refused from its encoded length before decoding; a local file from its size before reading. 0 = no cap (the pixel cap still applies)."
+note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: Some(crate::env::int_or(\"WW_IMAGE_MAX_MIB\", DEFAULT_MAX_MIB)).filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Default 0 (off) until the security review of 2026-12-16 (F1, docs/notes/vision-security-review-2026-12-16.md). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_IMAGE_MAX_PER_REQUEST]
 group = "server"

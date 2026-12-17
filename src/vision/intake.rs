@@ -21,7 +21,6 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
 use rayon::prelude::*;
 use serde_json::Value;
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -31,6 +30,8 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_MAX_PER_REQUEST: usize = 999;
 /// `VLLM_IMAGE_FETCH_TIMEOUT`.
 pub const DEFAULT_FETCH_TIMEOUT_S: u64 = 5;
+/// `VLLM_MAX_MEDIA_DOWNLOAD_SIZE_MB`: the `WW_IMAGE_MAX_MIB` default (security review 2026-12-16, F1).
+pub const DEFAULT_MAX_MIB: u64 = 256;
 /// URL fetches of one request that run at once.
 const FETCH_THREADS: usize = 8;
 
@@ -43,7 +44,7 @@ pub struct Policy {
     pub url_fetch: bool,
     /// `WW_IMAGE_URL_DOMAINS`: the hosts `http(s)` images may come from, lower case; empty = any.
     pub url_domains: Vec<String>,
-    /// `WW_IMAGE_FETCH_TIMEOUT_S` (default 5): connect, redirects and body together.
+    /// `WW_IMAGE_FETCH_TIMEOUT_S` (default 5): one deadline for connect, redirects and body together.
     pub fetch_timeout: Duration,
     /// `WW_IMAGE_LOCAL_PATH`: the directory `file://` images must resolve under (canonical); None =
     /// `file://` refused.
@@ -52,7 +53,7 @@ pub struct Policy {
     pub max_per_request: usize,
     /// `WW_IMAGE_MAX_PIXELS` (default 178,956,970): checked from the header, before decoding.
     pub max_pixels: u64,
-    /// `WW_IMAGE_MAX_MIB` in bytes; None = no cap on the raw bytes (default).
+    /// `WW_IMAGE_MAX_MIB` in bytes (default 256 MiB, vLLM's download cap); None = no cap (`0`).
     pub max_bytes: Option<u64>,
     /// `WW_IMAGE_URL_INSECURE_TLS` (default 0): `https` image fetches accept invalid certificates
     /// (self-signed, expired, another host's). Plain `http` is unaffected.
@@ -118,7 +119,7 @@ impl Default for Policy {
             local_path: None,
             max_per_request: DEFAULT_MAX_PER_REQUEST,
             max_pixels: DEFAULT_MAX_PIXELS,
-            max_bytes: None,
+            max_bytes: Some(DEFAULT_MAX_MIB << 20),
             insecure_tls: false,
             on_error: OnError::Placeholder,
             plan: PlanConfig::default(),
@@ -159,7 +160,7 @@ impl Policy {
             local_path,
             max_per_request: crate::env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
             max_pixels,
-            max_bytes: crate::env::int_opt("WW_IMAGE_MAX_MIB").filter(|m| *m > 0).map(|m| m << 20),
+            max_bytes: Some(crate::env::int_or("WW_IMAGE_MAX_MIB", DEFAULT_MAX_MIB)).filter(|m| *m > 0).map(|m| m << 20),
         })
     }
 }
@@ -235,35 +236,41 @@ fn source(block: &Value) -> Result<Source<'_>> {
 }
 
 /// Base64 with or without padding; ASCII whitespace (line breaks some clients insert) is ignored.
-fn base64_bytes(payload: &str) -> Result<Vec<u8>> {
+/// An encoded length whose decoded size is already over `WW_IMAGE_MAX_MIB` is refused before decoding.
+fn base64_bytes(payload: &str, policy: &Policy) -> Result<Vec<u8>> {
     const ENGINE: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::new(
         &base64::alphabet::STANDARD,
         base64::engine::GeneralPurposeConfig::new()
             .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
     );
     let compact: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    // At least this many bytes decode from it (padding takes at most 2 of the last 3).
+    check_size((compact.len() as u64 / 4 * 3).saturating_sub(2), policy)?;
     ENGINE
         .decode(compact.as_bytes())
         .map_err(|e| fail(ImageErrorCode::InvalidImageFormat, "invalid base64 data", format!("invalid base64 image data: {e}")))
 }
 
 fn check_size(len: u64, policy: &Policy) -> Result<()> {
-    if let Some(max) = policy.max_bytes {
-        if len > max {
-            return Err(fail(
-                ImageErrorCode::ImageTooLarge,
-                "over WW_IMAGE_MAX_MIB",
-                format!("the image is {len} bytes, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20),
-            ));
-        }
+    match policy.max_bytes {
+        Some(max) if len > max => Err(too_large(&format!("{len} bytes"), max)),
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+/// `image_too_large` for an image of `size` (a byte count, or "more than N bytes" while streaming).
+fn too_large(size: &str, max: u64) -> anyhow::Error {
+    fail(
+        ImageErrorCode::ImageTooLarge,
+        "over WW_IMAGE_MAX_MIB",
+        format!("the image is {size}, over the limit of {} MiB (WW_IMAGE_MAX_MIB)", max >> 20),
+    )
 }
 
 /// The raw bytes of an image block, through the URL policy (module table).
 pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
     let bytes = match source(block)? {
-        Source::Base64(data) => base64_bytes(data)?,
+        Source::Base64(data) => base64_bytes(data, policy)?,
         Source::Url(url) => {
             let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
             match scheme.as_str() {
@@ -278,9 +285,9 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
                             format!("unsupported data URL encoding: {header} (only base64 data URLs are accepted)"),
                         ));
                     }
-                    base64_bytes(payload)?
+                    base64_bytes(payload, policy)?
                 }
-                "http" | "https" => fetch(url, policy)?,
+                "http" | "https" => block_on(fetch(url, policy, Instant::now() + policy.fetch_timeout))?,
                 "file" => read_local(url, policy)?,
                 _ => {
                     return Err(refused(
@@ -312,18 +319,30 @@ fn host_allowed(domains: &[String], url: &reqwest::Url) -> bool {
     domains.is_empty() || url.host_str().is_some_and(|h| domains.iter().any(|d| d.eq_ignore_ascii_case(h)))
 }
 
+/// Run `f` to completion on a private current-thread runtime: the synchronous entry points (`load`,
+/// `intake`) for callers outside the server's runtime (tests, the blocking `prepare`).
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a current-thread runtime for an image fetch")
+        .block_on(f)
+}
+
 /// The fetch client's settings from the policy: the timeout and, with `WW_IMAGE_URL_INSECURE_TLS=1`,
 /// no certificate or host-name verification.
-fn client_builder(policy: &Policy) -> reqwest::blocking::ClientBuilder {
-    reqwest::blocking::Client::builder()
+fn client_builder(policy: &Policy) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .timeout(policy.fetch_timeout)
         .danger_accept_invalid_certs(policy.insecure_tls)
         .danger_accept_invalid_hostnames(policy.insecure_tls)
 }
 
-/// `http(s)`: fetched with redirects followed (each hop checked against the domain list), within
-/// `WW_IMAGE_FETCH_TIMEOUT_S`, the body capped by `WW_IMAGE_MAX_MIB` when set.
-fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
+/// `http(s)`: fetched with redirects followed (each hop checked against the domain list), the whole
+/// fetch (connect, redirects, headers, body) done by `deadline` (`WW_IMAGE_FETCH_TIMEOUT_S` after it
+/// starts), the body capped by `WW_IMAGE_MAX_MIB`: refused from `Content-Length` when the server sends
+/// one, else stopped while streaming (security review 2026-12-16, F1). One attempt, no retry.
+async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>> {
     if !policy.url_fetch {
         return Err(refused(
             "http(s) image URLs are refused (WW_IMAGE_URL_FETCH=0)",
@@ -363,38 +382,46 @@ fn fetch(url: &str, policy: &Policy) -> Result<Vec<u8>> {
         }))
         .build()
         .map_err(|e| failed("fetch failed", format!("cannot build the HTTP client: {e}")))?;
-    let response = client.get(parsed).send();
-    let mut response = match response {
-        Ok(r) => r,
-        Err(e) if hop_refused.load(Ordering::Relaxed) => {
-            return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", format!("{:#}", anyhow!(e))))
+    let read = async {
+        let mut response = match client.get(parsed).send().await {
+            Ok(r) => r,
+            Err(e) if hop_refused.load(Ordering::Relaxed) => {
+                return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", format!("{:#}", anyhow!(e))))
+            }
+            Err(e) if e.is_timeout() => return Err(timed_out()),
+            Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {:#}", anyhow!(e)))),
+        };
+        let status = response.status();
+        if !status.is_success() {
+            return Err(failed(
+                &format!("fetch answered HTTP {}", status.as_u16()),
+                format!("fetching the image answered HTTP {status}"),
+            ));
         }
-        Err(e) if e.is_timeout() => return Err(timed_out()),
-        Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {:#}", anyhow!(e)))),
-    };
-    let status = response.status();
-    if !status.is_success() {
-        return Err(failed(
-            &format!("fetch answered HTTP {}", status.as_u16()),
-            format!("fetching the image answered HTTP {status}"),
-        ));
-    }
-    if let (Some(len), Some(_)) = (response.content_length(), policy.max_bytes) {
-        check_size(len, policy)?;
-    }
-    let mut bytes = vec![];
-    let read = match policy.max_bytes {
-        Some(max) => (&mut response).take(max + 1).read_to_end(&mut bytes),
-        None => response.read_to_end(&mut bytes),
-    };
-    read.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::TimedOut || e.to_string().contains("timed out") {
-            timed_out()
-        } else {
-            failed("fetch failed", format!("cannot read the image response: {e}"))
+        if let Some(len) = response.content_length() {
+            check_size(len, policy)?;
         }
-    })?;
-    Ok(bytes)
+        let mut bytes = vec![];
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    let len = (bytes.len() + chunk.len()) as u64;
+                    match policy.max_bytes {
+                        Some(max) if len > max => return Err(too_large(&format!("more than {max} bytes"), max)),
+                        _ => bytes.extend_from_slice(&chunk),
+                    }
+                }
+                Ok(None) => return Ok(bytes),
+                Err(e) if e.is_timeout() => return Err(timed_out()),
+                Err(e) => return Err(failed("fetch failed", format!("cannot read the image response: {:#}", anyhow!(e)))),
+            }
+        }
+    };
+    // The deadline bounds the whole fetch; reqwest's own timeout is only a second guard.
+    match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), read).await {
+        Ok(result) => result,
+        Err(_) => Err(timed_out()),
+    }
 }
 
 /// `file://`: only a path that resolves (symbolic links followed) under `WW_IMAGE_LOCAL_PATH`.

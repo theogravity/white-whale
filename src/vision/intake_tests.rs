@@ -3,7 +3,7 @@
 
 use super::*;
 use serde_json::json;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 
 fn fixture(path: &str) -> Vec<u8> {
@@ -223,6 +223,21 @@ fn placeholders_expand_into_spans_in_order() {
     assert_eq!((out2, spans2.len()), (out, 0));
     let e = expand(vec![IMAGE_TOKEN_ID], &images).err().unwrap().to_string();
     assert!(e.contains("1 image placeholders for 2 images"), "{e}");
+}
+
+/// F1 (security review 2026-12-16): `WW_IMAGE_MAX_MIB` defaults to vLLM's 256 MiB download cap and
+/// also bounds base64 data and data URLs (refused from the encoded length before decoding).
+#[test]
+fn the_byte_cap_defaults_to_vllms_and_covers_inline_data() {
+    assert_eq!(Policy::default().max_bytes, Some(256 << 20));
+    let capped = Policy { max_bytes: Some(1000), ..Policy::default() };
+    let big = vec![0u8; 4000];
+    for block in [openai(&data_url(&big)), json!({"type":"image","source":{"type":"base64","data":b64(&big)}})] {
+        let (msg, _) = err(load(&block, &capped));
+        assert!(msg.contains("over the limit of 0 MiB (WW_IMAGE_MAX_MIB)"), "{msg}");
+    }
+    assert_eq!(load(&openai(&data_url(&[1u8; 1000])), &capped).unwrap().len(), 1000);
+    assert!(err(load(&openai(&data_url(&[1u8; 1001])), &capped)).0.contains("1001 bytes"));
 }
 
 /// The lazy decode: intake reads headers only; `preprocessed` decodes once across concurrent
