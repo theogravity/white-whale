@@ -902,6 +902,14 @@ impl Model {
             }
             moe::lookahead_route(&mut self.rt, layer, &x, rows)?;
             moe::prefetch_start(&mut self.rt, layer, &x, rows)?;
+            // `WW_COLD_PREFETCH_LAYERS`: a later layer's predicted cold experts upload during this attention.
+            // Bounded replays run the decoder layers on at most 128 rows: only layers before them are wide.
+            moe::prefetch_cold_layers(
+                &mut self.rt,
+                layer,
+                rows,
+                if bounded { attention::FIRST_LOCAL_DECODER - 1 } else { 39 },
+            )?;
             let t = crate::runtime::phase::start();
             // `=2`: attention and the FFN entry in one call; its result is the
             // FFN input (`staged`) and there is no separate attention output.
@@ -1374,6 +1382,99 @@ mod tests {
         eprintln!("copy hide on arm: x stages {}, mirrors {}, picks skipped {}, hand-offs {}; checkpoints {}",
             on[0], on[1], on[2], on[3], b.1.len());
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every moved copy: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// `WW_COLD_PREFETCH_LAYERS` model identity (docs/notes/cold-prefetch-copy-hide-2026-12-17.md): the same
+    /// 3 x 12288 + 77-token prompt with the flag at 0, 1, 2, 0 (runtime cell, one model) must give the same greedy
+    /// tokens and the same KV + DSpark snapshot at every prefix checkpoint; the on arms must have read prefetched
+    /// experts (hits: the second and third chunks predict from the first) and the off arms must leave the counters
+    /// alone. Fresh RAM prefix cache per arm, no restore. Run with production settings (cold plan, cold prompt
+    /// groups), no disk prefix directory (GPU agent):
+    /// set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR
+    /// WW_COLD_PLAN=$PWD/plans/cold-planning-1214.json CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 \
+    ///   WW_TEST_PACK=<pack> cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_cold_prefetch_matches -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, WW_COLD_PLAN, WW_COLD_PROMPT=1 and both inference GPUs"]
+    fn cuda_cold_prefetch_matches() -> Result<()> {
+        use crate::moe::cold_prefetch::{raw_stats, Stats};
+        use crate::prefix::PrefixCache;
+        use crate::runtime_flags::COLD_PREFETCH_LAYERS;
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        ensure!(crate::env::var("WW_COLD_PROMPT").as_deref() == Ok("1"), "set WW_COLD_PROMPT=1 (production.env)");
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        let mut arm = |lead: u64| -> Result<(Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, Stats, Stats)> {
+            COLD_PREFETCH_LAYERS.set(Some(lead));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = raw_stats();
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            Ok((tokens, snapshots, before, raw_stats()))
+        };
+        let arms = [0u64, 1, 2, 0].map(|lead| (lead, arm(lead)));
+        COLD_PREFETCH_LAYERS.set(None);
+        let mut out = Vec::new();
+        for (lead, r) in arms {
+            out.push((lead, r?));
+        }
+        let (a, c) = (&out[0].1, &out[3].1);
+        ensure!(a.0 == c.0 && a.1 == c.1, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
+        for (lead, (tokens, snaps, before, after)) in &out {
+            ensure!(*tokens == a.0, "tokens differ with WW_COLD_PREFETCH_LAYERS={lead}: {tokens:?} vs {:?}", a.0);
+            ensure!(snaps.len() == a.1.len(), "checkpoint count differs at lead {lead}");
+            for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
+                ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa} (lead {lead})");
+                ensure!(da == db, "DSpark snapshot differs at {pa} (lead {lead})");
+            }
+            let (hits, late, prefetched) =
+                (after.hits - before.hits, after.late - before.late, after.prefetched - before.prefetched);
+            eprintln!(
+                "cold prefetch lead {lead}: prefetched {prefetched}, hits {hits}, late {late}, unused {}, short {}",
+                after.unused - before.unused,
+                after.short - before.short
+            );
+            if *lead == 0 {
+                ensure!(hits == 0 && late == 0 && prefetched == 0, "an off arm counted prefetch work");
+            } else {
+                ensure!(hits > 0 && prefetched > 0, "lead {lead}: no prefetched expert was read");
+            }
+        }
         Ok(())
     }
 

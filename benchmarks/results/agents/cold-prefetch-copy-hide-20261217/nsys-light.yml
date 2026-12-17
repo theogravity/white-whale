@@ -1,0 +1,9 @@
+# Engine under `nsys launch` with CUDA + NVTX tracing only (no OS-runtime trace, no backtraces), as r78's
+# nsys-light.yml; captures go to /tmp/ww-cpf/nsys (they embed the API key and never enter git).
+services:
+  white-whale:
+    entrypoint: ["/bin/sh", "-c", "b=/usr/local/bin/white-whale; exec /opt/nsys/target-linux-x64/nsys launch --session-new=ds4 -t cuda,nvtx --cuda-graph-trace=node $$b \"$$@\"", "white-whale"]
+    volumes:
+      - ${NSYS_DIR:-/opt/nvidia/nsight-systems/2026.5.2}:/opt/nsys:ro
+      - /tmp/ww-cpf/nsys:/out
+    cap_add: [SYS_ADMIN]

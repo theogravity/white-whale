@@ -314,6 +314,16 @@ struct ColdStream {
     unsigned next = 0;
     // `WW_PROMPT_LANES=2`: the lane this cold stream belongs to (-1 untagged).
     int lane_tag = -1;
+    // `WW_COLD_PREFETCH_LAYERS` (docs/notes/cold-prefetch-copy-hide-2026-12-17.md): a second copy stream that
+    // uploads a later layer's predicted cold experts into ring slots the host reserved, gated on an event recorded
+    // on the device's legacy stream (the attention start). `pf_ev[tag]` marks the end of one layer's batch;
+    // `slot_pf_tag[s]` (empty until the first prefetch) is the tag of a prefetch whose copy into slot s no consumer
+    // has waited for yet, so any later writer of s on another stream waits for it first. Unused on the default path.
+    static constexpr int PF_TAGS = 4;
+    cudaStream_t pf{};
+    cudaEvent_t pf_start{};
+    cudaEvent_t pf_ev[PF_TAGS]{};
+    std::vector<signed char> slot_pf_tag;
 };
 constexpr size_t FULL_SLOT_BYTES = 3 * (trellis_bytes<intermediate> + (H + intermediate) * sizeof(half));
 
@@ -350,6 +360,9 @@ extern "C" void ds_cold_stream_destroy(ColdStream *c) {
     if (cudaSetDevice(c->device) == cudaSuccess) {
         cudaStreamSynchronize(c->stream);
         if (c->copy) { cudaStreamSynchronize(c->copy); ds_destroy_stream(c->copy); }
+        if (c->pf) { cudaStreamSynchronize(c->pf); ds_destroy_stream(c->pf); }
+        if (c->pf_start) cudaEventDestroy(c->pf_start);
+        for (auto e : c->pf_ev) if (e) cudaEventDestroy(e);
         for (auto e : c->slot_free) if (e) cudaEventDestroy(e);
         if (c->copied) cudaEventDestroy(c->copied);
         if (c->ring) cudaFree(c->ring);
@@ -398,6 +411,12 @@ extern "C" int ds_cold_stage(ColdStream *c, const void *const *pinned, int n, vo
     for (int i = 0; i < n; ++i) {
         int slot = int(c->next++ % unsigned(c->ring_slots));
         if (c->slot_used[slot]) CHECK(cudaStreamWaitEvent(c->copy, c->slot_free[slot], 0));
+        // A slot a prefetch last wrote and no consumer waited for (WW_COLD_PREFETCH_LAYERS switched off at
+        // runtime): order after that copy. Never true unless a prefetch ran.
+        if (!c->slot_pf_tag.empty() && c->slot_pf_tag[slot] >= 0) {
+            CHECK(cudaStreamWaitEvent(c->copy, c->pf_ev[c->slot_pf_tag[slot]], 0));
+            c->slot_pf_tag[slot] = -1;
+        }
         char *dst = c->ring + size_t(slot) * FULL_SLOT_BYTES;
         CHECK(cudaMemcpyAsync(dst, pinned[i], FULL_SLOT_BYTES, cudaMemcpyHostToDevice, c->copy));
         slots_out[i] = dst;
@@ -462,6 +481,106 @@ extern "C" int ds_recipe_group_cold(ColdStream *c, const Job *jobs, int nj, cons
             int slot = int((c->next - 1 - unsigned(i)) % unsigned(c->ring_slots));
             CHECK(cudaEventRecord(c->slot_free[slot], c->stream));
         }
+    }
+    CHECK(cudaEventRecord(c->done, c->stream));
+    CHECK(cudaStreamWaitEvent(ds_stream(), c->done, 0));
+    group.joined();
+    return 0;
+}
+
+// ---- `WW_COLD_PREFETCH_LAYERS` (docs/notes/cold-prefetch-copy-hide-2026-12-17.md) -------------------------
+// The host owns slot choice on this path (src/moe/cold_prefetch.rs): every call names its ring slots, so a slot a
+// prefetch reserved for a later layer is never handed out by the round-robin cursor of ds_cold_stage. The three
+// calls copy the same pinned bytes into the same kind of slot and launch the same group as ds_cold_stage +
+// ds_recipe_group_cold; only the slot and the events differ.
+
+static int cold_slot_ok(const ColdStream *c, const int *slots, int n) {
+    if (!c || !c->ring || n <= 0 || !slots) return 0;
+    for (int i = 0; i < n; ++i) if (slots[i] < 0 || slots[i] >= c->ring_slots) return 0;
+    return 1;
+}
+
+static cudaError_t cold_pf_init(ColdStream *c) {
+    if (c->pf) return cudaSuccess;
+    cudaError_t rc = ds_create_stream(&c->pf, cudaStreamNonBlocking);
+    if (rc == cudaSuccess) rc = cudaEventCreateWithFlags(&c->pf_start, cudaEventDisableTiming);
+    for (int t = 0; rc == cudaSuccess && t < ColdStream::PF_TAGS; ++t)
+        rc = cudaEventCreateWithFlags(&c->pf_ev[t], cudaEventDisableTiming);
+    if (rc == cudaSuccess) c->slot_pf_tag.assign(c->ring_slots, -1);
+    return rc;
+}
+
+// Prefetch n pinned experts into the given ring slots on the prefetch stream, after the work queued so far on
+// the current device's legacy stream (the caller is at a layer's attention start), then record pf_ev[tag].
+// slots_out gets the device pointers. Current device must be c->device.
+extern "C" int ds_cold_prefetch(ColdStream *c, const void *const *pinned, const int *slots, int n, int tag,
+                                void **slots_out) {
+    if (!cold_slot_ok(c, slots, n) || !pinned || !slots_out || tag < 0 || tag >= ColdStream::PF_TAGS)
+        return int(cudaErrorInvalidValue);
+    if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
+    CHECK(cold_pf_init(c));
+    CHECK(cudaEventRecord(c->pf_start, ds_stream()));
+    CHECK(cudaStreamWaitEvent(c->pf, c->pf_start, 0));
+    for (int i = 0; i < n; ++i) {
+        const int slot = slots[i];
+        if (c->slot_used[slot]) CHECK(cudaStreamWaitEvent(c->pf, c->slot_free[slot], 0));
+        // An unconsumed earlier prefetch into the same slot ran on this stream: ordered already.
+        char *dst = c->ring + size_t(slot) * FULL_SLOT_BYTES;
+        CHECK(cudaMemcpyAsync(dst, pinned[i], FULL_SLOT_BYTES, cudaMemcpyHostToDevice, c->pf));
+        slots_out[i] = dst;
+        c->slot_used[slot] = 1;
+        c->slot_pf_tag[slot] = static_cast<signed char>(tag);
+    }
+    CHECK(cudaEventRecord(c->pf_ev[tag], c->pf));
+    return 0;
+}
+
+// Late uploads into host-chosen slots on the copy stream (as ds_cold_stage), then record `copied`.
+extern "C" int ds_cold_copy_slots(ColdStream *c, const void *const *pinned, const int *slots, int n,
+                                  void **slots_out) {
+    if (!cold_slot_ok(c, slots, n) || !pinned || !slots_out) return int(cudaErrorInvalidValue);
+    if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
+    for (int i = 0; i < n; ++i) {
+        const int slot = slots[i];
+        if (c->slot_used[slot]) CHECK(cudaStreamWaitEvent(c->copy, c->slot_free[slot], 0));
+        if (!c->slot_pf_tag.empty() && c->slot_pf_tag[slot] >= 0) {
+            CHECK(cudaStreamWaitEvent(c->copy, c->pf_ev[c->slot_pf_tag[slot]], 0));
+            c->slot_pf_tag[slot] = -1;
+        }
+        char *dst = c->ring + size_t(slot) * FULL_SLOT_BYTES;
+        CHECK(cudaMemcpyAsync(dst, pinned[i], FULL_SLOT_BYTES, cudaMemcpyHostToDevice, c->copy));
+        slots_out[i] = dst;
+        c->slot_used[slot] = 1;
+    }
+    CHECK(cudaEventRecord(c->copied, c->copy));
+    return 0;
+}
+
+// ds_recipe_group_cold for a batch whose experts sit in the named slots: waits for the late copies (`copied`,
+// when wait_copied) and for the prefetch batches in pf_mask (bit t = pf_ev[t]), runs the same group, then
+// releases exactly those slots.
+extern "C" int ds_recipe_group_cold_slots(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
+                                          const void *x, int x_half, float *weighted, int max_ctas,
+                                          const int *slots, int nslots, int wait_copied, unsigned pf_mask) {
+    if (!c || !jobs || !routes || nj <= 0 || rows <= 0 || !cold_slot_ok(c, slots, nslots))
+        return int(cudaErrorInvalidValue);
+    if (pf_mask >> ColdStream::PF_TAGS) return int(cudaErrorInvalidValue);
+    if (pf_mask && !c->pf) return int(cudaErrorInvalidValue);
+    if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
+    if (c->capacity < recipe_bytes<intermediate>(nj, rows)) CHECK(cudaStreamSynchronize(c->stream));
+    CHECK(cudaEventRecord(c->ready, ds_stream()));
+    CHECK(cudaStreamWaitEvent(c->stream, c->ready, 0));
+    if (wait_copied) CHECK(cudaStreamWaitEvent(c->stream, c->copied, 0));
+    for (int t = 0; t < ColdStream::PF_TAGS; ++t)
+        if (pf_mask & (1u << t)) CHECK(cudaStreamWaitEvent(c->stream, c->pf_ev[t], 0));
+    PendingRecipeWork group{c->stream, "cold recipe kernels"};
+    int status = recipe_group<intermediate>(&c->scratch, &c->capacity, jobs, nj, routes, rows, x, x_half, weighted,
+                                            c->stream, max_ctas);
+    if (status) return status;
+    for (int i = 0; i < nslots; ++i) {
+        CHECK(cudaEventRecord(c->slot_free[slots[i]], c->stream));
+        // The kernels above waited for the prefetch: the slot's next writer needs only slot_free.
+        if (!c->slot_pf_tag.empty()) c->slot_pf_tag[slots[i]] = -1;
     }
     CHECK(cudaEventRecord(c->done, c->stream));
     CHECK(cudaStreamWaitEvent(ds_stream(), c->done, 0));

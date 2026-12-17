@@ -721,6 +721,9 @@ pub(crate) static PREFIX_CHECKSUM: Override = Override::new();
 pub(crate) static AGENT_TEXT_CACHE_MIB: Override = Override::new();
 /// `WW_COLD_RESIDENT_FIRST`: 0 off, 1 on, 2 probe (src/moe.rs).
 pub(crate) static COLD_RESIDENT_FIRST: Override = Override::new();
+/// `WW_COLD_PREFETCH_LAYERS`: the lead in layers, 0 = off (src/moe/cold_prefetch.rs; read per prompt layer and
+/// per cold batch).
+pub(crate) static COLD_PREFETCH_LAYERS: Override = Override::new();
 /// `WW_PDL`: 0 off, 1 on, 2 check (`pdl-check` builds only; src/pdl.rs; read once per decode step).
 pub(crate) static PDL: Override = Override::new();
 /// `WW_DECODE_FUSE`: the group mask (1 prep, 2 hop, 4 entry; src/decode_fuse.rs; read once per decode step).
@@ -902,7 +905,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 103] = [
+pub(crate) static FLAGS: [Flag; 104] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1291,6 +1294,13 @@ pub(crate) static FLAGS: [Flag; 103] = [
     Flag { name: "WW_MOE_CACHE_ADAPTIVE_RESERVE_MIB", accepts: "whole MiB in 0..=65536",
            valid: crate::moe::adaptive_cap_valid_reserve_mib, encode: crate::moe::adaptive_cap_encode_reserve_mib,
            target: Target::Cell(&MOE_CACHE_ADAPTIVE_RESERVE_MIB), idle_only: false },
+    // Cold prefetch (docs/notes/cold-prefetch-copy-hide-2026-12-17.md): read at each prompt layer's attention
+    // start and per cold batch; a chunk is one engine call, so it sees one value. Moves only when cold experts
+    // are uploaded into the (boot-allocated) ring: same bytes, same kernels, same batches. Pending prefetches of a
+    // switched-off chunk are never read and their slots are reused in stream order (native slot_pf_tag).
+    Flag { name: "WW_COLD_PREFETCH_LAYERS", accepts: "0, 1 or 2",
+           valid: crate::moe::cold_prefetch::valid, encode: crate::moe::cold_prefetch::encode,
+           target: Target::Cell(&COLD_PREFETCH_LAYERS), idle_only: false },
     // Transient floor (docs/notes/transient-headroom-2026-12-15.md): read at
     // each transient allocation and prompt chunk; residency only (which
     // experts sit in VRAM, not how any is computed), so sessions may be

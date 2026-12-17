@@ -293,6 +293,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_PREFIX_SHARE_WINDOW_MS", &["1", "2000", "4097", "60000"]),
         ("WW_PREFIX_SHARE_MIN_TOKENS", &["1", "4096", "4097", "524288"]),
         ("WW_COLD_RESIDENT_FIRST", &["0", "1", "probe"]),
+        ("WW_COLD_PREFETCH_LAYERS", &["0", "1", "2"]),
         // `check` only in `pdl-check` builds (src/pdl.rs `CHECK_BUILT`; refused otherwise, see the PDL test below).
         ("WW_PDL", if crate::pdl::CHECK_BUILT { &["0", "1", "check"][..] } else { &["0", "1"][..] }),
         ("WW_DECODE_FUSE", &["prep", "hop", "entry", "prep,hop", "hop,entry", "prep,hop,entry", "entry,prep"]),
@@ -554,7 +555,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &IDLE_TOOL_PREFILL_MAX_TOKENS, &PROMPT_LOOKUP, &LOOKUP_K, &ADAPTIVE_LOOKUP, &OUTPUT_LOOKUP,
         &C1_OUTPUT_CONSENSUS, &EXTEND_REPETITION, &HEAD_PARALLEL_PREFILL, &HEAD_PARALLEL_MIXED, &PREFIX_SHARE,
         &PREFIX_SHARE_WINDOW_MS, &PREFIX_SHARE_MIN_TOKENS,
-        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &COLD_RESIDENT_FIRST, &FETCH_EARLY, &FETCH_LATE_ONE,
+        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &COLD_RESIDENT_FIRST, &COLD_PREFETCH_LAYERS, &FETCH_EARLY, &FETCH_LATE_ONE,
         &IDLE_OWN_OUTPUT, &IDLE_OWN_OUTPUT_MAX_ROWS, &PREFIX_OWN_OUTPUT_KV,
         &IDLE_OWN_OUTPUT_FIRST, &IDLE_OWN_OUTPUT_STEP_ROWS, &IDLE_OWN_OUTPUT_RAM_WATERMARK, &PDL, &DECODE_FUSE,
         &EXPERT_BALANCE, &EXPERT_BALANCE_BIAS, &EXPERT_BALANCE_TIMING, &DECODE_GRAPH, &RESIDENT_DISPATCH,
@@ -1467,6 +1468,29 @@ fn transient_floor_switches_at_runtime() {
     assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!(now(), boot);
     assert_eq!(TRANSIENT_FLOOR_MIB.get(), None);
+}
+
+/// `WW_COLD_PREFETCH_LAYERS` reaches its reader (src/moe/cold_prefetch.rs `lead`) as the boot parse would, with
+/// sessions resident (not idle-only); unset = off; a reset returns to the boot value; invalid values are refused.
+#[test]
+fn cold_prefetch_switches_at_runtime() {
+    use crate::moe::cold_prefetch::lead as now;
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let boot = now();
+    assert!(matches!(adopt_global(&[("WW_COLD_PREFETCH_LAYERS", "1")], true), Outcome::Applied { .. }), "not idle-only");
+    assert_eq!(now(), 1);
+    assert_eq!(COLD_PREFETCH_LAYERS.get(), Some(1));
+    assert!(matches!(adopt_global(&[("WW_COLD_PREFETCH_LAYERS", "2")], true), Outcome::Applied { .. }));
+    assert_eq!(now(), 2);
+    assert!(matches!(adopt_global(&[("WW_COLD_PREFETCH_LAYERS", "")], false), Outcome::Applied { .. }));
+    assert_eq!(now(), 0, "unset = off");
+    for bad in ["3", "-1", "01", "on", " 1"] {
+        let e = global().parse(&set(&[("WW_COLD_PREFETCH_LAYERS", bad)])).unwrap_err();
+        assert!(e.starts_with(&format!("WW_COLD_PREFETCH_LAYERS={bad:?} is invalid")), "{e}");
+    }
+    assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(now(), boot);
+    assert_eq!(COLD_PREFETCH_LAYERS.get(), None);
 }
 
 // ---- docs/notes/burst-ttft-and-share-extents-2026-12-13.md ----------------

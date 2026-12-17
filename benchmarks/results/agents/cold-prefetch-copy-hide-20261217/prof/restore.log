@@ -1,0 +1,12 @@
+2026-12-17T13:23:07-08:00 stop_production: stopping white-whale; session marker /tmp/ww-cpf/prof/production-stopped
+2026-12-17T13:25:22-08:00 prof.sh 1777944: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-17T13:25:22-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T13:26:38-08:00 prof.sh 1777944: restore outcome: production running
+2026-12-17T13:26:38-08:00 prof.sh 1777944: post-check production: up

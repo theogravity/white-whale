@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod adaptive_cap;
+pub(crate) mod cold_prefetch;
 mod balance;
 mod dispatch;
 mod draft_pinned;
@@ -308,6 +309,41 @@ unsafe extern "C" {
         pinned: *const *const c_void,
         n: i32,
         slots_out: *mut *mut c_void,
+    ) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_cold_ring_slots(stream: *const c_void) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_cold_prefetch(
+        stream: *mut c_void,
+        pinned: *const *const c_void,
+        slots: *const i32,
+        n: i32,
+        tag: i32,
+        slots_out: *mut *mut c_void,
+    ) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_cold_copy_slots(
+        stream: *mut c_void,
+        pinned: *const *const c_void,
+        slots: *const i32,
+        n: i32,
+        slots_out: *mut *mut c_void,
+    ) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_recipe_group_cold_slots(
+        stream: *mut c_void,
+        jobs: *const Job,
+        n_jobs: i32,
+        routes: *const RoutedRow,
+        rows: i32,
+        x: *const c_void,
+        x_half: i32,
+        weighted: *mut f32,
+        max_ctas: i32,
+        slots: *const i32,
+        n_slots: i32,
+        wait_copied: i32,
+        pf_mask: u32,
     ) -> i32;
     fn ds_moe_stage_full_begin(state: *mut *mut c_void, slab: *mut *mut u8) -> i32;
     fn ds_moe_stage_full_fill(slab: *mut u8, parts: *const *const c_void, piece: i32, pieces: i32);
@@ -1786,6 +1822,8 @@ struct DeviceCache {
     full_uploads: *mut c_void,
     // Side stream (+ its own scratch) for the pinned cold experts of prompt groups.
     cold_stream: *mut c_void,
+    // `WW_COLD_PREFETCH_LAYERS`: the host side of the cold ring (reserved slots, history).
+    cold_prefetch: cold_prefetch::State,
     // `WW_CPU_EXPERTS`: cold experts being copied into slots on a side
     // stream while the CPU serves them (key, slot, completion event).
     promote_stream: *mut c_void,
@@ -1884,6 +1922,7 @@ impl DeviceCache {
             upload_workspace: ptr::null_mut(),
             full_uploads: ptr::null_mut(),
             cold_stream: ptr::null_mut(),
+            cold_prefetch: cold_prefetch::State::default(),
             promote_stream: ptr::null_mut(),
             promoting: Vec::new(),
             look_host: 0,
@@ -2240,6 +2279,92 @@ impl DeviceCache {
         self.allocation("cold-scratch", bytes, group_start, || unsafe {
             ds_cold_scratch_prepare(stream, bytes)
         })
+    }
+
+    /// `WW_COLD_PREFETCH_LAYERS`: ring slots for one cold batch of `layer` (`issue_cold_ring`). Experts a
+    /// prefetch uploaded keep their reserved slot; the rest are copied now into unreserved slots on the copy
+    /// stream, as `ds_cold_stage` does. `slots_out` gets the device addresses. Every slot stays reserved until the
+    /// caller launched the group (`cold_prefetch::State::release`).
+    #[cfg(feature = "recipe-prefill")]
+    fn place_cold(
+        &mut self,
+        layer: Option<usize>,
+        pinned: &[*const c_void],
+        slots_out: &mut [*mut c_void],
+    ) -> Result<ColdPlaced> {
+        cold_prefetch::note_on();
+        let ring = unsafe { ds_cold_ring_slots(self.cold_stream) }.max(0) as usize;
+        let mut slots = vec![0i32; pinned.len()];
+        let mut mask = 0u32;
+        let mut late = Vec::new();
+        let mut held = Vec::new();
+        for (i, p) in pinned.iter().enumerate() {
+            match layer.and_then(|l| self.cold_prefetch.take_hit(l, *p as usize)) {
+                Some(hit) => {
+                    slots[i] = hit.slot as i32;
+                    slots_out[i] = hit.ptr as *mut c_void;
+                    mask |= 1 << hit.tag;
+                    held.push(hit.slot);
+                }
+                None => late.push(i),
+            }
+        }
+        if !late.is_empty() {
+            let got = self.cold_prefetch.alloc_late(late.len(), layer, ring);
+            held.extend_from_slice(&got);
+            if got.len() != late.len() {
+                self.cold_prefetch.release(&held);
+                bail!("cold ring: {} late experts, {} free slots of {ring}", late.len(), got.len());
+            }
+            let lp: Vec<*const c_void> = late.iter().map(|&i| pinned[i]).collect();
+            let ls: Vec<i32> = got.iter().map(|&s| s as i32).collect();
+            let mut lo = vec![ptr::null_mut(); late.len()];
+            let rc = unsafe {
+                ds_cold_copy_slots(self.cold_stream, lp.as_ptr(), ls.as_ptr(), late.len() as i32, lo.as_mut_ptr())
+            };
+            if rc != 0 {
+                self.cold_prefetch.release(&held);
+                return Err(cuda(rc).unwrap_err());
+            }
+            for (k, &i) in late.iter().enumerate() {
+                slots[i] = ls[k];
+                slots_out[i] = lo[k];
+            }
+        }
+        Ok(ColdPlaced { slots, late: !late.is_empty(), mask })
+    }
+
+    /// `WW_COLD_PREFETCH_LAYERS`: prefetch the predicted cold sets of `targets` on the prefetch stream, after the
+    /// work queued so far on this device's legacy stream. Current device must be this one.
+    #[cfg(feature = "recipe-prefill")]
+    fn prefetch_cold(&mut self, targets: &[usize]) -> Result<()> {
+        if self.cold_stream.is_null() {
+            return Ok(());
+        }
+        let ring = unsafe { ds_cold_ring_slots(self.cold_stream) }.max(0) as usize;
+        for &t in targets {
+            let Some((tag, pairs)) = self.cold_prefetch.plan(t, ring) else { continue };
+            let pinned: Vec<*const c_void> = pairs.iter().map(|&(p, _)| p as *const c_void).collect();
+            let slots: Vec<i32> = pairs.iter().map(|&(_, s)| s as i32).collect();
+            let mut out = vec![ptr::null_mut(); pairs.len()];
+            let rc = unsafe {
+                ds_cold_prefetch(
+                    self.cold_stream,
+                    pinned.as_ptr(),
+                    slots.as_ptr(),
+                    pairs.len() as i32,
+                    tag as i32,
+                    out.as_mut_ptr(),
+                )
+            };
+            if rc != 0 {
+                self.cold_prefetch.abandon(&pairs);
+                return cuda(rc);
+            }
+            let ptrs: Vec<usize> = out.iter().map(|&p| p as usize).collect();
+            self.cold_prefetch.commit(t, tag, &pairs, &ptrs);
+        }
+        Ok(())
     }
 
     fn ensure_resident_scratch(&mut self, rows: usize) -> Result<()> {
@@ -4257,6 +4382,124 @@ fn forward_prompt_device<const E: usize, const K: usize>(
     Ok(shared_out)
 }
 
+/// Issue a wide prompt group's ring experts (pinned host copies, with their jobs and rows): batches of at most a
+/// ring's worth, each DMA'd into ring slots, then run as one S8B group from VRAM on the device's cold side stream;
+/// the next batch's copies overlap this batch's kernels. `WW_COLD_PREFETCH_LAYERS` (lead > 0, backbone layers):
+/// an expert a prefetch already uploaded is read from its reserved slot (`cold_prefetch`), the rest are copied as
+/// before into host-chosen slots; same batches, same kernels, same bytes.
+fn issue_cold_ring(
+    device: &mut DeviceCache,
+    layer: Layer,
+    ring: &[(usize, Vec<Job>, Vec<RoutedRow>)],
+    x: *const c_void,
+    x_half: i32,
+    out: *mut f32,
+    group_start: u64,
+) -> Result<()> {
+    device.ensure_cold_stream(group_start)?;
+    let backbone = match layer {
+        Layer::Backbone(l) => Some(l),
+        Layer::Draft(_) => None,
+    };
+    let prefetch = cold_prefetch::lead() > 0 && backbone.is_some();
+    for batch in ring.chunks(cold_ring() as usize) {
+        let pinned: Vec<*const c_void> =
+            batch.iter().map(|(p, _, _)| *p as *const c_void).collect();
+        let mut slots: Vec<*mut c_void> = vec![ptr::null_mut(); batch.len()];
+        #[cfg(feature = "recipe-prefill")]
+        let mut placed: Option<ColdPlaced> = None;
+        #[cfg(feature = "recipe-prefill")]
+        if prefetch {
+            placed = Some(device.place_cold(backbone, &pinned, &mut slots)?);
+        }
+        #[cfg(not(feature = "recipe-prefill"))]
+        let _ = prefetch;
+        #[cfg(feature = "recipe-prefill")]
+        let staged_here = placed.is_none();
+        #[cfg(not(feature = "recipe-prefill"))]
+        let staged_here = true;
+        if staged_here {
+            cuda(unsafe {
+                ds_cold_stage(
+                    device.cold_stream,
+                    pinned.as_ptr(),
+                    batch.len() as i32,
+                    slots.as_mut_ptr(),
+                )
+            })?;
+        }
+        let mut bjobs = Vec::new();
+        let mut brows = Vec::new();
+        for ((_, ejobs, erows), slot) in batch.iter().zip(&slots) {
+            let base = brows.len() as i32;
+            let slot = *slot as usize;
+            bjobs.extend(ejobs.iter().map(|j| Job {
+                expert: slot,
+                begin: j.begin + base,
+                count: j.count,
+            }));
+            brows.extend(erows.iter().map(|r| RoutedRow { expert: slot, ..*r }));
+        }
+        #[cfg(feature = "recipe-prefill")]
+        if let Some(placed) = placed {
+            let result = device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start).and_then(|()| {
+                cuda(unsafe {
+                    ds_recipe_group_cold_slots(
+                        device.cold_stream,
+                        bjobs.as_ptr(),
+                        bjobs.len() as i32,
+                        brows.as_ptr(),
+                        brows.len() as i32,
+                        x,
+                        x_half,
+                        out,
+                        cold_ctas(),
+                        placed.slots.as_ptr(),
+                        placed.slots.len() as i32,
+                        i32::from(placed.late),
+                        placed.mask,
+                    )
+                })
+            });
+            let held: Vec<usize> = placed.slots.iter().map(|&s| s as usize).collect();
+            device.cold_prefetch.release(&held);
+            if let Some(l) = backbone {
+                for p in &pinned {
+                    device.cold_prefetch.record(l, *p as usize);
+                }
+            }
+            result?;
+            continue;
+        }
+        #[cfg(feature = "recipe-prefill")]
+        device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start)?;
+        cuda(unsafe {
+            ds_recipe_group_cold(
+                device.cold_stream,
+                bjobs.as_ptr(),
+                bjobs.len() as i32,
+                brows.as_ptr(),
+                brows.len() as i32,
+                x,
+                x_half,
+                out,
+                cold_ctas(),
+                batch.len() as i32,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// Where one cold batch's experts sit (`DeviceCache::place_cold`): ring slot per expert, whether any was copied
+/// late (the group waits `copied`) and the prefetch events it waits for.
+#[cfg(feature = "recipe-prefill")]
+struct ColdPlaced {
+    slots: Vec<i32>,
+    late: bool,
+    mask: u32,
+}
+
 /// Run device-built cold rows (expert-major, token-ascending, outputs already
 /// assigned) the way `run_group` runs its cold experts: pinned plan copies go
 /// through the ring on the side stream; anything else is uploaded and run as
@@ -4320,48 +4563,7 @@ fn launch_cold_rows(
         begin += count;
     }
     if !ring.is_empty() {
-        device.ensure_cold_stream(group_start)?;
-        for batch in ring.chunks(cold_ring() as usize) {
-            let pinned: Vec<*const c_void> =
-                batch.iter().map(|(p, _, _)| *p as *const c_void).collect();
-            let mut slots: Vec<*mut c_void> = vec![ptr::null_mut(); batch.len()];
-            cuda(unsafe {
-                ds_cold_stage(
-                    device.cold_stream,
-                    pinned.as_ptr(),
-                    batch.len() as i32,
-                    slots.as_mut_ptr(),
-                )
-            })?;
-            let mut bjobs = Vec::new();
-            let mut brows = Vec::new();
-            for ((_, ejobs, erows), slot) in batch.iter().zip(&slots) {
-                let base = brows.len() as i32;
-                let slot = *slot as usize;
-                bjobs.extend(ejobs.iter().map(|j| Job {
-                    expert: slot,
-                    begin: j.begin + base,
-                    count: j.count,
-                }));
-                brows.extend(erows.iter().map(|r| RoutedRow { expert: slot, ..*r }));
-            }
-            #[cfg(feature = "recipe-prefill")]
-            device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start)?;
-            cuda(unsafe {
-                ds_recipe_group_cold(
-                    device.cold_stream,
-                    bjobs.as_ptr(),
-                    bjobs.len() as i32,
-                    brows.as_ptr(),
-                    brows.len() as i32,
-                    x,
-                    x_half,
-                    out,
-                    cold_ctas(),
-                    batch.len() as i32,
-                )
-            })?;
-        }
+        issue_cold_ring(device, layer, &ring, x, x_half, out, group_start)?;
     }
     if !jobs.is_empty() {
         #[cfg(feature = "recipe-prefill")]
@@ -4470,6 +4672,55 @@ fn parities(rt: &Runtime, layer: Layer) -> (i32, i32) {
 fn cold_prompt() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::env::var("WW_COLD_PROMPT").as_deref() == Ok("1"))
+}
+
+/// `WW_COLD_PREFETCH_LAYERS` (docs/notes/cold-prefetch-copy-hide-2026-12-17.md): called at `layer`'s attention
+/// start of a prompt chunk (`batch.rs`). On every device that runs cold prompt groups it starts a new history
+/// generation at layer 0, releases prefetches of layers already done, and prefetches the predicted cold sets of
+/// `cold_prefetch::targets` (`layer + lead`; at layer 0 also `0..lead`) up to `last_wide`, the last layer the
+/// chunk runs at full width. Inert with the flag off, for narrow chunks and with `WW_PROMPT_LANES=2`.
+pub(crate) fn prefetch_cold_layers(rt: &mut Runtime, layer: usize, rows: usize, last_wide: usize) -> Result<()> {
+    let lead = cold_prefetch::lead();
+    if lead == 0
+        || !rt.target_prefill
+        || rows < cold_prefetch::MIN_ROWS
+        || !cold_prompt()
+        || cold_experts().is_empty()
+        || rt.prompt_lanes_open()
+    {
+        return Ok(());
+    }
+    #[cfg(feature = "recipe-prefill")]
+    {
+        let targets = cold_prefetch::targets(layer, lead, last_wide);
+        let current = rt.device;
+        let mut result = Ok(());
+        for dev in rt.devices {
+            let cache = rt.moe_cache.device(dev)?;
+            if !cache.recipe_prefill {
+                continue;
+            }
+            cold_prefetch::note_on();
+            if layer == 0 {
+                cache.cold_prefetch.begin_chunk();
+            }
+            cache.cold_prefetch.release_before(layer);
+            if targets.is_empty() || cache.cold_stream.is_null() {
+                continue;
+            }
+            result = cuda(unsafe { cudaSetDevice(dev) }).and_then(|()| cache.prefetch_cold(&targets));
+            if result.is_err() {
+                break;
+            }
+        }
+        cuda(unsafe { cudaSetDevice(current) })?;
+        result
+    }
+    #[cfg(not(feature = "recipe-prefill"))]
+    {
+        let _ = (layer, last_wide);
+        Ok(())
+    }
 }
 
 /// `WW_COLD_RESIDENT_FIRST` (docs/notes/turn-ttft-floor-and-own-output-2026-12-11.md
@@ -8457,53 +8708,9 @@ impl Dispatch<'_> {
         device.with_borrowed(borrowed, |device| {
             let _cold_range = crate::runtime::phase::range(c"ep_cold");
             if !cold.is_empty() {
-                device.ensure_cold_stream(group_start)?;
                 let (x_ptr, x_half) = self.input(staged, recipe);
                 let out_ptr = staged.map_or(self.weighted, |p| p.output);
-                // Batches of at most a ring's worth of experts: DMA them into the
-                // ring on the copy stream, then run their S8B group from VRAM on
-                // the side stream; the next batch's copies overlap this batch's kernels.
-                for batch in cold.chunks(cold_ring() as usize) {
-                    let pinned: Vec<*const c_void> =
-                        batch.iter().map(|(p, _, _)| *p as *const c_void).collect();
-                    let mut slots: Vec<*mut c_void> = vec![ptr::null_mut(); batch.len()];
-                    cuda(unsafe {
-                        ds_cold_stage(
-                            device.cold_stream,
-                            pinned.as_ptr(),
-                            batch.len() as i32,
-                            slots.as_mut_ptr(),
-                        )
-                    })?;
-                    let mut bjobs = Vec::new();
-                    let mut brows = Vec::new();
-                    for ((_, ejobs, erows), slot) in batch.iter().zip(&slots) {
-                        let base = brows.len() as i32;
-                        let slot = *slot as usize;
-                        bjobs.extend(ejobs.iter().map(|j| Job {
-                            expert: slot,
-                            begin: j.begin + base,
-                            count: j.count,
-                        }));
-                        brows.extend(erows.iter().map(|r| RoutedRow { expert: slot, ..*r }));
-                    }
-                    #[cfg(feature = "recipe-prefill")]
-                    device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start)?;
-                    cuda(unsafe {
-                        ds_recipe_group_cold(
-                            device.cold_stream,
-                            bjobs.as_ptr(),
-                            bjobs.len() as i32,
-                            brows.as_ptr(),
-                            brows.len() as i32,
-                            x_ptr,
-                            x_half,
-                            out_ptr,
-                            cold_ctas(),
-                            batch.len() as i32,
-                        )
-                    })?;
-                }
+                issue_cold_ring(device, self.layer, &cold, x_ptr, x_half, out_ptr, group_start)?;
                 if jobs.is_empty() {
                     return Ok(());
                 }

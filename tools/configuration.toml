@@ -764,6 +764,16 @@ source = "src/moe.rs"
 doc = "Number of VRAM staging slots per device for cold experts."
 note = "Accepted 1..=2147483647. Other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently)."
 
+[flags.WW_COLD_PREFETCH_LAYERS]
+group = "prefill"
+kind = "enum"
+values = "0, 1, 2"
+default = "0 (off)"
+status = "experimental"
+source = "src/moe/cold_prefetch.rs"
+doc = "Prompt chunks: at each layer's attention start, upload the cold experts predicted for the layer this many layers ahead into the cold ring (WW_COLD_RING) on a second copy stream, so their link time leaves the expert phase. Prediction: the cold experts the same device ran from the ring at that layer in the previous wide chunk (the routes are known only at the layer's router). A predicted expert that gets rows is read from its prefetched slot, one that was not predicted is uploaded at expert time as before, an unused one releases its slot. 0 = off (today's path)."
+note = "0, 1 or 2; other values fail the boot and are refused by /admin/flags (src/moe/cold_prefetch.rs@@pub(crate) fn valid(v: &str) -> bool {@@). Runtime-switchable at any time: read at each prompt layer's attention start and per cold batch, and the ring it uses is allocated as before, so it sizes no memory. Same bytes, same kernels, same batches: bit-identical by construction, so not a prompt-numerics flag. Inert for chunks under 4096 rows, with WW_PROMPT_LANES=2 and without WW_COLD_PROMPT=1. /metrics cold_prefetch: prefetched, hits, late, unused, short, batches. Design and measurements: docs/notes/cold-prefetch-copy-hide-2026-12-17.md."
+
 [flags.WW_COLD_UPLOAD_PINNED]
 group = "experts"
 kind = "bool"
