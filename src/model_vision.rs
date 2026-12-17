@@ -156,3 +156,7 @@ mod tests {
         assert_eq!(mask.host(), Some(&[0, 1, 0][..]));
     }
 }
+
+#[cfg(test)]
+#[path = "model_vision_gpu_tests.rs"]
+mod gpu_tests;

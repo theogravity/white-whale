@@ -8075,6 +8075,53 @@ fn verify_device_build<const E: usize, const K: usize>(
     Ok(())
 }
 
+/// Tests: the router logits and routes of one backbone layer's prompt FFN calls (`arm`, then run a prompt, then
+/// `take`), on every router path of `forward`. Read-backs only while armed; compiled into tests only.
+#[cfg(test)]
+pub(crate) mod route_capture {
+    use super::{Layer, Route};
+    use std::sync::Mutex;
+
+    /// One FFN call: its `batch` rows' router logits (`batch` x experts) and routes as (token, expert, weight).
+    pub(crate) struct Call {
+        pub logits: Vec<f32>,
+        pub routes: Vec<(usize, usize, f32)>,
+        pub batch: usize,
+    }
+    static ARMED: Mutex<Option<usize>> = Mutex::new(None);
+    static CALLS: Mutex<Vec<Call>> = Mutex::new(Vec::new());
+
+    pub(crate) fn arm(layer: Option<usize>) {
+        *ARMED.lock().unwrap() = layer;
+        CALLS.lock().unwrap().clear();
+    }
+    pub(crate) fn take() -> Vec<Call> {
+        std::mem::take(&mut CALLS.lock().unwrap())
+    }
+    pub(super) fn wants(layer: Layer) -> bool {
+        matches!((layer, *ARMED.lock().unwrap()), (Layer::Backbone(l), Some(a)) if l == a)
+    }
+    pub(super) fn record(logits: Vec<f32>, routes: Vec<Route>, batch: usize) {
+        let routes = routes.iter().map(|r| (r.token, r.expert, r.weight)).collect();
+        CALLS.lock().unwrap().push(Call { logits, routes, batch });
+    }
+}
+
+/// The host router with an optional image-row bias, for the GPU tests' reference (src/model_vision_gpu_tests.rs):
+/// (token, expert, weight) per route.
+#[cfg(test)]
+pub(crate) fn host_routes(
+    logits: &[f32],
+    bias: &[f32],
+    image: Option<(&[f32], &[u8])>,
+    batch: usize,
+) -> Result<Vec<(usize, usize, f32)>> {
+    Ok(routes_vl::<EXPERTS, TOP_K>(logits, bias, image, batch, false)?
+        .iter()
+        .map(|r| (r.token, r.expert, r.weight))
+        .collect())
+}
+
 /// `WW_ROUTER_VERIFY=1`: also run the CPU router and log how the GPU routes differ.
 fn router_verify() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -9536,6 +9583,11 @@ fn forward<const E: usize, const K: usize>(
                 packed
             }
         };
+        #[cfg(test)]
+        if route_capture::wants(layer) {
+            let packed_host = rt.to_host(&packed)?;
+            route_capture::record(rt.to_host(&logits)?, routes_from_gpu::<E, K>(&packed_host, batch)?, batch);
+        }
         if device_prompt {
             stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
             let work = peer_work
@@ -9611,6 +9663,10 @@ fn forward<const E: usize, const K: usize>(
     // Every branch above staged it; a path added later still stages before
     // the consumer below looks for the early copy.
     stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
+    #[cfg(test)]
+    if !use_gpu_router && route_capture::wants(layer) {
+        route_capture::record(rt.to_host(&logits)?, routes.clone(), batch);
+    }
     if let Layer::Backbone(index) = layer {
         expert_stats::record(index, routes.iter().map(|r| r.expert), rt.target_prefill);
     }

@@ -9,8 +9,9 @@
 //!   encode (tracked per allocation; the design cap is 512 MiB).
 //! - Arithmetic: `native/vision.cu`; BF16 tensors between operations exactly where the reference stores them.
 //!
-//! Not wired into the prompt path yet (phase V3); the GPU tests in `encoder_tests.rs` drive it.
-#![allow(dead_code)]
+//! The model pins it at boot (`WW_VISION=1`) and runs it from `src/model_vision.rs`: one encode per image span, at the
+//! first prompt chunk that computes a row of the span, and one merge per chunk and span.
+#![allow(dead_code)] // `encode_vit`, `scratch_peak_bytes` and the layout helpers serve the GPU tests
 
 use super::plan::{
     ImagePlan, Preprocessed, SlotType, DOWNSAMPLE, LLM_DIM, PATCH_FEATURES, VIT_DIM, VIT_HEADS, VIT_INTER, VIT_LAYERS,
