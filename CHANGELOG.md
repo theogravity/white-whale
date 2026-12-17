@@ -16,6 +16,41 @@ Outputs at temperature 0 are bit-identical across all images, except for multi-t
 
 Each row of the table leads with the promoted flag or the change; the lines after it give the effect, the identity checks, what else the image brings and the rollback.
 
+## v1.3.0
+
+Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`) once tagged. Production image, workstation
+tag and live validation: to be filled at release (reviewer). Text-only requests are served as in 1.2.0.
+
+- **Image input on the three wires:** OpenAI `image_url`, Responses `input_image` and Anthropic `image` blocks
+  (base64 or URL, in any message and inside tool results) are model input instead of a text placeholder
+  ([API.md, Images](API.md#images)). Sources: `data:` URLs, `http(s)` from any host (the vLLM stack's policy), `file://`
+  under `WW_IMAGE_LOCAL_PATH`.
+- **The model's own encoder:** the pack's 32-layer vision transformer and aligner run on the GPU from weights pinned in
+  host RAM at boot (no resident VRAM); image rows take the routing bias and Engram mask the reference gives them
+  ([design note](docs/notes/vision-design-2026-12-16.md)).
+- **Caching:** the prefix cache keys each image span by the image's SHA-256 and pixel plan; a resent image is restored,
+  not decoded or encoded again. Pixels decode lazily on their own pool (`WW_IMAGE_DECODE_THREADS`).
+- **Errors:** an image that cannot be processed becomes a short text and the request goes on with a warning
+  (`x-white-whale-image-warnings` header, `warnings` field, SSE comments); `WW_IMAGE_ON_ERROR=reject` answers 400 with
+  the image's code and block path. `/metrics` adds `vision`, `request_errors.image` and `requests[].images` /
+  `image_tokens`; `white-whale top` shows them ([dashboard](docs/dashboard.md#hardware-panel)).
+- **New settings** (all boot-only, [CONFIGURATION.md, Image input](CONFIGURATION.md#image-input-vision)): `WW_VISION`,
+  `WW_IMAGE_MAX_TOKENS`, `WW_IMAGE_MIN_PIXELS`, `WW_IMAGE_MAX_PIXELS`, `WW_IMAGE_MAX_MIB`, `WW_IMAGE_MAX_PER_REQUEST`,
+  `WW_IMAGE_URL_FETCH`, `WW_IMAGE_URL_DOMAINS`, `WW_IMAGE_FETCH_TIMEOUT_S`, `WW_IMAGE_INTAKE_TIMEOUT_S`,
+  `WW_IMAGE_URL_INSECURE_TLS`, `WW_IMAGE_LOCAL_PATH`, `WW_IMAGE_ON_ERROR`, `WW_IMAGE_DECODE_THREADS`.
+- **Behaviour changes:**
+  - image blocks are no longer `[image omitted: text-only server]` (`WW_VISION=0` restores that);
+  - client text holding `<｜deepseek_image｜>` (or U+FDD0 / U+FDD1) is a 400 `invalid_image_placeholder`, as in the
+    reference encoder; assistant-written text may hold the spelling;
+  - `WW_IMAGE_MAX_MIB` defaults to 256 (vLLM's download cap; it was 0 = off on the feature branch);
+  - image-prefix keys changed once on the feature branch (the security fix made the key pin the pixel plan); text
+    prefixes keep their 1.2.0 keys, so existing prefix tiers stay valid.
+- **Security review** of the image path before release: 2 High, 2 Medium and 7 Low findings, all fixed or resolved,
+  each with its test ([review and resolution](docs/notes/vision-security-review-2026-12-16.md#resolution-2026-12-17)).
+- **Third-party notices** list the `image` and `reqwest` (rustls) crates and the license texts they bring
+  ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- Measured: see benchmarks/reports/vision-20261217.md.
+
 ## v1.2.0
 
 Tool calls: `ghcr.io/theogravity/white-whale:1.2.0` (also `1.2`, `latest`). In production on the workstation as `white-whale:cca4636` since 2026-12-16; verified live on every wire (parallel calls, `parallel_tool_calls: false`, forced named / any / required, unknown forced tool). Agent harnesses such as omp no longer lose a turn to a repeated tool parameter, and their forced-tool features (structured completions, job widgets, memory extraction) now work.
