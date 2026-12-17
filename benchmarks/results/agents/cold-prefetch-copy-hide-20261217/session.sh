@@ -15,6 +15,7 @@ for step in "$@"; do
         x0=$(xid_count)
         ( set -a; . "$REPO/benchmarks/harness/production.env"; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR
           export WW_COLD_PLAN="$REPO/plans/cold-planning-1214.json" WW_PREFIX_TURN_STEPS=0
+          export WW_FLASHINFER_DIR="${WW_FLASHINFER_DIR:-$HOME/.cache/flashinfer-946200de-handoff}"
           cd "$REPO" && env -u SHELLOPTS bash tools/test_gpu.sh cuda_cold_prefetch_matches -- --nocapture ) > "$OUT/G.log" 2>&1
         rc=$?
         log "end G rc=$rc xid $x0 -> $(xid_count); $(grep -E 'cold prefetch lead|test result' "$OUT/G.log" | tr '\n' ' ')"
