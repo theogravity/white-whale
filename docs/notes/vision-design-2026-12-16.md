@@ -1,0 +1,157 @@
+<!-- status: open
+date: 2026-12-16
+conclusion: Design for image input (vision) in White Whale: the pack's 32-layer ViT and aligner run on the layer-0 device from host-pinned weights, image spans carry id 129264 and select the VL routing bias and the Engram mask, the prefix key mixes an image digest. Built by Opus subagents in four phases; the designer reviews each.
+link: ../../benchmarks/experiment-ledger.md#open-items-2026-12-09
+-->
+# Design note: image input (vision) for DeepSeek V4.1 Flash (2026-12-16)
+
+What the engine must do to accept images on its three API wires and run them through the model's own vision
+encoder, and how the work is split into reviewable implementation phases. Read this before touching anything under
+`src/vision/`, the image paths of `src/chat.rs` and `src/api.rs`, or the routing, Engram and prefix-key changes below.
+
+## 1. Today
+
+| Fact | Where |
+|---|---|
+| The engine is text-only: every `image`, `image_url` and `input_image` block becomes the text `[image omitted: text-only server]` | `src/chat.rs` `substitute`, `responses_text` |
+| The 1214 pack ships the vision tower unquantized: 266 `vision.*`, `aligner.*`, `image_*` tensors, all BF16, 926 MiB (safetensors headers, read 2026-12-16) | `/mnt/models/dsv41-flash-1214-exl3/model.safetensors.index.json` |
+| Every MoE layer also ships `ffn.gate.bias_vl` (the routing bias for image tokens); the engine uploads only `ffn.gate.bias` | `src/moe.rs`, `src/moe/tp2.rs` |
+| LiteLLM marks the White Whale routes `supports_vision: false`; the vLLM routes `true` | `~/llm/lite-llm/litellm_config.yaml` |
+| The reference implementation of the whole image path is in the pack | `inference/image_processor.py`, `inference/vision.py`, `inference/model.py`, `encoding/encoding.py` |
+
+## 2. What the reference does
+
+The pack's reference code is the specification. Every rule below names its source.
+
+| Step | Rule | Source |
+|---|---|---|
+| Content blocks | `image_url` (OpenAI) and `image` (Anthropic, `source.data` base64 or `source.url`) blocks, also nested in `tool_result` content, become one placeholder `<｜deepseek_image｜>` each, in prompt order; the literal placeholder string inside any text field is an error | `encoding.py` `_process_image_blocks`, `_validate_no_image_sp_tokens` |
+| Placeholder | The placeholder is a control token, id 129264 (`image_token_id` in `config.json`); the test fixture renders it as `\n\n<｜deepseek_image｜>\n\n` between the neighbouring text blocks (the usual `\n\n` block join) | `encoding/tests/test_output_5.txt` |
+| Resize plan | `patch_size` 14, `downsample_ratio` 3, `max_image_tokens` 1024, `min_pixels` 295936 (544²), `max_wh_ratio` null. Images under `min_pixels` are scaled up; sizes round up to the patch; `safe_resize` shrinks until `n_llm_h × (n_llm_w + 1) + 2 ≤ 1024` | `image_processor.py` `plan_image_grid`, `safe_resize`, `solve_resize_ratio` |
+| Pixels | `convert("RGB")`, `ImageOps.pad` to the planned size with grey `(127,127,127)` (bicubic, centred), then `(x/255 − 0.5)/0.5` in BF16, cut into `n_vit_h × n_vit_w` patches of `3×14×14` | `image_processor.py` `load_image` |
+| Token span | `[IMAGE_START] + ([IMAGE] × n_llm_w + [IMAGE_NEW_LINE]) × n_llm_h + [IMAGE_END]`; every position carries id 129264; the type decides the embedding | `image_processor.py` module docstring, `image_token_types` |
+| ViT | Patch embed (linear 588→1024 with bias), 32 pre-norm blocks (RMSNorm eps 1e-6 in F32; QKV linear with bias; 2-D RoPE on q and k, theta 10000, rope dim 32; full bidirectional SDPA, 16 heads of 64; output linear with bias; SwiGLU MLP 1024→2×2816→1024 without bias), final RMSNorm | `vision.py` |
+| Aligner | Pad the `n_vit_h × n_vit_w × 1024` map to multiples of 3, unfold 3×3 blocks (9216 features per LLM token, reading order), linear 9216→5120 + GELU + linear 5120→5120, both with bias | `vision.py` `Aligner` |
+| Merge | IMAGE positions take the aligner rows in order; START, END and NEW_LINE take the learned vectors `image_start`, `image_end`, `image_newline` (BF16 [5120]) | `model.py` `merge_image_embeddings` |
+| Routing | For rows inside an image span the gate adds `bias_vl` instead of `bias` to the scores before top-k; the weights still come from the raw scores | `model.py` `Gate.forward` |
+| Engram | Image tokens are DEAD in the n-gram hash: a window that reaches one is padded from that lookback on; the Engram gate of an image row is 0 (the row passes through untouched) | `engram.py` `NgramHashState.forward`, `model.py` `Engram.forward` |
+| Drafter | The DSpark MTP path embeds the raw ids: image positions get the embedding of id 129264, nothing else | `model.py` `forward_spec` |
+| Chunking | The reference asserts that image spans lie in the first prefill chunk; the engine must not (its chunks are 12288 tokens and a span may straddle one) | `model.py` `Model.forward` |
+
+## 3. Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Image mask | A row is an image row exactly when its id is 129264. Ordinary text can never produce that id: the `plain` tokenizer has no added vocabulary, and the literal placeholder in any text field is a 400 | One source of truth for routing, Engram and merge; no parallel type array to keep in step |
+| Where the encoder runs | On the device of layer 0 of the chunk being embedded (`lane_start`), on the lane's stream, before the token-embedding gather | The merged rows are needed exactly there; TP2 layer staging moves `h` to the peer at layer 20 as today |
+| Encoder weights | Pinned in host RAM at boot (926 MiB), streamed per block to a double-buffered device staging area (two blocks, about 58 MiB) | Zero resident VRAM: decode headroom is tuned to the MiB (`WW_MOE_HEADROOM_MIB` 1536) and the expert cache is symmetric across ranks, so a resident copy on one rank would cost both ranks a GiB of slots. Estimate: 926 MiB over pinned PCIe 5 ≈ 20–40 ms per image, overlapped with the block before it |
+| Attention scratch | Online-softmax (flash-style) kernel, head dim 64, bidirectional, BF16 in, F32 accumulate; no n² score matrix for n > 2048 | Up to 9216 patches per image: a materialised score matrix is 340 MiB per head |
+| GEMMs | cuBLAS through the runtime's dense context (`ds_gemm` family), BF16 weights, F32 accumulate | Already linked; the ViT is dense |
+| Straddling chunks | The encoder runs when the first chunk that computes a row of the span starts; the aligner output (≤ 10 MiB per image) stays on the host in the session until the span's last row is computed; a span whose rows are all restored from the prefix tier is never encoded | Lazy and chunk-agnostic; restores stay free |
+| Merge kernel | One scatter per chunk: IMAGE rows from the aligner output, START/END/NEW_LINE rows from the three learned vectors, written to all four hyper-connection copies in the chunk's `h` layout (F32 or `WW_H_BF16`) | Mirrors `ds_hc_broadcast` |
+| Routing bias | Prompt-chunk gate paths (GPU router, host router, TP2 shards) take a per-row image mask and pick `bias_vl` for masked rows; decode paths are unchanged (a sampled 129264 is treated as text) | The reference's `torch.where`; decode never sees an image row in practice |
+| Engram | `gather_at`: an id 129264 at any lookback pads that lookback and every later one (sticky, like a position before 0 today); `EngramRows::apply`: rows whose own id is 129264 get gate 0 | Matches `NgramHashState` DEAD and the gate mask |
+| Prefix key | `keys_at` mixes `b"image v1"`, `VISION_EPOCH` (u32, 1), the SHA-256 of the raw image bytes and the grid `(n_llm_h, n_llm_w)` into the running hash when the cursor reaches a span start | Two different images with the same grid have the same ids; the digest separates them. `PROMPT_PATH_EPOCH` stays 2: text-only keys do not change |
+| Drafter and lookup | Unchanged: the drafter embeds id 129264 at image rows (the reference does the same); prompt lookup may propose it and verification rejects or accepts it like any id | Fidelity to the reference, no new path |
+| Token count | `/v1/messages/count_tokens` and the context-overflow check count the expanded span (grid from the image header only; no full decode) | Clients budget by the same number the prompt uses |
+| Remote URLs | `http(s)` image URLs are a 400 unless `WW_IMAGE_URL_FETCH=1` (then a 30 s fetch with the size limit) | A server that fetches arbitrary URLs is an SSRF surface; Claude Code and omp send base64 |
+| Limits | `WW_IMAGE_MAX_PER_REQUEST` (default 64), `WW_IMAGE_MAX_MIB` (default 20, raw bytes per image), decoded pixel cap 50 MP (constant) | Bound memory and time per request |
+| Formats | What the `image` crate decodes with its default features (PNG, JPEG, GIF first frame, WebP, BMP); the bytes are sniffed, `media_type` is advisory | Matches what clients send |
+| Switch | `WW_VISION` (default `1`); `0` keeps today's text placeholder and skips the weight pin | Portability: a host without the RAM or without the vision tensors can still serve text |
+| Roles | Image blocks are accepted in user, tool-result and assistant history messages alike, each as one placeholder in prompt order | The reference encoder processes every message's blocks the same way (`process_image_messages`) |
+
+## 4. Components
+
+Each unit has one purpose and a narrow interface. New code lives in `src/vision/` and `native/vision.cu`.
+
+| Unit | Does | Interface | Depends on |
+|---|---|---|---|
+| `src/vision/plan.rs` | The grid math: `plan(width, height) -> ImagePlan { best_w, best_h, n_vit_h, n_vit_w, n_llm_h, n_llm_w }`, `ImagePlan::tokens()`, `ImagePlan::types() -> impl Iterator<Item = SlotType>` | Pure functions; constants from §2 | nothing |
+| `src/vision/decode.rs` | Bytes → `Preprocessed { patches: Vec<bf16> (n_vit × 588), plan, digest }`: sniff, decode, RGB, pad (bicubic, grey), normalise, patchify; header-only `dimensions(bytes)` for counting | `image` crate | `plan.rs` |
+| `src/vision/intake.rs` | `ImageRecord` from a content block (base64 data, data URL, URL policy, size limits); `ImageSpan { start, len, plan, digest, source: Arc<Preprocessed> }` | serde_json values | `decode.rs` |
+| `src/vision/encoder.rs` | `Encoder::pin(weights) -> Encoder` (host-pinned BF16 tensors, shape-checked); `encode(rt, &Preprocessed) -> Dev` (n_llm_h × n_llm_w rows × 5120, BF16); streaming of blocks; scratch within the cap | runtime dense context, upload stream | `native/vision.cu` |
+| `native/vision.cu` | Kernels: patch-embed layout, RMSNorm (1024, F32 math), 2-D RoPE, bidirectional online-softmax attention, SwiGLU gate, GELU, 3×3 unfold with zero pad, `ds_vision_merge` (scatter rows + delimiters into the four `h` copies, F32 and BF16 layouts) | CUDA, cuBLAS | — |
+| `src/chat.rs` | `Prompt::image()` pushes the control placeholder (`\n\n` joins as for text blocks); `render*` collect `Vec<Value>` image blocks in prompt order across the three wires, including `tool_result` content and assistant history; reject the literal placeholder in text | existing `Prompt` | — |
+| `src/api.rs` `prepare` | Decode and plan the images (off the async executor, rayon), expand each 129264 into its span, apply the limits, count mode uses header dimensions only, overflow accounting | `vision::intake` | `chat.rs` |
+| `src/model.rs` `Session` | Carries `images: Vec<ImageSpan>` and per-span `encoded: Option<HostRows>`; `ForwardItem` exposes the spans that intersect the chunk | — | — |
+| `src/prompt_lanes_forward.rs` `lane_start`, `src/batch.rs` single-chunk path | After `residual::embed`: `vision::merge(rt, h, chunk_pos, rows, spans)` (encode if needed, scatter the sub-range); phase ledger entry `VISION` | `encoder.rs` | — |
+| `src/moe.rs`, `src/moe/tp2.rs` prompt gate paths | Per-row mask → `bias_vl`; `bias_vl` uploaded through `vector_ptr` like `bias` | mask from the chunk's ids | — |
+| `src/engram.rs` | Sticky DEAD padding in `gather_at`; row gate mask in `apply` | ids | — |
+| `src/prefix.rs` `keys_at` | Digest mixing at span starts | spans | — |
+| `src/api/metrics` | `/metrics` `vision { images, image_tokens, encode_ms, failures, url_refused }` and `requests[].images`, `requests[].image_tokens` | — | — |
+| Registry and docs | `src/env_registry.rs`, `tools/configuration.toml` → `CONFIGURATION.md`; `API.md` "Images"; `CHANGELOG.md`; README feature line; `THIRD_PARTY_NOTICES.md` row for the `image` crate | — | — |
+
+## 5. Data flow
+
+1. `prepare` renders the prompt. Each image block becomes one control placeholder and one `ImageRecord`, in order; a
+   text block containing the literal placeholder fails with 400.
+2. Images are decoded and planned in parallel. The expanded id stream replaces each single 129264 by `plan.tokens()`
+   copies. The spans (start, len, plan, digest, patches) ride with the request into the session.
+3. The prefix lookup hashes ids as today and mixes each span's digest at its start; restored rows need no encoding.
+4. A prompt chunk starts (`lane_start`): the token gather runs; for every span intersecting the chunk, the encoder runs
+   once (first intersection) and the merge scatters the chunk's sub-range of rows and delimiters into `h`.
+5. Layers run as today, with two differences on image rows: the gate adds `bias_vl`, and the Engram gate is 0; text
+   rows whose n-gram window reaches an image row hash with padding from that lookback.
+6. Decode is unchanged. Usage counts the expanded prompt; the Anthropic wire reports restored image rows as
+   `cache_read_input_tokens` like any other prefix.
+
+## 6. Budget (estimates until measured)
+
+| Item | Size or time | Note |
+|---|---|---|
+| Host RAM | +926 MiB pinned (weights) + ≤ 20 MiB per in-flight image (patches) + ≤ 10 MiB per span awaiting its last chunk | Recorded in `/metrics` `vision` |
+| Device, transient | Two staged blocks ≈ 58 MiB; activations ≤ 9216 × 1024 × 2 B ≈ 18 MiB each, a few at once; aligner weights streamed (90 + 50 MiB, one at a time); attention scratch bounded by the kernel (no n² matrix) | Cap: 512 MiB peak during an encode; verified by a GPU test that samples `cudaMemGetInfo` |
+| Compute | ≈ 20 TFLOP for a 1024-token image (estimate): roughly 100–200 ms on one RTX PRO 6000 Blackwell | Measured in the GPU session and recorded in the ledger |
+| Prompt tokens | 184 (a 544² image) to 1026 per image | From §2 |
+
+## 7. Errors
+
+| Condition | Response |
+|---|---|
+| Undecodable bytes, unsupported format, over `WW_IMAGE_MAX_MIB`, over 50 MP | 400 `invalid_request_error`, message names the image index and the reason |
+| More than `WW_IMAGE_MAX_PER_REQUEST` images | 400 |
+| `http(s)` URL with `WW_IMAGE_URL_FETCH` unset, Responses `file_id` | 400 with the setting or the rule named |
+| Literal `<｜deepseek_image｜>` in a text field | 400 (the reference's rule) |
+| `WW_VISION=0` | Images become the text placeholder as today; `/metrics` `vision.enabled` false |
+| Encoder failure at run time (CUDA error) | The request fails like any other chunk failure; the fault path is the existing one |
+
+## 8. Tests and validation
+
+Reference goldens come from the pack's own Python, run on the CPU inside the vLLM image
+(`dsv41-flash-1214-exl3-3bpw-sm120` has torch and Pillow; the host has neither). The generator is
+`tools/gen_vision_goldens.py`, run with `python -I` and the pack mounted read-only, writing to `tests/fixtures/vision/`.
+
+| Level | What | How | Runs |
+|---|---|---|---|
+| Grid math | `plan` for a table of (width, height) pairs: tiny, square, very wide, very tall, 4K, odd sizes | Golden table from the reference's pure functions | CPU unit tests |
+| Preprocessing | Patches for the pack's `carrots.jpeg` and `corn.jpeg` plus synthetic PNGs (alpha, palette, 1×1, 10000×10) | Reference patches as BF16 goldens; tolerance recorded on the first run (bicubic implementations differ in rounding) | CPU unit tests |
+| Rendering | Image blocks on the three wires, nested in `tool_result`, two images interleaved with text (the pack's `test_input_5.json`), rejections | Segments and ids equal the reference encoder's (added to `tests/fixtures/encoding/`) | CPU unit tests, `tests/test_api_conformance.py` |
+| Encoder kernels | Aligner output for the reference patches of each test image | Per-row cosine ≥ 0.999 and max abs error recorded vs the reference BF16 output; scratch peak under the cap | `#[ignore]` GPU tests (`tools/test_gpu.sh vision`) |
+| Routing, Engram, keys | Mask derivation, sticky padding, gate zeroing, digest mixing | Unit tests on synthetic ids; a GPU test compares one image prompt's first-layer routes to the reference's | CPU + GPU |
+| End to end | The pack's two-image prompt, a screenshot with text, a chart, an image inside a tool result, two sessions with images at once; the same prompts on the vLLM stack | Answers judged on content; the vLLM stack is the comparison target | GPU session |
+| No regression | Text-only goldens byte-identical; decode matrix C1 and C6 at 4k within the noise band; prefix hit rate unchanged on the text benchmarks; `WW_VISION=0` renders today's placeholder | GPU session + CPU suite |
+
+## 9. Phases
+
+Each phase is one Opus subagent task on its own branch off `feature/vision`, merged after review. The
+designer reviews against this note; a phase is done when its acceptance column holds and the CPU suite passes.
+
+| Phase | Scope | Files | Acceptance | Needs |
+|---|---|---|---|---|
+| V1 intake | `plan.rs`, `decode.rs`, `intake.rs`; `chat.rs` placeholder and collection; `prepare` expansion, limits, count; registry entries; goldens generator for grid and patches; conformance tests | `src/vision/{plan,decode,intake}.rs`, `src/chat.rs`, `src/api.rs`, `src/env_registry.rs`, `tools/configuration.toml`, `tools/gen_vision_goldens.py`, `tests/` | Grid and patch goldens pass; the two-image fixture renders the reference's segments and ids; text-only goldens unchanged | — |
+| V2 encoder | `encoder.rs` and `native/vision.cu` (pinning, streaming, kernels, merge kernel); GPU tests vs goldens | `src/vision/encoder.rs`, `native/vision.cu`, `build.rs` unit list, `src/model.rs` tests | Aligner output within tolerance on every test image; scratch peak under the cap; a synthetic merge test round-trips rows and delimiters in both `h` layouts | V1 goldens (patches) |
+| V3 model path | Session spans, `lane_start` and single-chunk merge, straddling, gate `bias_vl`, Engram mask, prefix digests, metrics | `src/model.rs`, `src/batch.rs`, `src/prompt_lanes_forward.rs`, `src/moe.rs`, `src/moe/tp2.rs`, `src/engram.rs`, `src/prefix.rs`, metrics | Unit tests for mask, padding, keys; a GPU test runs the two-image prompt end to end and the routes of layer 3 for image rows match the reference | V1, V2 |
+| V4 ship | `API.md` "Images", `CONFIGURATION.md`, README feature line, `CHANGELOG.md`, notices; GPU validation session (§8 end to end, no-regression); LiteLLM `supports_vision` for the White Whale routes in `~/llm`; release | docs, `~/llm/models.yaml` | Docs checks pass; the session report is in `benchmarks/reports/`; the ledger and this note's status are updated | V3 |
+
+Review checkpoints: after V1 (rendering equals the reference before any GPU work), after V2 (numerics), after V3
+(the only phase that touches the production prompt path), and the session report before release. V1 and V2 can run
+at the same time: they share only the `Preprocessed` type, fixed in V1's first commit.
+
+## 10. Out of scope
+
+| Item | Why not now |
+|---|---|
+| Resident encoder weights on a rank | Costs expert-cache slots on both ranks; revisit if streaming shows in the step-time ledger |
+| Video, documents, files, image output | Not in the model's reference path |
+| Encoder on a third GPU | GPU 0 is the desktop card; the portability rule keeps two inference GPUs |
+| URL allow-lists | `WW_IMAGE_URL_FETCH` is a single switch; refine if a client needs it |
