@@ -407,3 +407,21 @@ fn the_failed_decode_record_is_bounded() {
     assert_eq!(cache.len(), 1024);
     assert!(cache.get(&digest(75)).is_none() && cache.get(&digest(76)).is_some() && cache.get(&digest(1099)).is_some());
 }
+
+/// L3 (security review 2026-12-16): client strings in image errors are cut at 120 characters (a data
+/// URL head, a URL, a source type), and a fetch error does not echo the URL.
+#[test]
+fn image_errors_echo_at_most_120_characters_of_client_text() {
+    let long = "x".repeat(10_000);
+    let blocks = [
+        openai(&format!("data:image/png;{long},AAAA")),
+        openai(&format!("ftp://{long}")),
+        json!({"type":"image","source":{"type":long}}),
+        openai(&format!("http://127.0.0.1:9/{long}")),
+    ];
+    for block in blocks {
+        let (msg, _) = err(load(&block, &Policy::default()));
+        assert!(msg.len() < 400, "{} bytes: {}", msg.len(), &msg[..200]);
+        assert!(!msg.contains(&"x".repeat(121)), "{}", &msg[..200]);
+    }
+}

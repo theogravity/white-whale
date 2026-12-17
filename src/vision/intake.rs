@@ -232,7 +232,7 @@ fn source(block: &Value) -> Result<Source<'_>> {
                 Some(other) => Err(fail(
                     ImageErrorCode::InvalidImageUrl,
                     "unsupported image source type",
-                    format!("unsupported image source type {other}"),
+                    format!("unsupported image source type {}", truncate(other)),
                 )),
                 None => Err(fail(
                     ImageErrorCode::InvalidImageUrl,
@@ -292,7 +292,7 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
                         return Err(fail(
                             ImageErrorCode::InvalidImageUrl,
                             "only base64 data URLs are accepted",
-                            format!("unsupported data URL encoding: {header} (only base64 data URLs are accepted)"),
+                            format!("unsupported data URL encoding: {} (only base64 data URLs are accepted)", truncate(header)),
                         ));
                     }
                     base64_bytes(payload, policy)?
@@ -316,13 +316,23 @@ pub fn load(block: &Value, policy: &Policy) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn truncate(url: &str) -> String {
-    let end = url.char_indices().nth(80).map_or(url.len(), |(i, _)| i);
-    if end < url.len() {
-        format!("{}...", &url[..end])
-    } else {
-        url.into()
+/// A client-controlled string (URL, data-URL head, host, path) as it may appear in an error: at most
+/// 120 characters (security review 2026-12-16, L3). The error reaches the log, the warning and,
+/// under `WW_IMAGE_ON_ERROR=reject`, the 400; a resent history repeats it every turn.
+fn truncate(text: &str) -> String {
+    clip(text, 120)
+}
+
+fn clip(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.into(),
     }
+}
+
+/// A reqwest error without its URL (the client's own, possibly long), its cause chain bounded.
+fn fetch_error(e: reqwest::Error) -> String {
+    clip(&format!("{:#}", anyhow!(e.without_url())), 240)
 }
 
 fn host_allowed(domains: &[String], url: &reqwest::Url) -> bool {
@@ -365,7 +375,7 @@ async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>>
     if !host_allowed(&policy.url_domains, &parsed) {
         return Err(refused(
             "image host not allowed (WW_IMAGE_URL_DOMAINS)",
-            format!("image host {} is not allowed (WW_IMAGE_URL_DOMAINS)", parsed.host_str().unwrap_or("(none)")),
+            format!("image host {} is not allowed (WW_IMAGE_URL_DOMAINS)", truncate(parsed.host_str().unwrap_or("(none)"))),
         ));
     }
     let failed = |reason: &str, detail: String| fail(ImageErrorCode::InvalidImageUrl, reason, detail);
@@ -384,7 +394,7 @@ async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>>
                 attempt.error("too many redirects")
             } else if !host_allowed(&domains, attempt.url()) {
                 flag.store(true, Ordering::Relaxed);
-                let host = attempt.url().host_str().unwrap_or("(none)").to_owned();
+                let host = truncate(attempt.url().host_str().unwrap_or("(none)"));
                 attempt.error(format!("redirect to image host {host} is not allowed (WW_IMAGE_URL_DOMAINS)"))
             } else {
                 attempt.follow()
@@ -396,10 +406,10 @@ async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>>
         let mut response = match client.get(parsed).send().await {
             Ok(r) => r,
             Err(e) if hop_refused.load(Ordering::Relaxed) => {
-                return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", format!("{:#}", anyhow!(e))))
+                return Err(refused("redirect host not allowed (WW_IMAGE_URL_DOMAINS)", fetch_error(e)))
             }
             Err(e) if e.is_timeout() => return Err(timed_out()),
-            Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {:#}", anyhow!(e)))),
+            Err(e) => return Err(failed("fetch failed", format!("cannot fetch the image: {}", fetch_error(e)))),
         };
         let status = response.status();
         if !status.is_success() {
@@ -423,7 +433,7 @@ async fn fetch(url: &str, policy: &Policy, deadline: Instant) -> Result<Vec<u8>>
                 }
                 Ok(None) => return Ok(bytes),
                 Err(e) if e.is_timeout() => return Err(timed_out()),
-                Err(e) => return Err(failed("fetch failed", format!("cannot read the image response: {:#}", anyhow!(e)))),
+                Err(e) => return Err(failed("fetch failed", format!("cannot read the image response: {}", fetch_error(e)))),
             }
         }
     };
@@ -452,7 +462,7 @@ fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
                 fail(
                     ImageErrorCode::InvalidImageUrl,
                     "file not readable under WW_IMAGE_LOCAL_PATH",
-                    format!("cannot read {}: {e}", p.display()),
+                    format!("cannot read {}: {e}", truncate(&p.display().to_string())),
                 )
             };
             check_size(std::fs::metadata(&p).map_err(unreadable)?.len(), policy)?;
@@ -460,7 +470,7 @@ fn read_local(url: &str, policy: &Policy) -> Result<Vec<u8>> {
         }
         _ => Err(refused(
             "file not readable under WW_IMAGE_LOCAL_PATH",
-            format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", path.display()),
+            format!("file {} is not a readable file under WW_IMAGE_LOCAL_PATH", truncate(&path.display().to_string())),
         )),
     }
 }
