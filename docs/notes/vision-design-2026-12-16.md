@@ -128,14 +128,23 @@ Each unit has one purpose and a narrow interface. New code lives in `src/vision/
 
 ## 7. Errors
 
-| Condition | Response |
-|---|---|
-| Undecodable bytes, unsupported format, over `WW_IMAGE_MAX_MIB` (when set), over `WW_IMAGE_MAX_PIXELS` | 400 `invalid_request_error`, message names the image index and the reason |
-| More than `WW_IMAGE_MAX_PER_REQUEST` images | 400 |
-| `http(s)` URL refused by `WW_IMAGE_URL_FETCH=0` or `WW_IMAGE_URL_DOMAINS`, `file://` outside `WW_IMAGE_LOCAL_PATH`, fetch timeout or HTTP error, Responses `file_id` | 400 with the setting or the rule named (vLLM answers 422 for a failed fetch; the engine keeps its 400 convention) |
-| Literal `<｜deepseek_image｜>` in a text field | 400 (the reference's rule) |
-| `WW_VISION=0` | Images become the text placeholder as today; `/metrics` `vision.enabled` false |
-| Encoder failure at run time (CUDA error) | The request fails like any other chunk failure; the fault path is the existing one |
+Every client-side image failure is a 400. OpenAI and Responses bodies carry a machine-readable `code` and the block's
+path in `param` (`messages[3].content[1]`, `input[2].content[0]`); the Anthropic body has no code field, so the code
+and path are appended to the message (`(code: invalid_image_url, at messages[3].content[1])`). Added after review on
+2026-12-16 (user request); OpenAI uses the same codes for images, vLLM answers 422 for a failed fetch where the engine
+keeps 400.
+
+| Condition | Status | `code` |
+|---|---|---|
+| Undecodable bytes, unsupported or unrecognised format, empty image | 400 | `invalid_image_format` |
+| Over `WW_IMAGE_MAX_PIXELS` or `WW_IMAGE_MAX_MIB` (header, content length or read cap) | 400 | `image_too_large` |
+| More than `WW_IMAGE_MAX_PER_REQUEST` images | 400 | `too_many_images` |
+| URL refused by policy (`WW_IMAGE_URL_FETCH=0`, host outside `WW_IMAGE_URL_DOMAINS` on any redirect hop, `file://` outside `WW_IMAGE_LOCAL_PATH`), unsupported source (Responses `file_id`, non-base64 data URL, unknown scheme) | 400 | `invalid_image_url` |
+| Fetch failure: DNS, TLS, timeout, non-2xx, oversize response | 400 | `invalid_image_url` |
+| Literal `<｜deepseek_image｜>` in a text field (the reference's rule) | 400 | `invalid_image_placeholder` |
+| Expanded spans overflow the window | 400 | `context_length_exceeded` (existing path) |
+| `WW_VISION=0` | 200: images become the text placeholder as today; `/metrics` `vision.enabled` false | — |
+| Encoder failure at run time (CUDA error) | 500 `api_error`, the existing chunk-failure path | — |
 
 ## 8. Tests and validation
 
