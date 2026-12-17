@@ -3856,6 +3856,11 @@ impl Runtime {
         }
         self.token_ids(&ids)
     }
+    /// The current device's dense context for the issuing prompt lane (the lanes swap `contexts`): its cuBLAS
+    /// handle runs GEMMs outside the projection paths (`native/vision.cu`, `ds_dense_blas_on_stream`).
+    pub(crate) fn dense_context(&self) -> *mut c_void {
+        self.contexts[&self.device]
+    }
     pub fn vector_ptr(&mut self, name: &str, len: usize) -> Result<*const f32> {
         // Head-parallel prefill reads some vectors on both devices.
         let key = format!("{name}@{}", self.device);
