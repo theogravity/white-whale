@@ -1027,6 +1027,8 @@ async fn post_request_with_id(
         row.started_at_ms = arrival.unix_ms;
         row.prepare_ms = arrival.at.elapsed().as_secs_f64() * 1e3;
         row.think_style = input.think_style.map(crate::think_style::Style::name);
+        row.images = input.images.len() as u64;
+        row.image_tokens = input.images.iter().map(|s| s.len as u64).sum();
         let index = lock_metrics(&state.metrics).live.table.insert(row);
         track.row = Some(live::RowGuard::new(state.metrics.clone(), index));
     }

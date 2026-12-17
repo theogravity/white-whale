@@ -1047,6 +1047,11 @@ pub fn event_level(path: &str) -> Option<Level> {
     if p.starts_with("peak_") || p.contains(".peak_") {
         return None;
     }
+    // Image failures are the client's content (substituted by text or refused per WW_IMAGE_ON_ERROR), not
+    // engine faults: a warning.
+    if p == "request_errors.image" || p.starts_with("vision.") {
+        return (p.ends_with(".image") || p.ends_with("failures")).then_some(Level::Warn);
+    }
     if p.contains("xid") || p.contains("error") || p.contains("fail") {
         // `*_fallback*` are normal path choices, not failures.
         if p.contains("fallback") {

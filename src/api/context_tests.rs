@@ -451,7 +451,7 @@ fn dashboard_shape(m: &Value) -> Vec<(String, &'static str)> {
             None => out.push((prefix.to_string(), kind(v))),
         }
     }
-    for block in ["spec", "health"] {
+    for block in ["spec", "health", "vision"] {
         assert!(m[block].is_object(), "{block} missing");
         leaves(block, &m[block], &mut out);
     }
@@ -494,7 +494,7 @@ async fn metrics_dashboard_fields_have_the_documented_types() {
         ("requests[].restored_prefix_tokens", "u64"), ("requests[].own_output_wait_ms", "null|f64"),
         ("requests[].client_tag", "string"),
         ("requests[].thinking_temperature", "null|f64"), ("requests[].think_style", "null|string"),
-        ("requests[].finished_at", "u64"),
+        ("requests[].finished_at", "u64"), ("requests[].images", "u64"), ("requests[].image_tokens", "u64"),
         ("requests[].restore_kind", "string"), ("requests[].restore_label", "string"),
         ("requests[].restore_rows", "u64"), ("requests[].decode_ms", "f64"),
         ("spec.learned.proposed", "u64"), ("spec.learned.accepted", "u64"), ("spec.learned.rounds", "u64"),
@@ -502,12 +502,17 @@ async fn metrics_dashboard_fields_have_the_documented_types() {
         ("spec.step.learned.proposed", "u64"), ("spec.step.learned.accepted", "u64"),
         ("spec.step.learned.rounds", "u64"), ("spec.step.lookup.proposed", "u64"),
         ("spec.step.lookup.accepted", "u64"), ("spec.step.lookup.rounds", "u64"),
-        ("health.status", "u64"), ("health.ok", "bool")]
+        ("health.status", "u64"), ("health.ok", "bool"),
+        ("vision.enabled", "bool"), ("vision.insecure_tls", "bool"), ("vision.images", "u64"),
+        ("vision.image_tokens", "u64"), ("vision.failures", "u64"), ("vision.url_refused", "u64"),
+        ("vision.substituted", "u64"), ("vision.decode_ms_total", "f64"), ("vision.pinned_mib", "f64"),
+        ("vision.encodes", "u64"), ("vision.encode_ms_total", "f64"), ("vision.encode_rows", "u64"),
+        ("vision.restored_spans", "u64")]
     {
         let observed = shape.get(k).copied();
         assert!(t.split('|').any(|alt| observed == Some(alt)), "{k}: observed {observed:?}, expected {t}");
     }
-    assert_eq!(shape.len(), 95, "a new dashboard field needs a type here and in API.md: {shape:?}");
+    assert_eq!(shape.len(), 110, "a new dashboard field needs a type here and in API.md: {shape:?}");
     // The pre-existing fields are untouched (additive change).
     for k in ["engine", "requests_started", "prefix_reused_tokens", "active", "waiting", "batch_steps",
         "processed_tokens", "request_errors", "swap", "runtime_flags"]
@@ -527,6 +532,25 @@ async fn metrics_dashboard_fields_have_the_documented_types() {
     want.sort();
     have.sort();
     assert_eq!(have, want, "ww-top/tests/fixtures/metrics-engine.json is stale: run write_ww_top_engine_fixture");
+}
+
+/// `requests[].images` / `requests[].image_tokens` (API.md "Images"): a request with one image
+/// reports its span during the stream and on the finished row; a text-only request reports 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn metrics_rows_count_the_request_images() {
+    use base64::Engine as _;
+    let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/vision/inputs/rgba_partial.png")).unwrap();
+    let len = crate::vision::decode::preprocess(&png, crate::vision::decode::DEFAULT_MAX_PIXELS).unwrap().plan.tokens() as u64;
+    let data = base64::engine::general_purpose::STANDARD.encode(&png);
+    let extra = json!({"messages":[{"role":"user","content":[{"type":"text","text":"x"},
+        {"type":"image","source":{"type":"base64","media_type":"image/png","data":data}}]}]});
+    let (during, after, _, _) = streamed_metrics_samples_body(true, extra).await;
+    for row in [&during["requests"][0], &after["requests"][0]] {
+        assert_eq!((row["images"].as_u64(), row["image_tokens"].as_u64()), (Some(1), Some(len)), "{row:#}");
+    }
+    let (_, text, _, _) = streamed_metrics_samples().await;
+    let row = &text["requests"][0];
+    assert_eq!((row["images"].as_u64(), row["image_tokens"].as_u64()), (Some(0), Some(0)), "{row:#}");
 }
 
 /// `requests[].restore_*`: every restore kind reaches the row as the engine reports it (kind,

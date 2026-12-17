@@ -184,6 +184,10 @@ pub(super) struct Row {
     pub thinking_temperature: Option<f32>,
     /// The reasoning style in effect (`think_style`), set at arrival; None when the request does not think.
     pub think_style: Option<&'static str>,
+    /// Images the prompt carries as model input (spans; substituted images are text) and the
+    /// prompt positions their spans take, set at arrival (API.md "Images").
+    pub images: u64,
+    pub image_tokens: u64,
     pub finished_at_ms: Option<u64>,
 }
 impl Row {
@@ -215,6 +219,8 @@ impl Row {
             restore_wait_ms: None,
             thinking_temperature: None,
             think_style: None,
+            images: 0,
+            image_tokens: 0,
             finished_at_ms: None,
         }
     }
@@ -247,6 +253,8 @@ impl Row {
             client_tag: self.client_tag.as_deref().map(str::to_owned),
             thinking_temperature: self.thinking_temperature,
             think_style: self.think_style,
+            images: self.images,
+            image_tokens: self.image_tokens,
             finished_at: self.finished_at_ms,
         }
     }
@@ -306,6 +314,10 @@ pub(super) struct RequestView {
     /// The reasoning style in effect for this request ("none" or "terse":
     /// the request field, else `WW_THINK_STYLE`); null when the request does not think.
     pub think_style: Option<&'static str>,
+    /// Images of the prompt that are model input (image spans; an image substituted by text
+    /// is not counted) and the prompt positions their spans take (API.md "Images").
+    pub images: u64,
+    pub image_tokens: u64,
     /// Unix ms; null while in flight.
     pub finished_at: Option<u64>,
 }

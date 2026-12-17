@@ -1510,7 +1510,64 @@ fn hardware_panel(app: &App, width: usize, tiers: bool) -> Vec<Line<'static>> {
         ("swap.disk_bytes", "swap.disk_limit_bytes"),
         &|r| th.ratio(r.unwrap_or(0.0), 0.9, 2.0),
     ));
+    out.extend(images_line(app, width));
     out
+}
+
+/// The image-input line under the cache tiers (`/metrics` `vision`, API.md "Images"), absent for an engine without
+/// the block. On: images and image tokens served, encodes with their average time, spans restored from the
+/// prompt cache (never encoded), failed images (yellow when any); a yellow note when https image fetches skip
+/// certificate checks. Off: one plain sentence. Fixed-width fields, so it wraps by the width only.
+pub fn images_line(app: &App, width: usize) -> Vec<Line<'static>> {
+    let th = app.theme;
+    let Some(v) = app.metrics().and_then(|m| m.get("vision")).filter(|v| v.is_object()) else {
+        return Vec::new();
+    };
+    let n = |k: &str| metrics::num(v, k);
+    let label = vec![Span::styled("images", th.dim())];
+    if n("enabled") == Some(0.0) {
+        return flow_gap(
+            vec![label, vec![Span::styled("off: image blocks become text (WW_VISION=0)", th.dim())]],
+            width,
+            GAP,
+        );
+    }
+    let failed = n("failures");
+    let encode_avg = metrics::ratio(n("encode_ms_total"), n("encodes"));
+    let mut items = vec![
+        label,
+        vec![Span::styled("on ", th.ok())],
+        vec![
+            Span::raw(f_int(n("images"), 5)),
+            Span::styled(" images, ", th.dim()),
+            Span::raw(f_tok(n("image_tokens"))),
+            Span::styled(" tokens", th.dim()),
+        ],
+        vec![
+            Span::raw(f_int(n("encodes"), 5)),
+            Span::styled(" encoded, ", th.dim()),
+            Span::raw(f_ms(encode_avg)),
+            Span::styled(" avg", th.dim()),
+        ],
+        vec![
+            Span::raw(f_int(n("restored_spans"), 5)),
+            Span::styled(" from cache", th.dim()),
+        ],
+        vec![
+            Span::styled(
+                f_int(failed, 5),
+                match failed {
+                    Some(f) if f > 0.0 => th.warn(),
+                    _ => Style::new(),
+                },
+            ),
+            Span::styled(" failed", th.dim()),
+        ],
+    ];
+    if n("insecure_tls") == Some(1.0) {
+        items.push(vec![Span::styled("TLS certificates not checked", th.warn())]);
+    }
+    flow_gap(items, width, GAP)
 }
 
 /// Cells of the status strip's reason field (`first token 180 s +2`); longer reasons are cut.

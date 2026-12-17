@@ -2642,7 +2642,7 @@ fn flags_boot_column_from_runtime_flags_boot() {
     );
     app.page = Page::Flags;
     let t = render_checked(&app, 120, 40);
-    assert!(t.contains("1 of 75 switched since boot"), "{t}");
+    assert!(t.contains("1 of 103 switched since boot"), "{t}");
     assert!(!t.contains("first seen"), "{t}");
     app.page = Page::Engine;
     let t = render_checked(&app, 170, 45);
@@ -2655,10 +2655,10 @@ fn flags_boot_column_from_runtime_flags_boot() {
     m["runtime_flags"].as_object_mut().unwrap().remove("boot");
     let mut app = app_delta(m, 100.0, true);
     assert!(!app.flags_boot_known());
-    assert_eq!(app.flag_counts(), (0, 75));
+    assert_eq!(app.flag_counts(), (0, 103));
     app.page = Page::Flags;
     let t = render_checked(&app, 120, 40);
-    assert!(t.contains("0 of 75 switched since first seen"), "{t}");
+    assert!(t.contains("0 of 103 switched since first seen"), "{t}");
     app.page = Page::Engine;
     let t = render_checked(&app, 170, 45);
     assert!(t.contains("changed since first seen"), "{t}");
@@ -2792,4 +2792,65 @@ fn prompt_reading_progress() {
     let t = render_checked(&app, term_w(120), 40);
     assert!(t.contains("read so far  143k of  404k"), "{t}");
     assert!(!t.contains("last big "), "{t}");
+}
+
+/// The images line of the hardware panel (docs/dashboard.md, "Hardware panel"): from `/metrics` `vision`, in
+/// fixed-width fields (two samples with small and large counts draw it at the same place); failed images in
+/// yellow, the insecure-TLS note in yellow, the off sentence with `WW_VISION=0`; no line without the block. The
+/// requests page shows the per-request `images` / `image tokens` columns, the errors page the image failures.
+#[test]
+fn images_line_requests_columns_and_image_failures() {
+    let vision = |images: u64, failures: u64, insecure: bool| {
+        let mut m: Value = serde_json::from_str(LIVE_V2).unwrap();
+        m["vision"] = serde_json::json!({"enabled": true, "insecure_tls": insecure, "images": images,
+            "image_tokens": images * 376, "failures": failures, "url_refused": 0, "substituted": failures,
+            "decode_ms_total": 50.0, "pinned_mib": 926.0, "encodes": images, "encode_ms_total": images as f64 * 103.0,
+            "encode_rows": images * 360, "restored_spans": 2});
+        m["request_errors"]["image"] = failures.into();
+        if let Some(r) = m["requests"].as_array_mut().and_then(|r| r.first_mut()) {
+            r["images"] = 2.into();
+            r["image_tokens"] = 752.into();
+        }
+        m
+    };
+    let (w, h) = (term_w(120), 60);
+    let small = app_delta(vision(3, 0, false), 1.0, true);
+    let large = app_delta(vision(12_345, 7, true), 1.0, true);
+    let ts = render_checked(&small, w, h);
+    let tl = render_checked(&large, w, h);
+    let line = |t: &str| t.lines().find(|l| l.contains("images  ") && l.contains(" encoded")).map(str::to_owned);
+    let ls = line(&ts).unwrap_or_else(|| panic!("no images line\n{ts}"));
+    let ll = line(&tl).unwrap_or_else(|| panic!("no images line\n{tl}"));
+    assert!(ls.contains("    3 images,") && ls.contains("  103 ms avg") && ls.contains("    2 from cache"), "{ls}");
+    assert!(ls.contains("    0 failed") && !ts.contains("TLS certificates not checked"), "{ls}");
+    for label in [" encoded", " from cache", " failed"] {
+        assert_eq!(label_at(&ts, label), label_at(&tl, label), "{label}\n{ts}\n{tl}");
+    }
+    assert!(ll.contains("12345 images,") && ll.contains("    7 failed"), "{ll}");
+    assert!(tl.contains("TLS certificates not checked"), "{tl}");
+    let cells = styled_cells(&large, w, h);
+    assert_eq!(style_at(&cells, "TLS certificates not checked").fg, Some(Color::Yellow));
+    // Off: one sentence, no counts.
+    let mut off = vision(0, 0, false);
+    off["vision"]["enabled"] = false.into();
+    let t = render_checked(&app_delta(off, 1.0, true), w, h);
+    assert!(t.contains("off: image blocks become text (WW_VISION=0)") && !t.contains(" encoded,"), "{t}");
+    // An engine without the block: no line.
+    let t = render_checked(&app_with(LIVE_V2, true), w, h);
+    assert!(!t.contains(" encoded,") && !t.contains("off: image blocks"), "{t}");
+    // Requests page: the two columns, `-` for a row without images.
+    let mut app = app_delta(vision(3, 0, false), 1.0, true);
+    app.page = Page::Requests;
+    let t = render_checked(&app, 260, 40);
+    assert!(t.contains("images") && t.contains("image tokens"), "{t}");
+    assert_eq!(ui::req_cell(&vision(3, 0, false)["requests"][0], 14, None), "752");
+    assert_eq!(ui::req_cell(&vision(3, 0, false)["requests"][1], 13, None), "-");
+    // Errors page: image failures with how many became text, yellow when any.
+    let mut app = app_delta(vision(12, 7, false), 1.0, true);
+    app.page = Page::Errors;
+    let t = render_checked(&app, term_w(120), 40);
+    assert!(t.contains("image failures") && t.contains("7 (7 replaced by text)"), "{t}");
+    assert_eq!(ww_top::app::event_level("request_errors.image"), Some(ww_top::app::Level::Warn));
+    assert_eq!(ww_top::app::event_level("vision.failures"), Some(ww_top::app::Level::Warn));
+    assert_eq!(ww_top::app::event_level("vision.encodes"), None);
 }

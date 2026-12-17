@@ -772,7 +772,7 @@ pub fn cur_max(vals: &[Option<f64>], n: usize) -> (Option<f64>, f64) {
 // ---------------------------------------------------------------- request cells (shared with pages.rs)
 
 /// Requests-table columns: (header, right-aligned).
-pub const REQ_COLS: [(&str, bool); 13] = [
+pub const REQ_COLS: [(&str, bool); 15] = [
     ("id", false),
     ("wire", false),
     ("phase", false),
@@ -786,6 +786,8 @@ pub const REQ_COLS: [(&str, bool); 13] = [
     ("age", true),
     ("tag", false),
     ("think style", false),
+    ("images", true),
+    ("image tokens", true),
 ];
 
 /// The restore kind of a request row as the requests table shows it (`grid`, `turn`, `own-exact`, `own-kv`,
@@ -842,6 +844,11 @@ pub fn req_cell(r: &Value, i: usize, now: Option<f64>) -> String {
             let s = t("think_style");
             if s.is_empty() { "-".into() } else { s }
         }
+        // Images and their prompt positions (`requests[].images`, `image_tokens`); `-` for none.
+        13 | 14 => match n(if i == 13 { "images" } else { "image_tokens" }) {
+            Some(v) if v > 0.0 => fmt_exact(v),
+            _ => "-".into(),
+        },
         _ => String::new(),
     }
 }

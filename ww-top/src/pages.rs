@@ -1380,6 +1380,24 @@ pub fn errors(f: &mut Frame, area: Rect, app: &App) {
             _ => th.ok(),
         },
     ));
+    // Images that could not be processed (`request_errors.image`, API.md "Images"): not error responses,
+    // so outside the request-error count; how many became text (`vision.substituted`).
+    let image_errors = app
+        .metrics()
+        .and_then(|m| crate::metrics::num(m, "request_errors.image"));
+    if let Some(e) = image_errors {
+        let substituted = app
+            .metrics()
+            .and_then(|m| crate::metrics::num(m, "vision.substituted"));
+        health.push(kv(
+            "image failures",
+            match substituted {
+                Some(t) => format!("{e:.0} ({t:.0} replaced by text)"),
+                None => format!("{e:.0}"),
+            },
+            if e > 0.0 { th.warn() } else { th.ok() },
+        ));
+    }
     health.push(match crate::overview::last_error_text(app, 48) {
         Some(t) => kv("last error", t, th.err()),
         None => kv("last error", "none this session".into(), th.ok()),

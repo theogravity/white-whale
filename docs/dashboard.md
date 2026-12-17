@@ -238,7 +238,7 @@ Page 2, Engine, in [priority order](#what-comes-first) ([Engine page](#engine-pa
 Page 3, Requests:
 
 - All `requests[]` rows: id, wire, phase, context, generated, [TTFT](glossary.md#ttft) ms, tok/s, accepted %, prefix
-  rows and kind ([prefix kind](#notes-on-the-data)), age, tag, think style.
+  rows and kind ([prefix kind](#notes-on-the-data)), age, tag, think style, images and image tokens (`-` for none).
 - Live rows (generating, reading a prompt, queued) stay on top in every sort.
 - `o` sorts, `↑` / `↓` move the selection, `Enter` opens the details over the content area (`Esc` closes).
 - A details pane shows every field of the selected row (`restore_kind`, `restore_label`, `restore_rows` included),
@@ -258,9 +258,12 @@ Page 9, Errors & events:
 
 - Connection status.
 - Last health state (status, latency; `(in /metrics)` when it came from the `health` block).
-- Request error count, the last error event, every error-like counter.
+- Request error count, image failures (`request_errors.image`, with how many became text: `vision.substituted`;
+  yellow when any), the last error event, every error-like counter.
 - This session's events: connects, disconnects, engine restarts, flag changes, increases of failure, error, timeout,
   OOM, [Xid](glossary.md#xid) and capture counters. Restarts, captures, Xid and flag changes are in red.
+- Image failures (`request_errors.image`, `vision.failures`) are warnings, not errors: the client's image could not be
+  processed ([API.md, Images](../API.md#images)).
 
 ### Overview (page 1)
 
@@ -280,10 +283,10 @@ columns; narrower terminals can need up to two more:
 
 | Body rows (terminal rows − the footer: 1 row from 100 columns, 2 below) | Variant |
 |---|---|
-| 36 and more | Sparklines 4 rows, cache-tier lines; the request table grows from 5 to at most 8 rows into spare rows |
+| 36 and more | Sparklines 4 rows, cache-tier lines (with the [images line](#hardware-panel)); the request table grows from 5 to at most 8 rows into spare rows |
 | 34–35 | Sparklines 2 rows |
 | 32–33 | Requests 3 rows |
-| 30–31 | No cache-tier lines in the hardware panel |
+| 30–31 | No cache-tier lines (and no images line) in the hardware panel |
 | 25–29 | No trend panels |
 | 24 | Efficiency gauges only (no totals line) |
 | below 24, or below 100 page columns | The compact text layout |
@@ -302,7 +305,7 @@ free), then the request table grows up to 8 rows, then the sparklines grow up to
 | Generation / First token · last 5 min (5 or 3 rows each) | Was it faster or slower recently | Filled sparklines (generation green, first token magenta), the window maximum bar in cyan / yellow; current value in the title; min, avg, max under each (max in the marker colour) | The history of the speed fields, bucketed to the width |
 | Active requests (5–10 rows) | What is running now | One row per request: phase badge, tokens, speed, first token, running time ([details](#active-requests-panel)) | `requests[]`; title: `decoding` (else `decode` rows), `prefill` rows, `waiting` |
 | Efficiency (2 or 1 rows) | How much do caching and speculation save; how full is it | Gauges: drafted tokens accepted since start, prompt cache share of the last 20 requests, request slots in use / capacity; tokens saved since start, acceptance now, peak slots, conversations held | `draft_accepted` / `draft_proposed`, `restored_prefix_tokens` / `prompt_tokens` of `requests[]` (not `restore_rows`, [why](#efficiency-panel)), `active` / `max_seqs`, `prefix_reused_tokens`, `peak_active`, `logical_active` / `max_live_seqs` |
-| Hardware (4 or 2 rows) | Are the GPUs and cache tiers near their limits | Per GPU: busy, memory and power gauges (memory also as used / total GiB) and the temperature (2 GPU rows reserved, also while sampling is off); prompt (prefix) cache and paused-conversation swap: RAM and disk gauges with used / capacity | `nvidia-smi`; `prefix_tier.*`, `swap.*` |
+| Hardware (5, 4 or 2 rows) | Are the GPUs and cache tiers near their limits; are images served | Per GPU: busy, memory and power gauges (memory also as used / total GiB) and the temperature (2 GPU rows reserved, also while sampling is off); prompt (prefix) cache and paused-conversation swap: RAM and disk gauges with used / capacity; the images line ([details](#hardware-panel)) | `nvidia-smi`; `prefix_tier.*`, `swap.*`, `vision` |
 
 #### Header panel
 
@@ -397,6 +400,22 @@ Moved off page 1 on 2026-12-12, to make it calmer:
 | Header `key: …` (the key source; never the key) | Page 2, engine section, `api key` (`NAME (file)`); the full path: `ww env` |
 | Tokens per step and acceptance | Page 2 (`tokens / step`, speculation `acceptance`); page 4 (`tokens per step`, `accepted / proposed`) |
 | Totals since the engine started | Page 2, [session totals](#engine-page-2); the error count and the last error also on page 9 |
+
+#### Hardware panel
+
+The images line sits under the cache-tier lines and comes and goes with them. An engine without the `/metrics`
+`vision` block (before image input) has no line; the compact text layout leaves it out.
+
+| State | Line |
+|---|---|
+| On | `images   on   3 images,  1.1k tokens   3 encoded,  103 ms avg   2 from cache   0 failed`: images and their prompt tokens served, encodes with the average encode time, image spans restored from the prompt cache (never encoded), failed images (yellow when any) |
+| On, `insecure_tls` | The same, then `TLS certificates not checked` in yellow (`WW_IMAGE_URL_INSECURE_TLS=1`) |
+| Off (`WW_VISION=0`) | `images   off: image blocks become text (WW_VISION=0)` |
+
+- Sources: `vision.images`, `image_tokens`, `encodes`, `encode_ms_total / encodes`, `restored_spans`, `failures`,
+  `insecure_tls`, `enabled` ([API.md, Images](../API.md#images)).
+- The counts sit in fixed 5-cell fields, so the line wraps by the width only (one row from about 110 page columns,
+  two below).
 
 #### Speed fields
 
@@ -616,6 +635,7 @@ full; in colour the filled cells are solid blocks of the gauge colour and the em
 | GPU temperature (value) | °C | below 75 | 75–84 | from 85 |
 | Prompt (prefix) cache RAM / disk | used / capacity | never: cyan (a full cache evicts, that is normal) | | |
 | Paused-conversation swap RAM / disk | used / limit | up to 90 % | above 90 % | never |
+| Images line (values) | failed images; the TLS note | 0 failed: plain | from 1 failed; `TLS certificates not checked` | never |
 
 Page 2 adds a 5-cell gauge to the interval values of `acceptance`, expert-cache `hit ratio` and `both busy`
 (boot fallbacks marked `(boot)` stay plain), coloured like the drafts gauge; the page stays dense.
@@ -724,6 +744,17 @@ What `ww-top` reads from them (older engines keep the fallbacks in [Notes on the
 | `spec.learned`, `spec.lookup`, `spec.step` | Page 2 speculation (accepted / proposed and acceptance since boot, last step) and page 4a (counters with rates, acceptance gauges, last step) |
 | `runtime_flags.boot` | Page 8 reference column, page 2 runtime flags |
 | `health` | Every health display; replaces the `GET /health` poll |
+
+### Image input additions (`vision`)
+
+Additive: the `vision` block (since boot) and two per-request fields; the reference is [API.md, Images](../API.md#images).
+
+| Field | Where in `ww-top` |
+|---|---|
+| `vision.enabled`, `images`, `image_tokens`, `encodes`, `encode_ms_total`, `restored_spans`, `failures`, `insecure_tls` | Page 1 [images line](#hardware-panel) |
+| `vision.substituted`, `request_errors.image` | Page 9 image failures; `request_errors.image` and `vision.failures` are warning events |
+| `requests[].images`, `requests[].image_tokens` | Page 3 `images` and `image tokens` columns and the details pane |
+| Every `vision.*` leaf | Page 7 counters |
 
 ### Original proposal
 
@@ -1386,6 +1417,9 @@ Each entry lists what the test or test group checks.
   - learned vs lookup on pages 2 and 4a;
   - the boot column and "switched since boot" for a flag switched before ww-top started (page 8, page 2);
   - `health` in `/metrics` skips `GET /health`, an older engine is still probed.
+- **`tests/pages.rs`, images:** `images_line_requests_columns_and_image_failures`: the page 1 images line from a
+  `vision` block (fixed fields at small and large counts, failed and TLS warnings in yellow, the off sentence, no line
+  without the block), the page 3 `images` / `image tokens` columns, page 9 image failures and their warning level.
 - **`tests/engine_top.rs` (root crate):**
   - `white-whale top --json` and `--screen 120x40` against a stub with the key in `LITELLM_MASTER_KEY` (as in the
     container); the no-terminal fallback;
