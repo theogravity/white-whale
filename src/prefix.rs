@@ -65,13 +65,18 @@ impl<'a> From<&KeyIds<'a>> for KeyIds<'a> {
 }
 
 /// Hash what an image span adds to the key where it starts: the tag, `VISION_EPOCH`, the SHA-256 of
-/// the raw image bytes and the LLM grid `(n_llm_h, n_llm_w)`, integers as u32 little-endian.
-fn hash_image(state: &mut Sha256, span: &crate::vision::intake::ImageSpan) {
+/// the raw image bytes, the LLM grid `(n_llm_h, n_llm_w)` and the pixel plan `(best_w, best_h,
+/// n_vit_h, n_vit_w)`, integers as u32 little-endian. The LLM grid alone does not pin the resized
+/// pixels: two `WW_IMAGE_MIN_PIXELS` settings can give one image the same grid from different ViT
+/// grids (security review 2026-12-16, F5).
+pub(crate) fn hash_image(state: &mut Sha256, span: &crate::vision::intake::ImageSpan) {
     state.update(b"image v1");
     state.update(VISION_EPOCH.to_le_bytes());
     state.update(span.digest);
-    state.update((span.plan.n_llm_h as u32).to_le_bytes());
-    state.update((span.plan.n_llm_w as u32).to_le_bytes());
+    let p = &span.plan;
+    for v in [p.n_llm_h, p.n_llm_w, p.best_w, p.best_h, p.n_vit_h, p.n_vit_w] {
+        state.update((v as u32).to_le_bytes());
+    }
 }
 /// The snapshot namespace's magic (hashed into every key) and the file magic
 /// of a snapshot whose payload checksum is SHA-256.
@@ -237,6 +242,10 @@ fn hex(key: &Key) -> String {
 /// byte-identical, and a prompt with images mixes `b"image v1"`, `VISION_EPOCH`, the image's SHA-256 and its grid
 /// into the running hash right before the id at each image span's start (`keys_at`, `hash_image`). A change of the
 /// image path's numerics bumps `VISION_EPOCH`, not this epoch.
+///
+/// 2026-12-17 (security review 2026-12-16, F5): `hash_image` also mixes the pixel plan (`best_w`, `best_h`,
+/// `n_vit_h`, `n_vit_w`) after the LLM grid. No epoch bump: only keys of prompts with images change (their old
+/// snapshots miss and age out); text-only keys are byte-identical.
 pub(crate) const PROMPT_PATH_EPOCH: u32 = 2;
 
 /// Every boot-read flag whose value can change the bytes a prompt chunk
@@ -3976,8 +3985,10 @@ mod tests {
         h.update(b"image v1");
         h.update(1u32.to_le_bytes());
         h.update([0xab; 32]);
-        h.update(2u32.to_le_bytes());
-        h.update(3u32.to_le_bytes());
+        // The LLM grid (2 x 3), then the pixel plan `span_at` builds: 126 x 84, ViT grid 6 x 9.
+        for v in [2u32, 3, 126, 84, 6, 9] {
+            h.update(v.to_le_bytes());
+        }
         for x in &ids[70..128] {
             h.update(x.to_le_bytes());
         }

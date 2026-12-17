@@ -209,16 +209,24 @@ fn security_review_f3_image_decodes_do_not_starve_the_engine_pool() {
 /// encoder output) share a key: a 100 × 100 image at min_pixels 295,936 (546², 39 × 39 patches) and at
 /// 280,000 (532², 38 × 38 patches) both key as 13 × 13. A persisted disk-tier snapshot from one boot is
 /// then restored for the same bytes under the other setting.
+///
+/// Fixed 2026-12-17: the reproducer first asserted the two plans equal (which no key change can make
+/// true); it now asserts what the finding is about, that the image's key record differs.
 #[test]
 fn security_review_f5_the_key_grid_pins_the_pixel_plan() {
+    use sha2::Digest as _;
     let a = plan_with(100, 100, &PlanConfig { min_pixels: 295_936, ..PlanConfig::default() }).unwrap();
     let b = plan_with(100, 100, &PlanConfig { min_pixels: 280_000, ..PlanConfig::default() }).unwrap();
     assert_eq!((a.n_llm_h, a.n_llm_w), (b.n_llm_h, b.n_llm_w), "precondition: the same LLM grid");
-    assert_eq!(
-        (a.best_w, a.best_h, a.n_vit_w, a.n_vit_h),
-        (b.best_w, b.best_h, b.n_vit_w, b.n_vit_h),
-        "two pixel plans share one prefix key: {a:?} vs {b:?}"
-    );
+    assert_ne!((a.best_w, a.n_vit_w), (b.best_w, b.n_vit_w), "precondition: different pixel plans");
+    let source = Arc::new(ImageSource::new(png(), DEFAULT_MAX_PIXELS, &PlanConfig::default()).unwrap());
+    let key = |plan| {
+        let span = ImageSpan { start: 0, len: 0, plan, digest: [7; 32], source: source.clone() };
+        let mut h = sha2::Sha256::new();
+        crate::prefix::hash_image(&mut h, &span);
+        h.finalize()
+    };
+    assert_ne!(key(a), key(b), "two pixel plans share one prefix key: {a:?} vs {b:?}");
 }
 
 // --- Probes (no defect) ---------------------------------------------------------------------------------
