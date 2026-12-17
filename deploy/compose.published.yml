@@ -48,6 +48,21 @@ services:
       WW_FAULT_EXIT_SECONDS: ${WW_FAULT_EXIT_SECONDS:-30}  # seconds /health answers 503 down before the process exits for a restart
       WW_STEP_HANG_S: ${WW_STEP_HANG_S:-300}  # no step for this long with work pending = engine down (0 = off)
       WW_DROP_UNSUPPORTED_TOOLS: ${WW_DROP_UNSUPPORTED_TOOLS:-0}  # 1 = drop server/built-in tools instead of answering 400
+      # ---- Image input (compose.yml): engine defaults, the vLLM stack's limits (API.md "Images") ----
+      WW_VISION: ${WW_VISION:-1}  # 1 = image blocks are model input; 0 = text placeholder, no encoder weights pinned
+      WW_IMAGE_MAX_TOKENS: ${WW_IMAGE_MAX_TOKENS:-1024}  # most prompt positions per image (the model was trained at 1024)
+      WW_IMAGE_MIN_PIXELS: ${WW_IMAGE_MIN_PIXELS:-295936}  # smaller images are scaled up to about 544 x 544
+      WW_IMAGE_MAX_PIXELS: ${WW_IMAGE_MAX_PIXELS:-178956970}  # largest image in pixels, from its header
+      WW_IMAGE_MAX_MIB: ${WW_IMAGE_MAX_MIB:-256}  # largest raw image in MiB (0 = no cap)
+      WW_IMAGE_MAX_PER_REQUEST: ${WW_IMAGE_MAX_PER_REQUEST:-999}  # most images per request
+      WW_IMAGE_URL_FETCH: ${WW_IMAGE_URL_FETCH:-1}  # 1 = fetch http(s) image URLs; 0 = refuse them
+      WW_IMAGE_URL_DOMAINS:  # hosts http(s) images may come from, comma-separated; unset = any host
+      WW_IMAGE_FETCH_TIMEOUT_S: ${WW_IMAGE_FETCH_TIMEOUT_S:-5}  # one image fetch: connect, redirects, headers and body
+      WW_IMAGE_INTAKE_TIMEOUT_S: ${WW_IMAGE_INTAKE_TIMEOUT_S:-30}  # all images of one request loaded by then
+      WW_IMAGE_URL_INSECURE_TLS: ${WW_IMAGE_URL_INSECURE_TLS:-0}  # 1 = https image fetches skip certificate checks
+      WW_IMAGE_LOCAL_PATH:  # container directory file:// images may come from; unset = refused (mount it: volumes)
+      WW_IMAGE_ON_ERROR: ${WW_IMAGE_ON_ERROR:-placeholder}  # a failed image: placeholder (text + warning) or reject (400)
+      WW_IMAGE_DECODE_THREADS: ${WW_IMAGE_DECODE_THREADS:-4}  # threads of the image decode pool
       # ---- Sessions and KV tiers (compose.yml); sizes: docs/requirements.md ----
       WW_MAX_SEQS: ${WW_MAX_SEQS:-6}  # GPU-resident sequence slots decoded together (1-6)
       WW_MAX_LIVE_SEQS: ${WW_MAX_LIVE_SEQS:-32}  # sessions admitted at once (resident + waiting/swapped out)
@@ -313,6 +328,8 @@ services:
       # The model pack (diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000), at the fixed container path
       # (passed as --model-dir in command, so it never depends on the binary default).
       - ${WW_MODEL_DIR:-/mnt/models/dsv41-flash-1214-exl3}:/mnt/models/dsv41-flash-1214-exl3:ro
+      # file:// images (API.md "Images"): mount a host directory read-only and set WW_IMAGE_LOCAL_PATH=/images.
+      # - /path/to/host/images:/images:ro
     runtime: nvidia
     command: ["serve", "--model-dir", "/mnt/models/dsv41-flash-1214-exl3", "--host", "0.0.0.0", "--port", "${WW_PORT:-8001}", "--max-model-len", "524288", "--chunk-size", "${WW_PREFILL_CHUNK:-12288}"]
     healthcheck:

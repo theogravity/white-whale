@@ -231,6 +231,8 @@ services:
           create_host_path: false
       # The model pack, at the fixed container path.
       - ${WW_MODEL_DIR:-/mnt/models/dsv41-flash-1214-exl3}:/mnt/models/dsv41-flash-1214-exl3:ro
+      # file:// images (API.md "Images"): mount a host directory read-only and set WW_IMAGE_LOCAL_PATH=/images.
+      # - /path/to/host/images:/images:ro
     environment:
       # ==== 1. Your settings, from .env: WW_API_KEY and WW_GPUS are required; the rest are optional overrides ====
       # Bearer token from WW_API_KEY in .env (empty = OPEN SERVER on 0.0.0.0); the engine reads it under this name.
@@ -240,6 +242,7 @@ services:
       CUDA_DEVICE_ORDER: PCI_BUS_ID
       NVIDIA_VISIBLE_DEVICES: ${WW_GPUS:-1,2}  # WW_GPUS: the two inference cards (host indices or UUIDs)
       CUDA_VISIBLE_DEVICES: "0,1"  # inside the container they are always devices 0 and 1
+      # Image input runs on its engine defaults (WW_VISION, WW_IMAGE_*: CONFIGURATION.md, "Image input (vision)").
       # ==== 2. Production settings: leave them as they are (every value differs from the engine default; CONFIGURATION.md) ====
       WW_SWAP_DIR: /prefix/live
       WW_PREFIX_RAM_MIB: ${WW_PREFIX_RAM_MIB:-6144}  # prefix tier, RAM (6 GiB)
