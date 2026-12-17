@@ -360,3 +360,50 @@ fn a_decoder_panic_is_an_image_error() {
     assert_eq!((f.code, f.reason.as_str()), (ImageErrorCode::InvalidImageFormat, "cannot decode the image"));
     assert!(format!("{e:#}").contains("panicked"));
 }
+
+/// L2 (security review 2026-12-16): an image with a valid header and an undecodable body passes intake
+/// once and fails at its lazy decode; that failure is recorded by digest, so the next request with the
+/// same bytes (a resent history) gets the image's `invalid_image_format` at intake, counting included,
+/// and is substituted or refused there instead of failing mid-prefill again. Other bytes pass.
+#[test]
+fn a_body_broken_image_fails_at_intake_after_its_first_decode() {
+    let mut broken = png();
+    broken.truncate(broken.len() / 2);
+    // Bytes no other test uses (the record is process-wide).
+    broken.extend_from_slice(&std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().to_le_bytes());
+    let blocks = [openai(&data_url(&broken)), openai(&data_url(&png()))];
+    let first = ok(intake(&blocks, &paths(2), &Policy::default(), false, "messages").unwrap());
+    let Intaken::Loaded(src) = &first[0] else { panic!("not loaded") };
+    let e = src.preprocessed().err().expect("the body does not decode");
+    let code = e.downcast_ref::<super::super::error::Failure>().map(|f| f.code);
+    assert_eq!(code, Some(ImageErrorCode::InvalidImageFormat));
+    for count in [false, true] {
+        let again = intake(&blocks, &paths(2), &Policy::default(), count, "messages").unwrap();
+        let e = again[0].as_ref().err().unwrap_or_else(|| panic!("count={count}: accepted again"));
+        assert_eq!((e.code, e.param.as_str()), (ImageErrorCode::InvalidImageFormat, "p[0]"), "count={count}");
+        assert!(again[1].is_ok(), "count={count}");
+    }
+    assert!(!failed_decodes::is_empty());
+}
+
+/// L2: the record is bounded; the oldest digests leave first.
+#[test]
+fn the_failed_decode_record_is_bounded() {
+    let failure = super::super::error::Failure {
+        code: ImageErrorCode::InvalidImageFormat,
+        reason: "cannot decode the image".into(),
+        detail: "test".into(),
+        policy: false,
+    };
+    let mut cache = failed_decodes::Cache::default();
+    let digest = |i: u32| {
+        let mut d = [0; 32];
+        d[..4].copy_from_slice(&i.to_le_bytes());
+        d
+    };
+    for i in 0..1100 {
+        cache.insert(digest(i), &failure);
+    }
+    assert_eq!(cache.len(), 1024);
+    assert!(cache.get(&digest(75)).is_none() && cache.get(&digest(76)).is_some() && cache.get(&digest(1099)).is_some());
+}

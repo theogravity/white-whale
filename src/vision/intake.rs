@@ -520,10 +520,12 @@ impl ImageSource {
                 let started = Instant::now();
                 let out = guarded(|| preprocess_with(&self.bytes, self.max_pixels, &self.config));
                 stats::decoded(started.elapsed());
-                if out.is_err() {
+                out.map_err(|e| {
                     stats::failed(false);
-                }
-                out.map_err(|e| failure_of(&e))
+                    let failure = failure_of(&e);
+                    failed_decodes::record(self.digest, &failure);
+                    failure
+                })
             })
             .as_ref()
             .map_err(|f| f.clone().into())
@@ -623,10 +625,79 @@ fn read_image(block: &Value, fetched: Option<Result<Vec<u8>>>, policy: &Policy, 
     check_size(bytes.len() as u64, policy)?;
     if count {
         let (w, h) = dimensions(&bytes, policy.max_pixels)?;
-        Ok(Intaken::Counted(plan_with(w, h, &policy.plan)?))
+        let plan = plan_with(w, h, &policy.plan)?;
+        // Counting hashes only while some decode has failed: the count must match the prompt's.
+        if !failed_decodes::is_empty() {
+            failed_decodes::check(&<sha2::Sha256 as sha2::Digest>::digest(&bytes).into())?;
+        }
+        Ok(Intaken::Counted(plan))
     } else {
-        Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels, &policy.plan)?)))
+        let source = ImageSource::new(bytes, policy.max_pixels, &policy.plan)?;
+        failed_decodes::check(&source.digest)?;
+        Ok(Intaken::Loaded(Arc::new(source)))
     }
+}
+
+/// Images whose bytes passed the header check but whose pixels did not decode (security review
+/// 2026-12-16, L2). The decode runs lazily, after the request was admitted, so the first request
+/// with such an image fails mid-prefill (`invalid_image_format`, class `image`). Clients resend the
+/// whole history every turn: intake consults these digests, so every later request with the same
+/// bytes substitutes or refuses the image at intake (`WW_IMAGE_ON_ERROR`) with the recorded code,
+/// and the conversation goes on. Process-wide, the oldest of `CAPACITY` dropped first.
+pub(crate) mod failed_decodes {
+    use super::Failure;
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::{Mutex, MutexGuard};
+
+    const CAPACITY: usize = 1024;
+
+    /// The digests and their failures, in record order.
+    #[derive(Default)]
+    pub(crate) struct Cache {
+        failures: HashMap<[u8; 32], Failure>,
+        order: VecDeque<[u8; 32]>,
+    }
+    impl Cache {
+        pub(crate) fn insert(&mut self, digest: [u8; 32], failure: &Failure) {
+            if self.failures.insert(digest, failure.clone()).is_none() {
+                self.order.push_back(digest);
+                if self.order.len() > CAPACITY {
+                    if let Some(old) = self.order.pop_front() {
+                        self.failures.remove(&old);
+                    }
+                }
+            }
+        }
+        pub(crate) fn get(&self, digest: &[u8; 32]) -> Option<&Failure> {
+            self.failures.get(digest)
+        }
+        pub(crate) fn len(&self) -> usize {
+            self.failures.len()
+        }
+    }
+    static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+    fn cache() -> MutexGuard<'static, Option<Cache>> {
+        CACHE.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A decode of the image with this digest failed with `failure`.
+    pub(crate) fn record(digest: [u8; 32], failure: &Failure) {
+        cache().get_or_insert_with(Cache::default).insert(digest, failure);
+    }
+
+    /// The recorded failure of these bytes, as an error.
+    pub(crate) fn check(digest: &[u8; 32]) -> anyhow::Result<()> {
+        match cache().as_ref().and_then(|c| c.get(digest)) {
+            Some(failure) => Err(failure.clone().into()),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn is_empty() -> bool {
+        cache().as_ref().is_none_or(|c| c.len() == 0)
+    }
+
 }
 
 /// `intake_async` on a private runtime, for callers off the server's runtime (tests).
