@@ -37,6 +37,7 @@ fn prepared(thinking: bool, temperature: f32, thinking_temperature: Option<f32>)
         namespaces: vec![],
         client_tag: None,
         tool_rules: Default::default(),
+        images: vec![],
     }
 }
 fn job_from(input: Prepared) -> (Job, oneshot::Receiver<Result<Value>>) {

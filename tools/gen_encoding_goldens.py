@@ -12,7 +12,9 @@ Further cases cover parallel tool calls: one assistant turn with three calls, th
 (the encoder sorts them into call order). The `forced_*` cases are a forced `tool_choice` (API.md "Forced tool
 choice"): the engine seeds the assistant turn with the start of a calls block, so their golden is the reference
 rendering of an assistant turn (no end token) with an empty reasoning and one call, cut right after the calls opener
-(`required` / `any`) or after the named invoke's opener.
+(`required` / `any`) or after the named invoke's opener. The `image_*` cases carry image blocks (OpenAI `image_url`
+as an object or a string, an Anthropic `image`): each is one `<｜deepseek_image｜>` control token, in user text, tool
+results and assistant history, and the fixture lists the reference's image records in prompt order (`images`).
 
 For every case below the fixture records:
 
@@ -240,6 +242,74 @@ CASES = [
 ]
 
 
+# Image blocks (docs/notes/vision-design-2026-12-16.md §2): each becomes one `<｜deepseek_image｜>` control token in
+# prompt order, joined like a text block; `images` records the reference's image records in that order.
+IMG_A = "examples/images/carrots.jpeg"
+IMG_B = "examples/images/corn.jpeg"
+IMG_C = "data:image/png;base64,iVBORw0KGgo="
+VISION_CASES = [
+    # The pack's own two-image case (encoding/tests/test_input_5.json).
+    {
+        "name": "image_two_interleaved_reference_case",
+        "thinking_mode": "thinking",
+        "reasoning_effort": "max",
+        "messages": [
+            {"role": "system", "content": "You are a helpful vision assistant."},
+            {"role": "user", "content": [
+                {"type": "text", "text": "请按“第一张、第二张”的顺序回答：第一张图"},
+                {"type": "image_url", "image_url": {"url": IMG_A}},
+                {"type": "text", "text": "和第二张图"},
+                {"type": "image_url", "image_url": {"url": IMG_B}},
+                {"type": "text", "text": "中分别是什么食材？它们通常食用的部位分别是什么？"},
+            ]},
+        ],
+    },
+    # Images inside tool results, the results re-sent in the other order (the encoder sorts them by call order,
+    # so the image order follows the calls).
+    {
+        "name": "image_in_tool_results_sorted_by_call",
+        "thinking_mode": "thinking",
+        "tools": [LOOKUP],
+        "messages": [
+            {"role": "system", "content": ""},
+            {"role": "user", "content": "Show both screenshots."},
+            {"role": "assistant", "reasoning_content": "Two calls.", "content": "",
+             "tool_calls": [call("s1", "lookup", {"target": "first"}), call("s2", "lookup", {"target": "second"})]},
+            {"role": "tool", "tool_call_id": "s2", "content": [
+                {"type": "text", "text": "second:"}, {"type": "image_url", "image_url": {"url": IMG_B}}]},
+            {"role": "tool", "tool_call_id": "s1", "content": [
+                {"type": "image_url", "image_url": {"url": IMG_A}}, {"type": "text", "text": "(first)"}]},
+        ],
+    },
+    # An image in an assistant history turn, among its text blocks, then a user turn with an Anthropic image block.
+    {
+        "name": "image_in_assistant_history",
+        "thinking_mode": "chat",
+        "messages": [
+            {"role": "user", "content": "Draw a carrot."},
+            {"role": "assistant", "content": [
+                {"type": "text", "text": "Here is <｜ref｜>one<｜/ref｜>:"},
+                {"type": "image_url", "image_url": {"url": IMG_A}},
+                {"type": "text", "text": "Done."}]},
+            {"role": "user", "content": [
+                {"type": "text", "text": "And this one?"},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}]},
+        ],
+    },
+    # Image blocks without surrounding text: an image-only user turn, then text followed by an image.
+    {
+        "name": "image_only_and_text_then_image",
+        "thinking_mode": "thinking",
+        "messages": [
+            {"role": "user", "content": [{"type": "image_url", "image_url": IMG_C}]},
+            {"role": "assistant", "reasoning_content": "An image.", "content": "A tiny PNG."},
+            {"role": "user", "content": [{"type": "text", "text": "Compare with:"},
+                                         {"type": "image_url", "image_url": {"url": IMG_B, "detail": "high"}}]},
+        ],
+    },
+]
+
+
 def load_encoder(pack):
     path = Path(pack) / "encoding" / "encoding.py"
     spec = importlib.util.spec_from_file_location("ww_pack_encoding", path)
@@ -262,6 +332,8 @@ def segments(prompt):
 
 def engine_request(case):
     req = {"messages": case["messages"]}
+    if case.get("reasoning_effort"):
+        req["reasoning_effort"] = case["reasoning_effort"]
     if case.get("tools"):
         req["tools"] = case["tools"]
     if "tool_choice" in case:
@@ -282,7 +354,7 @@ def main(argv=None):
     tok_path = Path(args.pack) / "tokenizer.json"
     tokenizer = SimpleNamespace(backend_tokenizer=Tokenizer.from_file(str(tok_path)))
     cases = []
-    for case in CASES:
+    for case in CASES + VISION_CASES:
         messages = json.loads(json.dumps(case["messages"]))
         if case.get("tools"):
             # The reference renders tools on a leading system message only; the engine adds an empty one.
@@ -293,7 +365,8 @@ def main(argv=None):
             name = case["seed"] or case["tools"][0]["function"]["name"]
             messages.append({"role": "assistant", "reasoning_content": "", "content": "",
                              "tool_calls": [call("seed", name, {})], "wo_eos": True})
-        prompt = enc.encode_messages(messages, thinking_mode=case["thinking_mode"])
+        prompt, media = enc.encode_messages(messages, thinking_mode=case["thinking_mode"],
+                                            reasoning_effort=case.get("reasoning_effort"), return_multi_modal_data=True)
         if "seed" in case:
             text = str(prompt)
             opener = f'<｜DSML｜ invoke name="{case["seed"]}">\n' if case["seed"] else "<｜DSML｜ calls>\n"
@@ -303,7 +376,11 @@ def main(argv=None):
         ids = enc.tokenize_prompt(prompt, tokenizer)
         segs = segments(prompt)
         assert "".join(s for s, _ in segs) == str(prompt)
-        cases.append({"name": case["name"], "request": engine_request(case), "segments": segs, "ids": ids})
+        entry = {"name": case["name"], "request": engine_request(case), "segments": segs, "ids": ids}
+        if media["images"]:
+            # The reference's image records in prompt order (a URL, or an Anthropic source).
+            entry["images"] = [r.get("url") or r.get("source") for r in media["images"]]
+        cases.append(entry)
     sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     out = {
         "source": "python -I tools/gen_encoding_goldens.py --pack <1214 pack> (the pack's encoding/encoding.py "

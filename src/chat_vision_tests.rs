@@ -1,0 +1,178 @@
+//! Image blocks in the rendered prompt (docs/notes/vision-design-2026-12-16.md §2, §3 "Roles", §7):
+//! the reference goldens on the three wires, the literal-placeholder refusal, and `WW_VISION=0`.
+use super::*;
+use crate::think_style::Style;
+use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+
+fn goldens() -> Vec<Value> {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/encoding/pack-1214-grounding.json")).unwrap();
+    fixture["cases"].as_array().unwrap().clone()
+}
+fn golden(name: &str) -> Value {
+    goldens().into_iter().find(|c| c["name"] == name).unwrap()
+}
+fn segments(case: &Value) -> Vec<(String, bool)> {
+    serde_json::from_value(case["segments"].clone()).unwrap()
+}
+fn render_vision(req: &Value, vision: bool) -> Result<Prompt> {
+    render_seeded(req, ThinkingDefault::On, Style::None, vision).map(|r| r.0)
+}
+fn urls(p: &Prompt) -> Vec<String> {
+    p.images()
+        .iter()
+        .map(|b| match b["type"].as_str() {
+            Some("image") => b["source"]["url"].as_str().unwrap().to_owned(),
+            Some("input_image") => b["image_url"].as_str().unwrap().to_owned(),
+            _ => b["image_url"].get("url").unwrap_or(&b["image_url"]).as_str().unwrap().to_owned(),
+        })
+        .collect()
+}
+fn url_of(block: &Value) -> &str {
+    block["image_url"].get("url").unwrap_or(&block["image_url"]).as_str().unwrap()
+}
+/// OpenAI content blocks as Anthropic ones (`image_url` -> `image` with a URL source).
+fn anthropic_blocks(content: &Value) -> Value {
+    json!(content
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| if b["type"] == "image_url" { json!({"type":"image","source":{"type":"url","url":url_of(b)}}) } else { b.clone() })
+        .collect::<Vec<_>>())
+}
+/// OpenAI content blocks as Responses parts (`input_text`, `input_image`).
+fn responses_parts(content: &Value) -> Value {
+    json!(content
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| match b["type"].as_str() {
+            Some("image_url") => json!({"type":"input_image","image_url":url_of(b),"detail":"auto"}),
+            _ => json!({"type":"input_text","text":b["text"]}),
+        })
+        .collect::<Vec<_>>())
+}
+
+/// The pack's two-image prompt (its `test_input_5.json`) on the OpenAI, Anthropic and Responses
+/// wires: the reference's segments, the two images in order.
+#[test]
+fn two_interleaved_images_render_as_the_reference_on_every_wire() {
+    let case = golden("image_two_interleaved_reference_case");
+    let openai = case["request"].clone();
+    let system = openai["messages"][0]["content"].clone();
+    let user = &openai["messages"][1]["content"];
+    let anthropic = json!({"system":system,"reasoning_effort":"max",
+        "messages":[{"role":"user","content":anthropic_blocks(user)}]});
+    let responses = responses_request(&json!({"model":"m","instructions":system,"reasoning":{"effort":"max"},
+        "input":[{"type":"message","role":"user","content":responses_parts(user)}]}))
+    .unwrap();
+    for (wire, req) in [("openai", openai), ("anthropic", anthropic), ("responses", responses)] {
+        let p = render_vision(&req, true).unwrap();
+        assert_eq!(p.0, segments(&case), "{wire}");
+        assert_eq!(urls(&p), ["examples/images/carrots.jpeg", "examples/images/corn.jpeg"], "{wire}");
+    }
+}
+
+/// Images inside tool results follow the results into call order on every wire.
+#[test]
+fn tool_result_images_follow_call_order_on_every_wire() {
+    let case = golden("image_in_tool_results_sorted_by_call");
+    let openai = case["request"].clone();
+    let m = openai["messages"].as_array().unwrap();
+    let (s2, s1) = (&m[3]["content"], &m[4]["content"]);
+    let assistant = &m[2];
+    let calls: Vec<Value> = assistant["tool_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            json!({"type":"tool_use","id":c["id"],"name":c["function"]["name"],
+                "input":serde_json::from_str::<Value>(c["function"]["arguments"].as_str().unwrap()).unwrap()})
+        })
+        .collect();
+    let mut blocks = vec![json!({"type":"thinking","thinking":assistant["reasoning_content"]})];
+    blocks.extend(calls);
+    let tools = json!(openai["tools"].as_array().unwrap().iter().map(|t| {
+        let f = &t["function"];
+        json!({"name":f["name"],"description":f["description"],"input_schema":f["parameters"]})
+    }).collect::<Vec<_>>());
+    let anthropic = json!({"system":"","tools":tools,"messages":[m[1].clone(),
+        {"role":"assistant","content":blocks},
+        {"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"s2","content":anthropic_blocks(s2)},
+            {"type":"tool_result","tool_use_id":"s1","content":anthropic_blocks(s1)}]}]});
+    let rtools = json!(openai["tools"].as_array().unwrap().iter().map(|t| {
+        let f = &t["function"];
+        json!({"type":"function","name":f["name"],"description":f["description"],"parameters":f["parameters"]})
+    }).collect::<Vec<_>>());
+    let mut input = vec![json!({"type":"message","role":"user","content":m[1]["content"]}),
+        json!({"type":"reasoning","content":[{"type":"reasoning_text","text":assistant["reasoning_content"]}]}),
+        json!({"type":"message","role":"assistant","content":""})];
+    for c in assistant["tool_calls"].as_array().unwrap() {
+        input.push(json!({"type":"function_call","call_id":c["id"],"name":c["function"]["name"],"arguments":c["function"]["arguments"]}));
+    }
+    input.push(json!({"type":"function_call_output","call_id":"s2","output":responses_parts(s2)}));
+    input.push(json!({"type":"function_call_output","call_id":"s1","output":responses_parts(s1)}));
+    let responses = responses_request(&json!({"model":"m","tools":rtools,"input":input})).unwrap();
+    for (wire, req) in [("openai", openai), ("anthropic", anthropic), ("responses", responses)] {
+        let p = render_vision(&req, true).unwrap();
+        assert_eq!(p.0, segments(&case), "{wire}");
+        assert_eq!(urls(&p), ["examples/images/carrots.jpeg", "examples/images/corn.jpeg"], "{wire}");
+    }
+}
+
+/// The placeholder spelling in any text of the conversation is refused while vision is on (the
+/// reference's rule); with `WW_VISION=0` it is ordinary text, as before.
+#[test]
+fn literal_placeholder_text_is_refused_with_vision_on() {
+    let lit = format!("see {MARK} here");
+    let call = |args: Value| json!([{"id":"c","type":"function","function":{"name":"f","arguments":args.to_string()}}]);
+    for (label, req) in [
+        ("user", json!({"messages":[{"role":"user","content":lit}]})),
+        ("user block", json!({"messages":[{"role":"user","content":[{"type":"text","text":lit}]}]})),
+        ("system", json!({"system":lit,"messages":[{"role":"user","content":"q"}]})),
+        ("system message", json!({"messages":[{"role":"system","content":lit},{"role":"user","content":"q"}]})),
+        ("assistant", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":lit},{"role":"user","content":"q"}]})),
+        ("reasoning", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning_content":lit},{"role":"user","content":"q"}]})),
+        ("tool arguments", json!({"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":call(json!({"x":lit}))},{"role":"tool","tool_call_id":"c","content":"r"}]})),
+        ("tool result", json!({"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":lit}]}]}]})),
+    ] {
+        let e = format!("{:#}", render_vision(&req, true).err().unwrap_or_else(|| panic!("{label}: accepted")));
+        assert!(e.contains("contains the image placeholder") && e.contains("image content blocks"), "{label}: {e}");
+        let off = render_vision(&req, false).unwrap();
+        assert!(off.images().is_empty(), "{label}");
+        assert!(off.0.iter().all(|(s, control)| !control || s != MARK), "{label}: no placeholder control token");
+    }
+    // An image block's own fields are not text: a data URL is never scanned.
+    let req = json!({"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":format!("data:x;base64,{MARK}")}}]}]});
+    assert_eq!(render_vision(&req, true).unwrap().images().len(), 1);
+}
+
+/// `WW_VISION=0`: every golden renders exactly as the text-only server did (image cases with the
+/// text placeholder, no image collected), and text-only goldens render the same with vision on or off.
+#[test]
+fn vision_off_keeps_the_text_only_rendering() {
+    for case in goldens() {
+        let on = render_vision(&case["request"], true).unwrap();
+        let off = render_vision(&case["request"], false).unwrap();
+        assert!(off.images().is_empty());
+        let text = |p: &Prompt| p.0.iter().map(|(s, _)| s.as_str()).collect::<String>();
+        if case.get("images").is_none() {
+            assert_eq!(on.0, off.0, "{}", case["name"]);
+        } else {
+            assert_eq!(text(&off).matches(IMAGE_PLACEHOLDER).count(), on.images().len(), "{}", case["name"]);
+            assert!(!text(&off).contains(MARK), "{}", case["name"]);
+        }
+    }
+}
+
+/// Each image is one control segment, so the encoded prompt holds exactly one placeholder id per
+/// image (the expansion in `prepare` relies on it).
+#[test]
+fn one_control_segment_per_image() {
+    let case = golden("image_only_and_text_then_image");
+    let p = render_vision(&case["request"], true).unwrap();
+    let controls = p.0.iter().filter(|(s, c)| *c && s == MARK).count();
+    assert_eq!((controls, p.images().len()), (2, 2));
+    assert!(p.0.iter().all(|(s, c)| *c || !s.contains(MARK)));
+}

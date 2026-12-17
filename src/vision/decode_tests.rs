@@ -94,8 +94,8 @@ fn preprocessing_matches_the_reference_goldens() {
         let name = case["name"].as_str().unwrap();
         let bytes = fixture(case["input"].as_str().unwrap());
         let (w, h) = (case["width"].as_u64().unwrap() as u32, case["height"].as_u64().unwrap() as u32);
-        assert_eq!(dimensions_capped(&bytes, DEFAULT_MAX_PIXELS).unwrap(), (w, h), "{name}: header size");
-        let out = preprocess_capped(&bytes, DEFAULT_MAX_PIXELS).unwrap();
+        assert_eq!(dimensions(&bytes, DEFAULT_MAX_PIXELS).unwrap(), (w, h), "{name}: header size");
+        let out = preprocess(&bytes, DEFAULT_MAX_PIXELS).unwrap();
         let plan = golden_plan(case);
         assert_eq!(out.plan, plan, "{name}");
         assert_eq!(out.digest, <[u8; 32]>::from(Sha256::digest(&bytes)), "{name}");
@@ -126,20 +126,20 @@ fn one_pixel_and_solid_colour_are_exact() {
 #[test]
 fn the_pixel_cap_applies_before_decoding() {
     let bytes = fixture("inputs/wide_10000x10.png");
-    assert_eq!(dimensions_capped(&bytes, 100_000).unwrap(), (10000, 10));
-    let err = format!("{:#}", preprocess_capped(&bytes, 99_999).err().unwrap());
+    assert_eq!(dimensions(&bytes, 100_000).unwrap(), (10000, 10));
+    let err = format!("{:#}", preprocess(&bytes, 99_999).err().unwrap());
     assert!(err.contains("100000 pixels") && err.contains("WW_IMAGE_MAX_PIXELS"), "{err}");
-    let err = format!("{:#}", dimensions_capped(&bytes, 99_999).err().unwrap());
+    let err = format!("{:#}", dimensions(&bytes, 99_999).err().unwrap());
     assert!(err.contains("WW_IMAGE_MAX_PIXELS"), "{err}");
 }
 
 #[test]
 fn unknown_and_broken_bytes_are_refused() {
-    let err = format!("{:#}", preprocess(b"not an image at all").err().unwrap());
+    let err = format!("{:#}", preprocess(b"not an image at all", DEFAULT_MAX_PIXELS).err().unwrap());
     assert!(err.contains("unrecognised image format"), "{err}");
     let mut png = fixture("inputs/rgba_partial.png");
     png.truncate(60);
-    assert!(preprocess(&png).is_err());
+    assert!(preprocess(&png, DEFAULT_MAX_PIXELS).is_err());
 }
 
 /// Pillow's `paste` with an alpha mask on white: opaque keeps the colour, clear gives white, and the

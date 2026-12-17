@@ -62,30 +62,15 @@ fn open(bytes: &[u8], max_pixels: u64) -> Result<(impl ImageDecoder + '_, (u32, 
 }
 
 /// The displayed size (width, height) of an image from its header only (EXIF orientation applied),
-/// for token counting: no pixel is decoded.
-pub fn dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
-    dimensions_capped(bytes, max_pixels())
-}
-
-/// `dimensions` under an explicit pixel cap.
-pub fn dimensions_capped(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32)> {
+/// for token counting: no pixel is decoded. `max_pixels`: `WW_IMAGE_MAX_PIXELS` (the server's
+/// intake policy, src/vision/intake.rs `Policy`).
+pub fn dimensions(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32)> {
     open(bytes, max_pixels).map(|(_, size, _)| size)
 }
 
-/// `WW_IMAGE_MAX_PIXELS` (default [`DEFAULT_MAX_PIXELS`]), read once.
-fn max_pixels() -> u64 {
-    static CAP: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *CAP.get_or_init(|| crate::env::int_or("WW_IMAGE_MAX_PIXELS", DEFAULT_MAX_PIXELS))
-}
-
-/// Decode, plan, pad, normalise and patchify one image (module doc); the digest is the SHA-256 of
-/// `bytes`.
-pub fn preprocess(bytes: &[u8]) -> Result<Preprocessed> {
-    preprocess_capped(bytes, max_pixels())
-}
-
-/// `preprocess` under an explicit pixel cap.
-pub fn preprocess_capped(bytes: &[u8], max_pixels: u64) -> Result<Preprocessed> {
+/// Decode, plan, pad, normalise and patchify one image (module doc) under the pixel cap; the digest
+/// is the SHA-256 of `bytes`.
+pub fn preprocess(bytes: &[u8], max_pixels: u64) -> Result<Preprocessed> {
     let (w, h, rgb) = decode_rgb(bytes, max_pixels)?;
     let plan = plan(w, h)?;
     let padded = pad(&rgb, w as usize, h as usize, &plan)?;

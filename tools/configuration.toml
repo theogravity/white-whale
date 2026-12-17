@@ -2135,6 +2135,51 @@ source = "src/model.rs"
 doc = "Longest session (tokens) whose finished turn is prefilled on idle GPUs while the client runs a tool."
 note = "Clamped to the max context. Only turns that generated >= 512 tokens and can be warmed qualify (src/model.rs@@pub(crate) fn finished_tool(&mut self, mut session: Session) {@@). Invalid integer fails boot. Read when a turn finishes, so a runtime change applies to turns that finish after it; a replay already pending keeps going. With WW_IDLE_OWN_OUTPUT in effect a finished response gets the own-output replay instead (it covers the same rows and more), and a tool replay never displaces a waiting own-output replay."
 
+[flags.WW_IMAGE_FETCH_TIMEOUT_S]
+group = "server"
+kind = "int"
+default = "5 s"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Seconds an http(s) image URL may take to fetch: connect, redirects and body together; then the request fails with 400 naming the image (vLLM's VLLM_IMAGE_FETCH_TIMEOUT)."
+note = "Integer 1..=3600 (src/vision/intake.rs@@fetch_timeout: Duration::from_secs(crate::env::int_or(\"WW_IMAGE_FETCH_TIMEOUT_S\", DEFAULT_FETCH_TIMEOUT_S)),@@). Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md). Design: docs/notes/vision-design-2026-12-16.md §2b."
+
+[flags.WW_IMAGE_LOCAL_PATH]
+group = "server"
+kind = "path"
+default = "unset (file:// image URLs refused)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Directory file:// image URLs may point into: a URL whose resolved path (symbolic links followed) is under it is read, any other is refused with 400 (vLLM's --allowed-local-media-path)."
+note = "Must be an existing directory, else the boot fails (src/vision/intake.rs@@.with_context(|| format!(\"WW_IMAGE_LOCAL_PATH={p:?} is not an existing directory\"))?,@@). The path is inside the container. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
+[flags.WW_IMAGE_MAX_MIB]
+group = "server"
+kind = "int"
+default = "0 (no cap)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Largest raw image accepted, in MiB, for base64 data, fetched bodies and local files; larger images fail with 400. 0 = no cap (vLLM has none; the pixel cap still applies)."
+note = "Integer 0..=16777216 (src/vision/intake.rs@@max_bytes: crate::env::int_opt(\"WW_IMAGE_MAX_MIB\").filter(|m| *m > 0).map(|m| m << 20),@@). The HTTP body limit (32 MiB per request) bounds inline images regardless. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
+[flags.WW_IMAGE_MAX_PER_REQUEST]
+group = "server"
+kind = "int"
+default = "999"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Most images one request may carry; more fail with 400 before any image is fetched or decoded. 0 refuses every image (vLLM's default limit for an unset modality is 999)."
+note = "Integer 0..=4294967295 (src/vision/intake.rs@@max_per_request: crate::env::int_or(\"WW_IMAGE_MAX_PER_REQUEST\", DEFAULT_MAX_PER_REQUEST as u64) as usize,@@). The context window is the practical bound: an image takes 184 to 1024 prompt positions. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
+[flags.WW_IMAGE_MAX_PIXELS]
+group = "server"
+kind = "int"
+default = "178956970"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Largest image accepted, in pixels (width x height from the header, checked before any pixel is decoded); larger images fail with 400 (vLLM's VLLM_MAX_IMAGE_PIXELS)."
+note = "Integer 1..=1099511627776 (src/vision/intake.rs@@max_pixels: crate::env::int_or(\"WW_IMAGE_MAX_PIXELS\", DEFAULT_MAX_PIXELS),@@). Applies to token counting too. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
 [flags.WW_IMAGE_TAG]
 group = "observability"
 kind = "string"
@@ -2143,6 +2188,24 @@ status = "active"
 source = "src/api.rs"
 doc = "Image label /metrics reports as build.image_label and image.label (ww-top shows it in its header). The container cannot see its own image tag, so pass it here when wanted."
 note = "Read at boot (src/api.rs@@image_tag: env(\"WW_IMAGE_TAG\")?,@@); empty = unset."
+
+[flags.WW_IMAGE_URL_DOMAINS]
+group = "server"
+kind = "list"
+default = "unset (any host)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "Host names http(s) images may be fetched from, comma-separated, compared exactly and case-insensitively; every redirect hop is checked too. Unset or empty = any host (vLLM's --allowed-media-domains)."
+note = "Parsed by src/vision/intake.rs@@pub fn parse_domains(raw: &str) -> Vec<String> {@@. A refusal is a 400 naming the host; /metrics vision.url_refused counts it. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+
+[flags.WW_IMAGE_URL_FETCH]
+group = "server"
+kind = "bool"
+default = "1 (http(s) image URLs are fetched)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_INDEX_SCORE_EPILOGUE]
 group = "attention"
@@ -4182,6 +4245,15 @@ status = "active"
 source = "src/runtime.rs"
 doc = "Verification projections with at most this many rows use one token tile regardless of WW_VERIFY_MX_TILES."
 note = "0..=4096; 1..31 accepted but inert (warning). Also adds a decode-graph tile switch (src/decode_graph.rs@@\"WW_VERIFY_MX_TILES_UPTO\",@@). Runtime-switchable via POST /admin/flags. Production profile sets 48."
+
+[flags.WW_VISION]
+group = "server"
+kind = "bool"
+default = "1 (image blocks are model input)"
+status = "experimental"
+source = "src/vision/intake.rs"
+doc = "1: image blocks (OpenAI image_url, Responses input_image, Anthropic image) become image input: one <｜deepseek_image｜> placeholder each, decoded and expanded into the image's span (docs/notes/vision-design-2026-12-16.md). 0: they become the text [image omitted: text-only server], as on a text-only server."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@enabled: crate::env::bool01_or(\"WW_VISION\", true),@@). Boot-only: the vision encoder's weights are pinned at boot (design note §3). While it is on, request text holding the placeholder spelling is refused with 400. The model path for images is phase V3 of the design note: until it lands, an image request is refused at admission."
 
 [flags.WW_WARMUP]
 group = "server"

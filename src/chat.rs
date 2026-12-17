@@ -131,10 +131,40 @@ const GROUNDING: [&str; 8] = [
     "<｜/polygon｜>", "<｜polygon｜>", "<｜/point｜>", "<｜point｜>", "<｜/box｜>", "<｜box｜>", "<｜/ref｜>", "<｜ref｜>",
 ];
 
+/// The rendered prompt: `(text, control)` segments, and the image blocks of the request in the order
+/// their placeholders appear (`Prompt::image`, design note §5 step 1).
 #[derive(Default)]
-pub struct Prompt(Vec<(String, bool)>);
+pub struct Prompt(Vec<(String, bool)>, Vec<Value>);
 
 impl Prompt {
+    /// The image blocks, one per `<｜deepseek_image｜>` control segment, in prompt order.
+    pub fn images(&self) -> &[Value] {
+        &self.1
+    }
+    /// One image: the placeholder control token, and the block it stands for.
+    fn image(&mut self, block: &Value) {
+        self.control(crate::vision::plan::IMAGE_PLACEHOLDER);
+        self.1.push(block.clone());
+    }
+    /// Message text that may hold image markers (`image_marker`): each marker becomes the image's
+    /// placeholder (`image`), the text between them goes through `text` or, for assistant-written
+    /// text, `assistant`. Without images the text is rendered exactly as before.
+    fn content(&mut self, mut s: &str, images: &[Value], assistant: bool) {
+        use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+        let plain = |p: &mut Self, t: &str| if assistant { p.assistant(t) } else { p.text(t) };
+        if images.is_empty() {
+            return plain(self, s);
+        }
+        while let Some(pos) = s.find(MARK) {
+            plain(self, &s[..pos]);
+            let rest = &s[pos + MARK.len()..];
+            let end = rest.find(MARK).expect("an image marker is closed");
+            let index: usize = rest[..end].parse().expect("an image marker holds its index");
+            self.image(&images[index]);
+            s = &rest[end + MARK.len()..];
+        }
+        plain(self, s)
+    }
     fn text(&mut self, s: &str) {
         if s.is_empty() {
             return;
@@ -253,7 +283,7 @@ fn string<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
         .with_context(|| format!("{field} must be a string"))
 }
 
-/// Stands in for an image block: the server is text-only.
+/// Stands in for an image block when vision is off (`WW_VISION=0`).
 pub const IMAGE_PLACEHOLDER: &str = "[image omitted: text-only server]";
 /// Stands in for a document / file block.
 pub const DOCUMENT_PLACEHOLDER: &str = "[document omitted: text-only server]";
@@ -278,7 +308,33 @@ fn substitute(b: &Value) -> Option<Option<String>> {
     })
 }
 
-fn text_content(v: &Value) -> Result<String> {
+/// Image blocks met while normalising a request: with vision on (`Some`) each block is kept and
+/// stands in the message text as a marker (`image_marker`) that `Prompt::content` renders as the
+/// placeholder control token; with vision off (`None`) it becomes `IMAGE_PLACEHOLDER` text as before.
+struct Images(Option<Vec<Value>>);
+
+fn is_image(b: &Value) -> bool {
+    matches!(b["type"].as_str(), Some("image" | "input_image" | "image_url"))
+}
+
+/// The marker of image `index` inside normalised text: the placeholder spelling, the index, the
+/// placeholder again. Unambiguous because request text holding the placeholder is refused while
+/// vision is on (`reject_placeholder_text`).
+fn image_marker(index: usize) -> String {
+    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+    format!("{MARK}{index}{MARK}")
+}
+
+impl Images {
+    /// The marker for an image block, `None` with vision off.
+    fn keep(&mut self, b: &Value) -> Option<String> {
+        let images = self.0.as_mut()?;
+        images.push(b.clone());
+        Some(image_marker(images.len() - 1))
+    }
+}
+
+fn text_content(v: &Value, images: &mut Images) -> Result<String> {
     if let Some(text) = v.as_str() {
         return Ok(text.into());
     }
@@ -286,6 +342,10 @@ fn text_content(v: &Value) -> Result<String> {
     for b in array(v, "content")? {
         if matches!(b["type"].as_str(), Some("text" | "input_text" | "output_text")) {
             parts.push(string(&b["text"], "text")?.to_owned());
+            continue;
+        }
+        if let Some(marker) = is_image(b).then(|| images.keep(b)).flatten() {
+            parts.push(marker);
             continue;
         }
         match substitute(b) {
@@ -359,8 +419,8 @@ fn append_user(messages: &mut Vec<Message>, blocks: Vec<Block>) {
         messages.push(Message::User(blocks))
     }
 }
-fn append_system(messages: &mut Vec<Message>, content: &Value) -> Result<()> {
-    let text = text_content(content)?;
+fn append_system(messages: &mut Vec<Message>, content: &Value, images: &mut Images) -> Result<()> {
+    let text = text_content(content, images)?;
     let text = if text.starts_with("x-anthropic-billing-header") {
         [text.find('\n'), text.find("You are")]
             .into_iter()
@@ -376,15 +436,15 @@ fn append_system(messages: &mut Vec<Message>, content: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn normalize(req: &Value) -> Result<Vec<Message>> {
+fn normalize(req: &Value, images: &mut Images) -> Result<Vec<Message>> {
     let mut messages = Vec::new();
     if !req["system"].is_null() {
-        append_system(&mut messages, &req["system"])?
+        append_system(&mut messages, &req["system"], images)?
     }
     for msg in array(&req["messages"], "messages")? {
         let c = &msg["content"];
         match string(&msg["role"], "role")? {
-            "system" | "developer" => append_system(&mut messages, c)?,
+            "system" | "developer" => append_system(&mut messages, c, images)?,
             "user" => {
                 let mut blocks = Vec::new();
                 if let Some(s) = c.as_str() {
@@ -400,9 +460,10 @@ fn normalize(req: &Value) -> Result<Vec<Message>> {
                                 text: if b["content"].is_null() {
                                     String::new()
                                 } else {
-                                    text_content(&b["content"])?
+                                    text_content(&b["content"], images)?
                                 },
                             },
+                            _ if is_image(b) && images.0.is_some() => Block::Text(images.keep(b).unwrap()),
                             _ => match substitute(b) {
                                 Some(Some(text)) => Block::Text(text),
                                 Some(None) => continue,
@@ -418,7 +479,7 @@ fn normalize(req: &Value) -> Result<Vec<Message>> {
                 &mut messages,
                 vec![Block::Tool {
                     id: msg["tool_call_id"].as_str().unwrap_or("").into(),
-                    text: text_content(c)?,
+                    text: text_content(c, images)?,
                 }],
             ),
             "assistant" => {
@@ -428,14 +489,16 @@ fn normalize(req: &Value) -> Result<Vec<Message>> {
                     .unwrap_or("")
                     .to_owned();
                 let mut calls = Vec::new();
-                let mut texts = Vec::new();
+                let mut texts: Vec<String> = Vec::new();
                 let mut notes: Vec<String> = Vec::new();
                 if let Some(s) = c.as_str() {
-                    texts.push(s)
+                    texts.push(s.into())
                 } else if !c.is_null() {
                     for b in array(c, "assistant content")? {
                         match b["type"].as_str() {
-                            Some("text" | "output_text") => texts.push(string(&b["text"], "text")?),
+                            Some("text" | "output_text") => texts.push(string(&b["text"], "text")?.into()),
+                            // In place among the text blocks, as the reference joins them.
+                            _ if is_image(b) && images.0.is_some() => texts.push(images.keep(b).unwrap()),
                             Some("thinking") => {
                                 reason.push_str(string(&b["thinking"], "thinking")?)
                             }
@@ -460,7 +523,7 @@ fn normalize(req: &Value) -> Result<Vec<Message>> {
                         ));
                     }
                 }
-                texts.extend(notes.iter().map(String::as_str));
+                texts.extend(notes);
                 messages.push(Message::Assistant {
                     reason,
                     text: texts.join("\n\n"),
@@ -662,6 +725,27 @@ fn responses_text(v: &Value, field: &str) -> Result<String> {
     Ok(parts.join("\n\n"))
 }
 
+/// A Responses content list as chat content: the joined text (`responses_text`), or, when it holds an
+/// `input_image`, a list of chat blocks (text parts as `text` blocks, image and file parts as they
+/// are) so the renderer sees each image in place; both render the same text.
+fn responses_content(v: &Value, field: &str) -> Result<Value> {
+    let Some(parts) = v.as_array().filter(|p| p.iter().any(|p| p["type"] == "input_image")) else {
+        return responses_text(v, field).map(Value::String);
+    };
+    let mut blocks = Vec::with_capacity(parts.len());
+    for part in parts {
+        blocks.push(match part["type"].as_str() {
+            Some("input_text" | "output_text" | "text" | "summary_text" | "reasoning_text") => {
+                json!({"type":"text","text":string(&part["text"], "text")?})
+            }
+            Some("refusal") => json!({"type":"text","text":string(&part["refusal"], "refusal")?}),
+            Some("input_image" | "input_file") => part.clone(),
+            _ => bail!("unsupported {field} part type {}", part["type"]),
+        });
+    }
+    Ok(Value::Array(blocks))
+}
+
 /// Convert an OpenAI Responses request into the chat-completions form the
 /// renderer reads. Responses-only settings that need state (`previous_response_id`,
 /// `item_reference`) are refused; the server stores nothing.
@@ -748,8 +832,8 @@ pub fn responses_request(req: &Value) -> Result<Value> {
                 match ty {
                     "message" => {
                         let role = string(&item["role"], "role")?;
-                        let text = responses_text(&item["content"], "content")?;
                         if role == "assistant" {
+                            let text = responses_text(&item["content"], "content")?;
                             turn.get_or_insert_default().1.push(text);
                         } else {
                             ensure!(
@@ -757,7 +841,8 @@ pub fn responses_request(req: &Value) -> Result<Value> {
                                 "unsupported input message role {role}"
                             );
                             flush(&mut messages, &mut turn);
-                            messages.push(json!({"role":role,"content":text}));
+                            let content = responses_content(&item["content"], "content")?;
+                            messages.push(json!({"role":role,"content":content}));
                         }
                     }
                     "reasoning" => {
@@ -777,7 +862,7 @@ pub fn responses_request(req: &Value) -> Result<Value> {
                     }
                     "function_call_output" => {
                         flush(&mut messages, &mut turn);
-                        let output = responses_text(&item["output"], "function_call_output output")?;
+                        let output = responses_content(&item["output"], "function_call_output output")?;
                         messages.push(json!({"role":"tool","tool_call_id":item["call_id"],"content":output}));
                     }
                     "item_reference" => bail!(
@@ -827,18 +912,43 @@ pub fn render(req: &Value) -> Result<(Prompt, bool, bool)> {
 /// `style`: the request's reasoning style (src/think_style.rs), applied only
 /// when the request thinks; `Style::None` renders exactly as before the style existed.
 pub fn render_with(req: &Value, mode: ThinkingDefault, style: crate::think_style::Style) -> Result<(Prompt, bool, bool)> {
-    render_seeded(req, mode, style).map(|(p, thinking, tools, _)| (p, thinking, tools))
+    render_seeded(req, mode, style, true).map(|(p, thinking, tools, _)| (p, thinking, tools))
 }
 
 /// `render_with`, and the seed a forced tool choice put at the end of the prompt (`ToolSeed`; the
-/// parser starts inside that calls block, `Parser::seeded`).
+/// parser starts inside that calls block, `Parser::seeded`). `vision` (`WW_VISION`): image blocks
+/// become the placeholder control token and are collected in `Prompt::images`, and request text
+/// holding the placeholder spelling is refused; off, they become `IMAGE_PLACEHOLDER` text.
 pub fn render_seeded(
     req: &Value,
     mode: ThinkingDefault,
     style: crate::think_style::Style,
+    vision: bool,
 ) -> Result<(Prompt, bool, bool, ToolSeed)> {
     use crate::model::own_output::{replay_mode, Replay};
-    render_blank(req, mode, style, replay_mode() != Replay::Off)
+    render_blank(req, mode, style, replay_mode() != Replay::Off, vision)
+}
+
+/// The reference's `_validate_no_image_sp_tokens` and `_process_image_blocks` check, on every string
+/// of the conversation (system prompt, message text, reasoning, tool results, tool-call arguments)
+/// outside image blocks: the placeholder is a control token only an image block may produce.
+fn reject_placeholder_text(req: &Value) -> Result<()> {
+    use crate::vision::plan::IMAGE_PLACEHOLDER as MARK;
+    fn holds(v: &Value) -> bool {
+        match v {
+            Value::String(s) => s.contains(MARK),
+            Value::Array(items) => items.iter().any(holds),
+            Value::Object(fields) => !is_image(v) && fields.values().any(holds),
+            _ => false,
+        }
+    }
+    if holds(&req["system"]) {
+        bail!("system contains the image placeholder '{MARK}': send images as image content blocks");
+    }
+    if let Some(i) = req["messages"].as_array().and_then(|m| m.iter().position(holds)) {
+        bail!("messages[{i}] contains the image placeholder '{MARK}': send images as image content blocks");
+    }
+    Ok(())
 }
 
 /// A whitespace-only reasoning of a re-sent assistant turn (omp's deepseek
@@ -865,7 +975,11 @@ fn render_blank(
     mode: ThinkingDefault,
     style: crate::think_style::Style,
     blank: bool,
+    vision: bool,
 ) -> Result<(Prompt, bool, bool, ToolSeed)> {
+    if vision {
+        reject_placeholder_text(req)?;
+    }
     let args = &req["chat_template_kwargs"];
     let toggle = args
         .get("thinking")
@@ -909,7 +1023,9 @@ fn render_blank(
         None | Some("text") => None,
         _ => bail!("unsupported response format"),
     };
-    let mut messages = normalize(req)?;
+    let mut images = Images(vision.then(Vec::new));
+    let mut messages = normalize(req, &mut images)?;
+    let images = images.0.unwrap_or_default();
     if blank {
         blank_reasoning_as_empty(&mut messages);
     }
@@ -963,7 +1079,7 @@ fn render_blank(
                 if i > 0 {
                     p.control(SYSTEM);
                 }
-                p.text(s);
+                p.content(s, &images, false);
                 if i == 0 && !tools.is_empty() {
                     let (start, end) = include_str!("tool_prompt.txt")
                         .split_once("{SCHEMAS}")
@@ -996,10 +1112,10 @@ fn render_blank(
                         p.text("\n\n")
                     }
                     match b {
-                        Block::Text(s) => p.text(s),
+                        Block::Text(s) => p.content(s, &images, false),
                         Block::Tool { .. } => {
                             p.text("<tool_result>");
-                            p.text(sorted.next().unwrap().1);
+                            p.content(sorted.next().unwrap().1, &images, false);
                             p.text("</tool_result>");
                         }
                     }
@@ -1014,7 +1130,7 @@ fn render_blank(
                     p.assistant(reason);
                     p.control(CLOSE)
                 }
-                p.assistant(text);
+                p.content(text, &images, true);
                 if !calls.is_empty() {
                     call_ids = calls.iter().map(|(id, _)| id.as_str()).collect();
                     p.text("\n\n");
@@ -1745,7 +1861,7 @@ mod tests {
             if !thinking {
                 req["thinking"] = json!({"type":"disabled"});
             }
-            let (p, _, _, seed) = render_blank(&req, ThinkingDefault::On, crate::think_style::Style::None, false).unwrap();
+            let (p, _, _, seed) = render_blank(&req, ThinkingDefault::On, crate::think_style::Style::None, false, true).unwrap();
             let text: String = p.0.iter().map(|(s, _)| s.as_str()).collect();
             (text.rsplit_once("<｜User｜>q").unwrap().1.to_owned(), seed)
         };
@@ -1764,7 +1880,7 @@ mod tests {
         );
         let assistant_last = json!({"tools":tools,"tool_choice":"required","messages":[{"role":"user","content":"q"},
             {"role":"assistant","content":"a"}]});
-        assert_eq!(render_blank(&assistant_last, ThinkingDefault::On, crate::think_style::Style::None, false).unwrap().3, ToolSeed::None);
+        assert_eq!(render_blank(&assistant_last, ThinkingDefault::On, crate::think_style::Style::None, false, true).unwrap().3, ToolSeed::None);
         // Named tool must exist; forced needs tools.
         for (req, needle) in [
             (json!({"tools":tools,"tool_choice":{"type":"tool","name":"g"},"messages":[{"role":"user","content":"q"}]}), "\"g\""),
@@ -1827,7 +1943,7 @@ mod tests {
         let tools = json!([{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}]);
         for choice in [json!("required"), json!({"type":"tool","name":"f"})] {
             let req = json!({"tools":tools,"tool_choice":choice,"messages":[{"role":"user","content":"q"}]});
-            let (p, _, _, _) = render_blank(&req, ThinkingDefault::On, crate::think_style::Style::None, true).unwrap();
+            let (p, _, _, _) = render_blank(&req, ThinkingDefault::On, crate::think_style::Style::None, true, true).unwrap();
             let ids: Vec<u32> = p
                 .0
                 .iter()
@@ -2133,7 +2249,7 @@ mod tests {
     #[test]
     fn whitespace_reasoning_renders_as_empty_with_own_output_on() {
         let s = |req: &Value, blank: bool| -> String {
-            render_blank(req, ThinkingDefault::On, crate::think_style::Style::None, blank).unwrap().0 .0.into_iter().map(|(s, _)| s).collect()
+            render_blank(req, ThinkingDefault::On, crate::think_style::Style::None, blank, true).unwrap().0 .0.into_iter().map(|(s, _)| s).collect()
         };
         let user = json!({"role":"user","content":"find x"});
         let tools = json!([{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]);
@@ -2191,7 +2307,7 @@ mod tests {
         use crate::model::own_output::{resent_reasoning_in_tool_turn, Tokens};
         let t = Tokens { assistant: Some(7), eos: Some(1), user: Some(3), open: Some(4), close: Some(5), dsml: Some(8) };
         let ids = |req: &Value, blank: bool| -> Vec<u32> {
-            let (p, _, _, _) = render_blank(req, ThinkingDefault::On, crate::think_style::Style::None, blank).unwrap();
+            let (p, _, _, _) = render_blank(req, ThinkingDefault::On, crate::think_style::Style::None, blank, true).unwrap();
             p.0.iter()
                 .map(|(s, control)| match (s.as_str(), control) {
                     (_, false) => 1000,
@@ -2291,7 +2407,7 @@ mod tests {
             {"role":"assistant","content":"Looking.","reasoning_content":"sum",
              "tool_calls":[{"id":"c1","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"ls\"}"}}]},
             {"role":"tool","tool_call_id":"c1","content":"a.txt"},
-            {"role":"user","content":format!("next\n\n{IMAGE_PLACEHOLDER}")}]));
+            {"role":"user","content":[{"type":"text","text":"next"},{"type":"input_image","image_url":"data:,"}]}]));
         let (p, thinking, _) = render(&chat).unwrap();
         assert!(thinking);
         let text: String = p.0.iter().map(|(s, _)| s.as_str()).collect();
@@ -2364,13 +2480,16 @@ mod tests {
         }
     }
 
+    /// `WW_VISION=0`: image blocks are the text placeholder, as on a text-only server.
     #[test]
-    fn media_placeholders_reach_the_rendered_prompt() {
+    fn media_placeholders_reach_the_rendered_prompt_with_vision_off() {
         let req = json!({"messages":[{"role":"user","content":[{"type":"text","text":"look"},
             {"type":"image","source":{}},{"type":"document","source":{}}]},
             {"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{}}]},
             {"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"image","source":{}}]}]}]});
-        let text = prompt_text(&req);
+        let (p, ..) = render_seeded(&req, ThinkingDefault::On, crate::think_style::Style::None, false).unwrap();
+        assert!(p.images().is_empty());
+        let text: String = p.0.iter().map(|(s, _)| s.as_str()).collect();
         assert_eq!(text.matches(IMAGE_PLACEHOLDER).count(), 2, "{text}");
         assert!(text.contains(DOCUMENT_PLACEHOLDER));
         assert!(text.contains(&format!("<tool_result>{IMAGE_PLACEHOLDER}</tool_result>")));
@@ -2507,11 +2626,21 @@ mod tests {
     #[test]
     fn grounding_markers_follow_the_1214_reference_segments() {
         let cases = grounding_goldens();
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 16);
         for case in cases {
             let (p, _, _) = render(&case["request"]).unwrap();
             let want: Vec<(String, bool)> = serde_json::from_value(case["segments"].clone()).unwrap();
             assert_eq!(p.0, want, "{}", case["name"]);
+            // The image blocks in the reference's prompt order (its image records: a URL or a source).
+            let images: Vec<Value> = p
+                .images()
+                .iter()
+                .map(|b| match b["type"].as_str() {
+                    Some("image") => b["source"].clone(),
+                    _ => b["image_url"].get("url").unwrap_or(&b["image_url"]).clone(),
+                })
+                .collect();
+            assert_eq!(json!(images), case.get("images").cloned().unwrap_or(json!([])), "{}", case["name"]);
         }
     }
 
@@ -2770,3 +2899,7 @@ mod text_cache_tests {
 #[cfg(test)]
 #[path = "chat_think_style_tests.rs"]
 mod think_style_tests;
+
+#[cfg(test)]
+#[path = "chat_vision_tests.rs"]
+mod vision_tests;

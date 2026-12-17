@@ -252,7 +252,10 @@ mod tests {
             {"role": "system", "content": "You are terse."},
             {"role": "user", "content": body},
         ]});
-        let (prompt, _, _) = crate::chat::render(&req).unwrap();
+        // Vision off: the spelled-out specials include the image placeholder, ordinary text here.
+        let (prompt, ..) =
+            crate::chat::render_seeded(&req, crate::chat::ThinkingDefault::On, crate::think_style::Style::None, false)
+                .unwrap();
         let want = prompt.encode(&full, &plain, None).unwrap();
         use crate::chat::TextEncoder;
         for enc in [TextEncoder::Fast(&fast), TextEncoder::Parallel(&fast, &pool)] {

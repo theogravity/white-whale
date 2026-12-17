@@ -154,7 +154,16 @@ impl Limits {
 
 pub(super) trait BatchEngine {
     type Session;
-    fn start(&mut self, ids: Vec<u32>, limit: usize, temperature: f32, seed: Option<u64>) -> Result<Self::Session>;
+    /// Admit a request: `ids` is the prompt with every image placeholder expanded into its span, and
+    /// `images` are those spans in prompt order (empty for a text-only prompt).
+    fn start(
+        &mut self,
+        ids: Vec<u32>,
+        images: Vec<crate::vision::intake::ImageSpan>,
+        limit: usize,
+        temperature: f32,
+        seed: Option<u64>,
+    ) -> Result<Self::Session>;
     /// `WW_PREFIX_RESTORE_ASYNC`: start reading the disk restore `start`
     /// would make for this job, when it is queued (`Model::prefetch_restore`).
     fn prefetch(&mut self, _ids: &[u32], _limit: usize) -> crate::prefix::restore_pool::Prefetch {
@@ -242,7 +251,22 @@ pub(super) struct ServingModel {
 }
 impl BatchEngine for ServingModel {
     type Session = Session;
-    fn start(&mut self, ids: Vec<u32>, limit: usize, temperature: f32, seed: Option<u64>) -> Result<Session> {
+    fn start(
+        &mut self,
+        ids: Vec<u32>,
+        images: Vec<crate::vision::intake::ImageSpan>,
+        limit: usize,
+        temperature: f32,
+        seed: Option<u64>,
+    ) -> Result<Session> {
+        // The model path for images (encoder, merge, routing bias, Engram mask, prefix digests) is
+        // phase V3 of docs/notes/vision-design-2026-12-16.md. Until then an image prompt is refused
+        // here rather than run on the bare placeholder embeddings.
+        anyhow::ensure!(
+            images.is_empty(),
+            "image input is accepted but the model path for it is not built yet (vision phase V3); \
+             set WW_VISION=0 for the text-only placeholder"
+        );
         self.model.interrupt_tool_prefill(&ids);
         self.model.start_request_seeded(ids, limit, temperature, seed)
     }
@@ -351,7 +375,7 @@ fn admit<'t, E: BatchEngine>(
     // Start the session first: the first event (Anthropic `message_start`)
     // reports the prefix tokens restored at admission.
     let session = engine
-        .start(input.ids, input.max_tokens, input.temperature, input.seed)
+        .start(input.ids, input.images, input.max_tokens, input.temperature, input.seed)
         .and_then(|session| {
             output.cached = E::processed(&session);
             output.start(reply.stream()).map(|_| session)

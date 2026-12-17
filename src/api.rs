@@ -25,6 +25,8 @@ mod semantics_tests;
 mod thinking_temperature_tests;
 #[cfg(test)]
 mod tool_call_tests;
+#[cfg(test)]
+mod vision_tests;
 use request_errors::{Class as ErrorClass, Phase as ErrorPhase};
 use crate::swap::{SwapStats, SwapStore};
 use anyhow::{anyhow, ensure, Context, Result};
@@ -96,6 +98,8 @@ pub struct ApiConfig {
     /// `WW_METRICS_CLIENT_TAG`: publish `requests[].client_tag`; default on with a key, off on an
     /// open server (the tag is a client identifier).
     pub metrics_client_tag: bool,
+    /// Image input: `WW_VISION` and the `WW_IMAGE_*` intake settings (src/vision/intake.rs).
+    pub vision: crate::vision::intake::Policy,
 }
 impl Default for ApiConfig {
     fn default() -> Self {
@@ -115,6 +119,7 @@ impl Default for ApiConfig {
             // The server boots through `from_env` (`WW_METRICS_GPU`, default 1), not this default.
             metrics_gpu: !cfg!(test),
             metrics_client_tag: false,
+            vision: crate::vision::intake::Policy::default(),
         }
     }
 }
@@ -199,6 +204,7 @@ impl ApiConfig {
             build_revision: env("WW_BUILD_REVISION")?.unwrap_or_else(|| GIT_REVISION.into()),
             metrics_gpu,
             metrics_client_tag,
+            vision: crate::vision::intake::Policy::from_env()?,
         })
     }
     fn accepts(&self, id: &str) -> bool {
@@ -439,6 +445,9 @@ struct Prepared {
     client_tag: Option<String>,
     /// What the request asks of the answer's tool calls (`chat::ToolRules`).
     tool_rules: chat::ToolRules,
+    /// The image spans of `ids`, in prompt order (src/vision/intake.rs `ImageSpan`); empty for a
+    /// text-only request and in count mode.
+    images: Vec<crate::vision::intake::ImageSpan>,
 }
 fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Result<Prepared> {
     let config = &state.config;
@@ -464,7 +473,7 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
     let style = crate::think_style::resolve(&req, wire == Wire::Anthropic)?;
     let mut tool_rules = chat::tool_rules(&req)?;
     let (prompt, thinking, tools, seed) =
-        chat::render_seeded(&req, chat::ThinkingDefault::for_model(&model), style)?;
+        chat::render_seeded(&req, chat::ThinkingDefault::for_model(&model), style, config.vision.enabled)?;
     tool_rules.seed = seed;
     if !count {
         let last = req["messages"]
@@ -491,7 +500,13 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         }
         _ => chat::TextEncoder::Hf,
     };
+    // Images (docs/notes/vision-design-2026-12-16.md §5): fetched and decoded here, on the request's
+    // blocking worker; count mode reads the headers only. Each placeholder id then expands into the
+    // image's span, so the window check and the usage count the positions the prompt really takes.
+    let intaken = crate::vision::intake::intake(prompt.images(), &config.vision, count)?;
     let ids = prompt.encode_with(&state.tokenizer, &state.plain, state.text_cache.as_ref(), text)?;
+    let image_tokens: usize = intaken.iter().map(|i| i.plan().tokens()).sum();
+    let (ids, images) = crate::vision::intake::expand(ids, &intaken)?;
     if !count && ids.len() >= state.context {
         return Err(ContextOverflow {
             model: config.model_id.clone(),
@@ -586,6 +601,9 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().context("stream must be a boolean")?,
     };
+    if !count {
+        crate::vision::intake::stats::admitted(intaken.len(), image_tokens);
+    }
     Ok(Prepared {
         model,
         ids,
@@ -605,6 +623,7 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         namespaces,
         client_tag,
         tool_rules,
+        images,
     })
 }
 
@@ -1278,6 +1297,8 @@ struct Metrics {
     prefix_tier: crate::prefix::tier_stats::Tier,
     queue: live::Queue,
     errors: live::Errors,
+    /// Image intake counters (src/vision/intake.rs `stats`).
+    vision: crate::vision::intake::stats::Vision,
     /// Engine-visible devices (cudaMemGetInfo); absent when none is visible.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     gpu: Vec<live::Gpu>,
@@ -1344,6 +1365,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.image = live::Image { label, revision };
     sample.expert_cache = crate::moe::expert_cache_stats();
     sample.prefix_tier = crate::prefix::tier_stats::tier();
+    sample.vision = crate::vision::intake::stats::stats(s.config.vision.enabled);
     sample.engine = ENGINE_NAME;
     sample.model_pack = crate::pack::current().cloned();
     (sample.multi_target_passes, sample.peak_target_batch) =
@@ -2401,6 +2423,8 @@ mod tests {
         pub(super) reads: crate::prefix::restore_pool::Pool,
         pub(super) slow_reads: std::collections::HashMap<u32, (std::sync::mpsc::Receiver<()>, bool)>,
         pub(super) read_at_start: Vec<(u32, Option<bool>)>,
+        /// The image spans (start, len) each `start` received.
+        pub(super) images_at_start: Vec<Vec<(usize, usize)>>,
         /// `WW_PREFIX_QUEUE_PIN`: jobs (by id) whose prefetch pins their key
         /// `[id; 32]`, and per `start` whether that key was still pinned.
         pub(super) queue_pins: crate::prefix::restore_pool::QueuePins,
@@ -2419,7 +2443,15 @@ mod tests {
     }
     impl BatchEngine for TestEngine {
         type Session = TestSession;
-        fn start(&mut self, ids: Vec<u32>, limit: usize, temperature: f32, _: Option<u64>) -> Result<TestSession> {
+        fn start(
+            &mut self,
+            ids: Vec<u32>,
+            images: Vec<crate::vision::intake::ImageSpan>,
+            limit: usize,
+            temperature: f32,
+            _: Option<u64>,
+        ) -> Result<TestSession> {
+            self.images_at_start.push(images.iter().map(|s| (s.start, s.len)).collect());
             if let Some(error) = &self.fail_start {
                 return Err(anyhow!("{error}"));
             }
@@ -2629,6 +2661,7 @@ mod tests {
             namespaces: vec![],
             client_tag: None,
             tool_rules: Default::default(),
+            images: vec![],
         };
         (
             Job {

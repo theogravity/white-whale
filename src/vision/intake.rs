@@ -14,7 +14,7 @@
 //! | `http://`, `https://` | `WW_IMAGE_URL_FETCH=1` (default) and the host is in `WW_IMAGE_URL_DOMAINS` (empty = any; every redirect hop is checked too) |
 //! | `file://` | the resolved path is under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
 
-use super::decode::{dimensions_capped, preprocess_capped, DEFAULT_MAX_PIXELS};
+use super::decode::{dimensions, preprocess, DEFAULT_MAX_PIXELS};
 use super::plan::{plan, ImagePlan, Preprocessed, IMAGE_TOKEN_ID};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
@@ -73,8 +73,7 @@ impl Default for Policy {
 impl Policy {
     /// The settings from the environment (the boot check has validated every integer and switch).
     pub fn from_env() -> Result<Self> {
-        use crate::env;
-        let local_path = match env::flag("WW_IMAGE_LOCAL_PATH").filter(|p| !p.trim().is_empty()) {
+        let local_path = match crate::env::flag("WW_IMAGE_LOCAL_PATH").filter(|p| !p.trim().is_empty()) {
             None => None,
             Some(p) => Some(
                 std::fs::canonicalize(p.trim())
@@ -84,14 +83,14 @@ impl Policy {
             ),
         };
         Ok(Self {
-            enabled: env::bool01_or("WW_VISION", true),
-            url_fetch: env::bool01_or("WW_IMAGE_URL_FETCH", true),
-            url_domains: parse_domains(&env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
-            fetch_timeout: Duration::from_secs(env::int_or("WW_IMAGE_FETCH_TIMEOUT_S", DEFAULT_FETCH_TIMEOUT_S)),
+            enabled: crate::env::bool01_or("WW_VISION", true),
+            url_fetch: crate::env::bool01_or("WW_IMAGE_URL_FETCH", true),
+            url_domains: parse_domains(&crate::env::flag("WW_IMAGE_URL_DOMAINS").unwrap_or_default()),
+            fetch_timeout: Duration::from_secs(crate::env::int_or("WW_IMAGE_FETCH_TIMEOUT_S", DEFAULT_FETCH_TIMEOUT_S)),
             local_path,
-            max_per_request: env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
-            max_pixels: env::int_or("WW_IMAGE_MAX_PIXELS", DEFAULT_MAX_PIXELS),
-            max_bytes: env::int_opt("WW_IMAGE_MAX_MIB").filter(|m| *m > 0).map(|m| m << 20),
+            max_per_request: crate::env::int_or("WW_IMAGE_MAX_PER_REQUEST", DEFAULT_MAX_PER_REQUEST as u64) as usize,
+            max_pixels: crate::env::int_or("WW_IMAGE_MAX_PIXELS", DEFAULT_MAX_PIXELS),
+            max_bytes: crate::env::int_opt("WW_IMAGE_MAX_MIB").filter(|m| *m > 0).map(|m| m << 20),
         })
     }
 }
@@ -316,7 +315,9 @@ pub struct ImageSpan {
     pub len: usize,
     pub plan: ImagePlan,
     /// SHA-256 of the raw image bytes (the prefix key mixes it in, design note §3).
+    #[allow(dead_code)] // read by the model path (vision phase V3)
     pub digest: [u8; 32],
+    #[allow(dead_code)] // read by the model path (vision phase V3)
     pub source: Arc<Preprocessed>,
 }
 
@@ -368,10 +369,10 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
         .map(|bytes| {
             let bytes = bytes.expect("every image was loaded")?;
             if count {
-                let (w, h) = dimensions_capped(&bytes, policy.max_pixels)?;
+                let (w, h) = dimensions(&bytes, policy.max_pixels)?;
                 Ok(Intaken::Counted(plan(w, h)?))
             } else {
-                Ok(Intaken::Decoded(Arc::new(preprocess_capped(&bytes, policy.max_pixels)?)))
+                Ok(Intaken::Decoded(Arc::new(preprocess(&bytes, policy.max_pixels)?)))
             }
         })
         .collect();
