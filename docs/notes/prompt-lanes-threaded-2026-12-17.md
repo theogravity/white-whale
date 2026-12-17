@@ -163,6 +163,39 @@ GPU 1 (peer)   A heads   | A experts | B heads | B experts | A heads ...
   measures each lane's baton wait and hold time (`/metrics prompt_lanes`).
 - Not modelled: the two lanes' kernels sharing SMs and bandwidth when they do overlap.
 
+### 4.4 What the r80 data predicts (read before the GPU run)
+
+The r80 pair data was re-read for this design (`benchmarks/results/agents/r80-20261208/L2.server.log.gz`, capture
+`/tmp/r80/nsys/L2N2-pair.sqlite`, 2 × 196k, 4.1 s window; light trace: CUDA API and NVTX, no backtraces):
+
+| Item | Single chunk (r80 L2, CN capture) | Pair step (two chunks, L2 / L2N2) |
+|---|---:|---:|
+| `router_wait_ms` (prefill-timing) | 0.0–0.1 | 0.1 |
+| host `moe_ms` | ~481 | 1048–1188 |
+| host `attention_ms` | ~410 | 338–477 |
+
+Engine-thread blocking calls in the L2N2 window (4,092 ms), by innermost NVTX range:
+
+| Range | Call | ms | Calls |
+|---|---|---:|---:|
+| `moe` (outside the expert-dispatch ranges) | `cudaEventSynchronize` | 933 | 181 |
+| `ep_cold` | `cudaEventSynchronize` | 569 | 370 |
+| `ep_hot` | `cudaEventSynchronize` | 325 | 469 |
+| `moe` | `cudaFree` (device-wide sync) | 306 | 147 |
+| `attn_core` | `cudaMemcpy` (synchronous) | 241 | 38 |
+| `moe` | `cudaDeviceSynchronize` | 194 | 54 |
+| `attn_core` | `cudaStreamSynchronize` (peer-index finish) | 193 | 14 |
+
+- The router read-back is not where the engine thread waits: its event has completed by the time the host reads it.
+  So the hand-over point of §4.2 that the r80 report named will rarely fire.
+- The waits are inside the MoE half (two per layer outside the dispatch, plus the dispatch's own) and inside the
+  attention core. Several are device-wide (`cudaFree`, `cudaDeviceSynchronize`): they wait for both lanes' queued work
+  whatever thread issues. A single-lane capture (`CN-p100`, 8.1 s) has 38 `cudaFree` in `moe`; the pair window has 147
+  in half the time.
+- Prediction: the threaded arm alone moves the pair / serial ratio little. Its value here is the measurement: the
+  per-thread wait attribution with backtraces (step 2b) says which waits a second iteration would have to release or
+  remove.
+
 ## 5. Expected gain (estimates)
 
 From the [simulation](prefill-interleave-2026-12-08.md#3-expected-prime-time-and-first-token-times) (`pairs2`, two

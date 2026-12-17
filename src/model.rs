@@ -2860,7 +2860,7 @@ impl Model {
             // Round 3. The steps this replay will run (its cold steps, never
             // split: `own_output::step_allowed`); above the bound only for a
             // conversation still alone (no admission since its finish).
-            let rule = self.step_rule(&w, false);
+            let rule = StepRule { pipeline: batch::pipeline_prefill(), ..self.step_rule(&w, false) };
             let max_step = replay_step_rows(w.pos, w.prompt_len, &w.points, &w.clips, rule, last).into_iter().max();
             let alone = meta.alone && meta.arrivals == self.foreground_admissions;
             if !own_output::step_allowed(max_step.unwrap_or(0), own_output::step_rows(), alone) {
@@ -3852,7 +3852,10 @@ impl Model {
         StepRule {
             chunk: self.chunk,
             replay: self.bounded_replay && self.chunk > 128,
-            pipeline: batch::pipeline_prefill() || self.same_session_now(),
+            // Same-session pairs serve foreground prompts only: an idle
+            // own-output replay keeps its single-chunk steps (its step bound,
+            // `replay_step_rows`, is checked on them).
+            pipeline: batch::pipeline_prefill() || (self.same_session_now() && !self.own_step),
             prune: self.prune_prefill_decoder,
             draft: session.draft.is_some(),
             interruptible,
@@ -3911,6 +3914,9 @@ impl Model {
         if !last {
             return Ok(Step::default());
         }
+        // Same-session prompt lanes: lane B's chunk-local attention caches
+        // end with the prompt (a no-op when it never paired).
+        session.cache.drop_lane_local();
         let token = session.scores(&mut self.rt, &target, 1)?.sample(0)?;
         eprintln!(
             "prefill tokens={} reused={} seconds={:.3}",
@@ -3936,7 +3942,7 @@ impl Model {
     fn prefill_run(&mut self, session: &mut Session, plan: ChunkPlan) -> Result<Step> {
         // `WW_PROMPT_LANES_SAME_SESSION=1`: a double step (the pipeline step
         // rule) runs as two lanes of this session, or as its two chunks in turn.
-        if plan.n == 2 * self.chunk && self.same_session_now() && !batch::pipeline_prefill() {
+        if plan.n == 2 * self.chunk && self.same_session_now() && !self.own_step && !batch::pipeline_prefill() {
             return self.prefill_same(session, plan);
         }
         // Security review 2026-12-16, F3: the inference thread never waits on a pixel decode. A chunk

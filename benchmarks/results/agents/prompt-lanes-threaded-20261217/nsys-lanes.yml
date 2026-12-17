@@ -1,0 +1,10 @@
+# prompt-lanes-threaded: engine under `nsys launch` with CUDA + NVTX tracing and backtraces of CUDA sync calls over
+# 500 us (host-wait attribution per lane thread). Captures go to /tmp/ww-lt-nsys (they embed the environment, so the
+# API key: never committed). CUPTI disables GPU core dumps.
+services:
+  white-whale:
+    entrypoint: ["/bin/sh", "-c", "b=/usr/local/bin/white-whale; exec /opt/nsys/target-linux-x64/nsys launch --session-new=ds4 -t cuda,nvtx --cuda-graph-trace=node --cudabacktrace=sync:500 $$b \"$$@\"", "white-whale"]
+    volumes:
+      - ${NSYS_DIR:-/opt/nvidia/nsight-systems/2026.5.2}:/opt/nsys:ro
+      - /tmp/ww-lt-nsys:/out
+    cap_add: [SYS_ADMIN]

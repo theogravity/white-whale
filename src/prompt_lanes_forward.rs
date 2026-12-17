@@ -500,7 +500,7 @@ impl Model {
         // Leave any lane this thread entered (none in the pair path) so the
         // engine thread can enter lane A's streams itself.
         self.rt.lane_leave();
-        let baton = crate::runtime::lanes::Baton::default();
+        let baton = crate::runtime::lanes::Baton::seeded(self.rt.issue_context());
         let model = Shared(self as *mut Model);
         let [la, lb] = lanes;
         let (pa, pb) = (Shared(la as *mut LaneChunk<'_>), Shared(lb as *mut LaneChunk<'_>));
@@ -953,11 +953,11 @@ mod tests {
         ensure!(s6.lane_tag_violations == s0.lane_tag_violations, "lane-tag violations: {}", s6.lane_tag_violations - s0.lane_tag_violations);
         ensure!(s6.pair_failures == s0.pair_failures, "a pair failed");
         eprintln!(
-            "same-session lanes identity: {} same-session pairs ({} serial fallbacks), {} threaded pairs, {} baton hand-overs; outputs identical",
+            "same-session lanes identity: {} same-session pairs ({} serial fallbacks), {} threaded pairs, {} baton takes; outputs identical",
             s6.same_session_pairs - s0.same_session_pairs,
             s6.same_session_serial - s0.same_session_serial,
             s6.threaded_pairs - s0.threaded_pairs,
-            s6.baton_handoffs - s0.baton_handoffs
+            s6.baton_takes - s0.baton_takes
         );
         Ok(())
     }

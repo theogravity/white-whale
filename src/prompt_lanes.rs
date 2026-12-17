@@ -239,7 +239,7 @@ pub(crate) mod stats {
     static SAME_SESSION_PAIRS: AtomicU64 = AtomicU64::new(0);
     static SAME_SESSION_SERIAL: AtomicU64 = AtomicU64::new(0);
     static THREADED_PAIRS: AtomicU64 = AtomicU64::new(0);
-    static BATON_HANDOFFS: AtomicU64 = AtomicU64::new(0);
+    static BATON_TAKES: AtomicU64 = AtomicU64::new(0);
     static BATON_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     static UNLOCKED_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     static DEP_WAIT_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -280,9 +280,9 @@ pub(crate) mod stats {
     pub(crate) fn threaded_pair() {
         THREADED_PAIRS.fetch_add(1, Relaxed);
     }
-    /// The issue baton changed hands (`runtime::lanes::Baton`).
-    pub(crate) fn baton_handoff() {
-        BATON_HANDOFFS.fetch_add(1, Relaxed);
+    /// A lane took the issue baton (`runtime::lanes::Baton`).
+    pub(crate) fn baton_take() {
+        BATON_TAKES.fetch_add(1, Relaxed);
     }
     /// Lane `lane` waited `us` for the baton while ready to issue.
     pub(crate) fn baton_wait(lane: usize, us: u64) {
@@ -349,13 +349,13 @@ pub(crate) mod stats {
         pub enter_refusals: u64,
         /// Stage 2 (`WW_PROMPT_LANES_SAME_SESSION`, `WW_PROMPT_LANES_THREADED`):
         /// same-session pairs, same-session double steps run serially,
-        /// pairs issued from two threads, baton hand-overs, and per lane the
+        /// pairs issued from two threads, takes of the issue baton, and per lane the
         /// time waiting for the baton, in released host waits and waiting
         /// for the other lane's attention half (µs).
         pub same_session_pairs: u64,
         pub same_session_serial: u64,
         pub threaded_pairs: u64,
-        pub baton_handoffs: u64,
+        pub baton_takes: u64,
         pub baton_wait_us: [u64; 2],
         pub unlocked_wait_us: [u64; 2],
         pub dep_wait_us: [u64; 2],
@@ -386,7 +386,7 @@ pub(crate) mod stats {
             same_session_pairs: SAME_SESSION_PAIRS.load(Relaxed),
             same_session_serial: SAME_SESSION_SERIAL.load(Relaxed),
             threaded_pairs: THREADED_PAIRS.load(Relaxed),
-            baton_handoffs: BATON_HANDOFFS.load(Relaxed),
+            baton_takes: BATON_TAKES.load(Relaxed),
             baton_wait_us: load2(&BATON_WAIT_US),
             unlocked_wait_us: load2(&UNLOCKED_WAIT_US),
             dep_wait_us: load2(&DEP_WAIT_US),

@@ -158,14 +158,11 @@ impl Baton {
         while st.holder.is_some_and(|h| h != lane) {
             st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
         }
-        let handoff = st.ctx[lane].is_some();
         st.holder = Some(lane);
         st.wanting[lane] = false;
         let ctx = st.ctx[lane];
         drop(st);
-        if handoff {
-            crate::model::prompt_lanes::stats::baton_handoff();
-        }
+        crate::model::prompt_lanes::stats::baton_take();
         crate::model::prompt_lanes::stats::baton_wait(lane, start.elapsed().as_micros() as u64);
         ctx
     }
@@ -222,6 +219,14 @@ impl Baton {
         self.cv.notify_all();
     }
 
+    /// Both lanes start from the runtime's context at the pair's start (so
+    /// neither inherits a half-issued call's one-shot fields from the other).
+    pub(crate) fn seeded(ctx: IssueContext) -> Self {
+        let baton = Self::default();
+        baton.lock().ctx = [Some(ctx); 2];
+        baton
+    }
+
     #[cfg(test)]
     fn holder(&self) -> Option<usize> {
         self.lock().holder
@@ -250,7 +255,7 @@ impl Drop for BatonThread {
 }
 
 impl Runtime {
-    fn issue_context(&self) -> IssueContext {
+    pub(crate) fn issue_context(&self) -> IssueContext {
         IssueContext {
             device: self.device,
             moe_y_b16: self.moe_y_b16,
