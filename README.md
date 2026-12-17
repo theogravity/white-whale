@@ -10,6 +10,8 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
   2–4x sooner; vLLM still leads cold prefill and planning text ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, and RAM/disk KV offload.
+- **Image input:** the model's own vision encoder reads images sent as OpenAI, Anthropic or Responses image blocks;
+  images are cached with the prompt ([Images](#images)).
 - **Where the numbers come from:** it was built and tuned on one system, the [benchmark workstation](#benchmark-workstation), and every published number comes from it. Other systems that meet the [requirements](#requirements) can run it but may not reach the same performance.
 - **Names:** the crate, binary and image are `white-whale` ([names](docs/names.md)).
 
@@ -23,6 +25,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
   - [Run from a clone](#run-from-a-clone)
   - [Live dashboard](#live-dashboard)
   - [Next steps](#next-steps)
+  - [Images](#images)
 - [Operate](#operate)
 - [Project guide](#project-guide)
 - [Benchmark workstation](#benchmark-workstation)
@@ -465,6 +468,18 @@ Point a client at it: send `"model": "DeepSeek V4.1 Flash"` with `Authorization:
 
 **Build it yourself:** the image builds from this checkout, and `tools/ww` (Python 3, standard library only) is the development path: start and stop, image pins, rollback, client launch lines such as `eval "$(tools/ww client claude)"`. Steps: [Setup on another machine](docs/setup.md#setup-on-another-machine); every `ww` command: [Operate](docs/operate.md#commands).
 
+### Images
+
+Images go in the request as content blocks; the engine runs them through the model's own vision encoder. Details:
+[API.md, Images](API.md#images).
+
+| Question | Answer |
+|---|---|
+| How to send | OpenAI `image_url`, Responses `input_image`, Anthropic `image` (base64 or URL), in any message and inside tool results |
+| What the model sees | Its encoder's output: up to 1024 prompt tokens per image (`WW_IMAGE_MAX_TOKENS`). A resent image is restored with the prompt cache, not encoded again |
+| Which URLs | As the vLLM stack: `data:` always, `http(s)` from any host (`WW_IMAGE_URL_DOMAINS` restricts it), `file://` only under `WW_IMAGE_LOCAL_PATH` |
+| An image cannot be processed | It becomes a short text and the request goes on with a warning (`x-white-whale-image-warnings` header, `warnings` field); `WW_IMAGE_ON_ERROR=reject` answers 400 instead |
+
 ## Operate
 
 `C` stands for `docker compose -f deploy/compose.published.yml` in a clone, or `docker compose` beside the [no-clone `compose.yml`](#run-without-cloning). The `tools/ww` column is the development path from a checkout.
@@ -491,6 +506,7 @@ Health, runtime flags, reasoning style, upgrade, rollback and the prefix-tier wi
 | Production images and what changed | [CHANGELOG.md](CHANGELOG.md) |
 | Container, image, binary and variable names (rename aliases) | [Names](docs/names.md) |
 | HTTP API: endpoints, wires, client recipes | [API.md](API.md) |
+| Image input: blocks, URL policy, errors, limits | [API.md, Images](API.md#images) · settings: [CONFIGURATION.md](CONFIGURATION.md#image-input-vision) |
 | API clients, context limits, KV offload | [Serving guide](docs/serving.md) |
 | Reproduce benchmarks | [Benchmark index](benchmarks/) |
 | Apps written by the model on White Whale | [Showcase](showcase/README.md) |
