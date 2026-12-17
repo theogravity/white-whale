@@ -1837,6 +1837,15 @@ pub struct Runtime {
     /// One-shot (`WW_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
     pub(crate) moe_y_b16: bool,
+    /// One-shot (`WW_PROMPT_MIRROR_H`, src/prompt_mirror.rs): the next
+    /// head-parallel `wo_b` (`linear_dev_halves`) also writes its output on
+    /// the peer, into `mirror_attn`.
+    pub(crate) mirror_wob: bool,
+    /// The peer's copy of the last mirrored `wo_b` output (taken by the caller).
+    pub(crate) mirror_attn: Option<Dev>,
+    /// One-shot (`WW_PROMPT_MIRROR_H`): the peer's own FFN input for the next
+    /// MoE forward (f32, on the peer, bit-identical to the owner's `x`).
+    pub(crate) mirror_x: Option<Dev>,
     /// The image rows of the prompt chunk in flight (`vision::route`): set by the model only for a chunk that
     /// holds image rows; the prompt routers then add `gate.bias_vl` on those rows.
     pub(crate) image_rows: Option<crate::vision::route::RouteMask>,
@@ -2030,6 +2039,9 @@ impl Runtime {
             verification: false,
             target_prefill: false,
             moe_y_b16: false,
+            mirror_wob: false,
+            mirror_attn: None,
+            mirror_x: None,
             image_rows: None,
             home: match crate::env::var("WW_HOME").as_deref() {
                 Ok("0") => Some(devices[0]),
@@ -2255,6 +2267,10 @@ impl Runtime {
     }
     pub fn peer_device(&self) -> i32 {
         self.devices[usize::from(self.device == self.devices[0])]
+    }
+    /// The device `layer()` would bind for `layer` (no device switch).
+    pub(crate) fn layer_device(&self, layer: usize) -> i32 {
+        self.session_home.or(self.home).unwrap_or(self.stage_owner(layer))
     }
     pub fn layer(&mut self, layer: usize) -> Result<()> {
         self.device = self
@@ -4560,12 +4576,20 @@ impl Runtime {
         );
         let peer_device = self.peer_device();
         let mut out = self.buffer(batch * w.rows)?;
+        // `WW_PROMPT_MIRROR_H`: the peer's copy of the output (src/prompt_mirror.rs).
+        let mut mirror = if std::mem::take(&mut self.mirror_wob) {
+            let rows = self.matrices[&key].rows;
+            Some(self.buffer_on(peer_device, batch * rows)?)
+        } else {
+            None
+        };
         // The prompt flag and MX tile count `linear_dev` uses for the gathered
         // projection (prompt chunks: 1 and the prompt tiles, as before), so
         // decode tensor-parallel halves keep its arithmetic at every row count.
         let w = &self.matrices[&key];
         let (prefill, mx_tiles) = (!self.verification, self.dense_tiles(w.mode, batch));
-        self.parallel
+        let mirrored = self
+            .parallel
             .as_mut()
             .context("missing parallel projection")?
             .project_halves(
@@ -4579,8 +4603,12 @@ impl Runtime {
                 batch,
                 prefill,
                 mx_tiles,
+                mirror.as_mut().map_or(ptr::null_mut(), |m| m.as_mut_ptr()),
             )
             .with_context(|| format!("halves project {name}"))?;
+        if mirrored {
+            self.mirror_attn = mirror;
+        }
         Ok(Some(out))
     }
 
@@ -5068,6 +5096,9 @@ impl Runtime {
             verification: false,
             target_prefill: false,
             moe_y_b16: false,
+            mirror_wob: false,
+            mirror_attn: None,
+            mirror_x: None,
             image_rows: None,
             tp_index: false,
             peer_prefill_boundary: false,

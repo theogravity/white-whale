@@ -1354,6 +1354,10 @@ struct Metrics {
     /// (docs/prompt-owner-rebalance-2026-12-08.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     prompt_rebalance: Option<crate::prompt_rebalance::Stats>,
+    /// `prompt_mirror_*` (top level); present only when `WW_PROMPT_MIRROR_H=1`
+    /// (docs/notes/prompt-mirror-h-2026-12-17.md).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    prompt_mirror: Option<crate::prompt_mirror::Stats>,
     /// Requests that ended in an error response, by class (src/api/request_errors.rs).
     request_errors: request_errors::Stats,
     /// Tool-call blocks the model wrote that did not parse (malformed or
@@ -1565,6 +1569,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.decode_fuse = crate::decode_fuse::stats();
     sample.prefill_copy_hide = crate::copy_hide::stats();
     sample.prompt_rebalance = crate::prompt_rebalance::stats();
+    sample.prompt_mirror = crate::prompt_mirror::stats();
     sample.request_errors = request_errors::stats();
     sample.health = s.liveness.health();
     sample.tool_call_parse_failures = chat::tool_call_parse_failures();

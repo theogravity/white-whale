@@ -51,9 +51,23 @@ struct Link {
   // `WW_WOB_SLICES`: per token slice, input halves sent (h/p), peer result
   // packed (pd) and landed on the owner (od).
   cudaEvent_t hs[8] = {}, ps[8] = {}, pd[8] = {}, od[8] = {};
+  // `WW_PROMPT_MIRROR_H=1` (docs/notes/prompt-mirror-h-2026-12-17.md): the
+  // owner's output half also goes to the peer. Owner: `mirror` stream, `mh[k]`
+  // (legacy, after GEMM slice k), `mp` (after the last pack), `mc` (after the
+  // last copy). Peer: `mi` (legacy, after the mirrored interleave: the landing
+  // is free again).
+  cudaStream_t mirror = nullptr;
+  cudaEvent_t mh[8] = {}, mp = nullptr, mc = nullptr, mi = nullptr;
+  bool mi_recorded = false;
   ~Link() {
     if (input_ready) { cudaSetDevice(peer.device); cudaEventDestroy(input_ready); }
     if (output_ready) { cudaSetDevice(owner.device); cudaEventDestroy(output_ready); }
+    if (mirror) { cudaSetDevice(owner.device); cudaStreamSynchronize(mirror); ds_destroy_stream(mirror); }
+    if (mi) { cudaSetDevice(peer.device); cudaEventDestroy(mi); }
+    cudaSetDevice(owner.device);
+    for (auto &e : mh) if (e) cudaEventDestroy(e);
+    if (mp) cudaEventDestroy(mp);
+    if (mc) cudaEventDestroy(mc);
   }
 };
 cudaError_t enable(int dev, int peer) {
@@ -103,6 +117,19 @@ __global__ void interleave_range(const float *parts, float *out, int half, int e
   size_t at = size_t(token) * 2 * half + i % half;
   out[at] = parts[i];
   out[at + half] = packed ? __bfloat162float(reinterpret_cast<const __nv_bfloat16 *>(parts+elements)[i]) : parts[elements + i];
+}
+// `WW_PROMPT_MIRROR_H`: the peer's copy of `interleave`'s output. The owner
+// half arrives as BF16 (exact: rounded outputs), the peer half is the peer's
+// own f32 part; the owner writes the same two values (its f32 half and the
+// peer half widened from BF16), so both outputs are bit-identical.
+__global__ void interleave_mirror(const float *peer_part, const __nv_bfloat16 *owner_half, float *out, int half,
+                                  int elements) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= elements) return;
+  int token = i / half;
+  size_t at = size_t(token) * 2 * half + i % half;
+  out[at] = __bfloat162float(owner_half[i]);
+  out[at + half] = peer_part[i];
 }
 } // namespace
 
@@ -220,16 +247,19 @@ extern "C" int ds_tp_halves_rows(int batch, int packed) {
 // the owner and x_peer_half on the peer (each [batch, cols/2]). Assemble the
 // full input on both devices with exact fp32 copies, then compute and gather
 // exactly as ds_tp_project does.
-extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ctx,
-                                    const void *w_home, const void *w_peer,
-                                    const float *x_home, const float *x_peer_half,
-                                    float *x_full, float *out, float *parts_home,
-                                    float *x_peer, float *out_peer,
-                                    __nv_bfloat16 *home_send, __nv_bfloat16 *home_receive,
-                                    __nv_bfloat16 *peer_send, __nv_bfloat16 *peer_receive,
-                                    __nv_bfloat16 *peer_result,
-                                    int rows, int cols, int batch, int mode, int round_output,
-                                    int prefill, int mx_tiles) {
+static int tp_project_halves(Link *l, Context *home_ctx, Context *peer_ctx,
+                             const void *w_home, const void *w_peer,
+                             const float *x_home, const float *x_peer_half,
+                             float *x_full, float *out, float *parts_home,
+                             float *x_peer, float *out_peer,
+                             __nv_bfloat16 *home_send, __nv_bfloat16 *home_receive,
+                             __nv_bfloat16 *peer_send, __nv_bfloat16 *peer_receive,
+                             __nv_bfloat16 *peer_result,
+                             int rows, int cols, int batch, int mode, int round_output,
+                             int prefill, int mx_tiles,
+                             float *mirror_out, __nv_bfloat16 *mirror_send, __nv_bfloat16 *mirror_land,
+                             int *mirrored) {
+  if (mirrored) *mirrored = 0;
   const int home = l->owner.device, peer = l->peer.device, half = rows / 2, hc = cols / 2;
   const int n = batch * half;
   const size_t m = size_t(batch) * hc;
@@ -252,6 +282,15 @@ extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ct
       }
       const int per = (batch + ns - 1) / ns;
       auto sl = [&](int k, int &a, int &b) { a = std::min(batch, k * per); b = std::min(batch, a + per); };
+      const bool mirror = mirror_out && mirror_send && mirror_land;
+      if (mirror) {
+        for (int k = 0; k < ns; ++k) TRY(make(home, l->mh[k]));
+        TRY(make(home, l->mp)); TRY(make(home, l->mc)); TRY(make(peer, l->mi));
+        if (!l->mirror) {
+          TRY(cudaSetDevice(home));
+          TRY(ds_create_stream(&l->mirror, cudaStreamNonBlocking));
+        }
+      }
       auto enqueue3 = [&]() -> int {
         // Inputs: each side's half crosses slice by slice on its transfer stream.
         TRY(cudaSetDevice(home));
@@ -319,10 +358,42 @@ extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ct
             if (ds_project(home_ctx, w_home, x_full + size_t(a) * cols, parts_home + size_t(a) * half, half, cols, b - a, 1,
                            mode, round_output, prefill, mx_tiles, rows)) return -1;
           }
+          if (mirror) {
+            // The owner's half of slice k to the peer: pack (exact, rounded
+            // outputs) and copy on the mirror stream; the landing is reused
+            // only after the peer's previous mirrored interleave.
+            TRY(cudaEventRecord(l->mh[k], ds_stream()));
+            TRY(cudaStreamWaitEvent(l->mirror, l->mh[k]));
+            if (k == 0 && l->mi_recorded) TRY(cudaStreamWaitEvent(l->mirror, l->mi));
+            if (b > a) {
+              const size_t nsl = size_t(b - a) * half;
+              pack_bf16<<<(nsl+255)/256, 256, 0, l->mirror>>>(parts_home + size_t(a) * half, mirror_send + size_t(a) * half, nsl);
+              TRY(cudaGetLastError());
+            }
+            if (k == ns - 1) TRY(cudaEventRecord(l->mp, l->mirror));
+            if (b > a)
+              TRY(cudaMemcpyPeerAsync(mirror_land + size_t(a) * half, peer, mirror_send + size_t(a) * half, home,
+                                      size_t(b - a) * half * 2, l->mirror));
+          }
         }
         TRY(cudaStreamWaitEvent(ds_stream(), l->hs[ns - 1]));
         TRY(cudaStreamWaitEvent(ds_stream(), l->od[ns - 1]));
         interleave<<<(n+255)/256, 256, 0, ds_stream()>>>(parts_home,out,half,n,packed);
+        TRY(cudaGetLastError());
+        if (mirror) {
+          // The next writer of parts_home (owner legacy) follows the packs.
+          TRY(cudaStreamWaitEvent(ds_stream(), l->mp));
+          TRY(cudaEventRecord(l->mc, l->mirror));
+          // Peer: its legacy stream (after its own slices) assembles the copy.
+          TRY(cudaSetDevice(peer));
+          TRY(cudaStreamWaitEvent(ds_stream(), l->mc));
+          interleave_mirror<<<(n+255)/256, 256, 0, ds_stream()>>>(out_peer, mirror_land, mirror_out, half, n);
+          TRY(cudaGetLastError());
+          TRY(cudaEventRecord(l->mi, ds_stream()));
+          l->mi_recorded = true;
+          TRY(cudaSetDevice(home));
+          if (mirrored) *mirrored = 1;
+        }
         return cudaGetLastError();
       };
       int result = enqueue3();
@@ -446,6 +517,45 @@ extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ct
     cudaSetDevice(home); cudaDeviceSynchronize();
   }
   return result;
+}
+
+// Head-parallel prefill (`ds_tp_project_halves`, below without a mirror).
+extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ctx,
+                                    const void *w_home, const void *w_peer,
+                                    const float *x_home, const float *x_peer_half,
+                                    float *x_full, float *out, float *parts_home,
+                                    float *x_peer, float *out_peer,
+                                    __nv_bfloat16 *home_send, __nv_bfloat16 *home_receive,
+                                    __nv_bfloat16 *peer_send, __nv_bfloat16 *peer_receive,
+                                    __nv_bfloat16 *peer_result,
+                                    int rows, int cols, int batch, int mode, int round_output,
+                                    int prefill, int mx_tiles) {
+  return tp_project_halves(l, home_ctx, peer_ctx, w_home, w_peer, x_home, x_peer_half, x_full, out, parts_home,
+                           x_peer, out_peer, home_send, home_receive, peer_send, peer_receive, peer_result, rows, cols,
+                           batch, mode, round_output, prefill, mx_tiles, nullptr, nullptr, nullptr, nullptr);
+}
+// `WW_PROMPT_MIRROR_H=1`: `ds_tp_project_halves` that also writes the full
+// output on the peer (`mirror_out`, [batch, rows] f32), from the peer's own
+// half and the owner's half sent as BF16 (`mirror_send` on the owner,
+// `mirror_land` on the peer, batch * rows / 2 values each). Only the sliced
+// concurrent path mirrors; `*mirrored` says whether this call did (0: the
+// caller has no peer copy and must not use `mirror_out`).
+extern "C" int ds_tp_project_halves_mirror(Link *l, Context *home_ctx, Context *peer_ctx,
+                                           const void *w_home, const void *w_peer,
+                                           const float *x_home, const float *x_peer_half,
+                                           float *x_full, float *out, float *parts_home,
+                                           float *x_peer, float *out_peer,
+                                           __nv_bfloat16 *home_send, __nv_bfloat16 *home_receive,
+                                           __nv_bfloat16 *peer_send, __nv_bfloat16 *peer_receive,
+                                           __nv_bfloat16 *peer_result,
+                                           int rows, int cols, int batch, int mode, int round_output,
+                                           int prefill, int mx_tiles,
+                                           float *mirror_out, __nv_bfloat16 *mirror_send, __nv_bfloat16 *mirror_land,
+                                           int *mirrored) {
+  if (!mirror_out || !mirror_send || !mirror_land || !mirrored) return int(cudaErrorInvalidValue);
+  return tp_project_halves(l, home_ctx, peer_ctx, w_home, w_peer, x_home, x_peer_half, x_full, out, parts_home,
+                           x_peer, out_peer, home_send, home_receive, peer_send, peer_receive, peer_result, rows, cols,
+                           batch, mode, round_output, prefill, mx_tiles, mirror_out, mirror_send, mirror_land, mirrored);
 }
 
 extern "C" int ds_dg_capturing();

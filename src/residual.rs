@@ -3,7 +3,7 @@ use crate::runtime::{Dev, Runtime};
 use anyhow::{bail, ensure, Result};
 use std::ffi::{c_char, c_int, c_void, CStr};
 
-const CONTROLS: usize = 24;
+pub(crate) const CONTROLS: usize = 24;
 
 pub(crate) fn fast_rms() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -216,7 +216,11 @@ pub(crate) fn h_row(h: &Dev, batch: usize) -> usize {
 }
 
 fn projection(rt: &mut Runtime, stem: &str, branch: &str, h: &Dev, batch: usize) -> Result<Dev> {
-    Ok(projection_parts(rt, stem, branch, h, batch)?.0)
+    let (out, parts) = projection_parts(rt, stem, branch, h, batch)?;
+    if let Some(parts) = parts {
+        release(parts);
+    }
+    Ok(out)
 }
 
 /// `projection` that also returns the BF16 path's split-sum scratch (`parts`),
@@ -480,7 +484,7 @@ pub(crate) fn prepare_to(
     batch: usize,
     remote: *mut f32,
 ) -> Result<Dev> {
-    hc_join()?;
+    entry_join()?;
     let projection = projection(rt, stem, branch, h, batch)?;
     let b16 = is_b16(h, batch);
     ensure!(
@@ -527,6 +531,7 @@ pub(crate) fn prepare_to(
         },
         "prepare residual branch",
     )?;
+    release(projection);
     Ok(input)
 }
 
@@ -616,6 +621,55 @@ impl Drop for HcJoinGuard {
             eprintln!("hyper-connection side stream: {error:#}");
         }
     }
+}
+
+thread_local! {
+    static MIRROR_SCOPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MIRROR_SIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MIRROR_KEPT: std::cell::RefCell<Vec<Dev>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `WW_PROMPT_MIRROR_H` (src/prompt_mirror.rs): while held, the residual entry
+/// points run on the peer's replica of the streams. They neither join the
+/// owner's pending side-stream tail (it belongs to the owner's `h` and `mix`)
+/// nor start one (the hyper-connection tail stays on the issuing stream).
+/// With `side`, the issuing stream is the peer's mirror side stream: the
+/// pool does not fence reuse against it, so the temporaries the entry points
+/// would free (projection, its split-sum parts, `h_inv`) are kept instead
+/// (`take_mirror_kept`) until the peer's legacy stream joined.
+pub(crate) struct MirrorScope(bool, bool);
+
+pub(crate) fn mirror_scope(side: bool) -> MirrorScope {
+    MirrorScope(MIRROR_SCOPE.replace(true), MIRROR_SIDE.replace(side))
+}
+
+impl Drop for MirrorScope {
+    fn drop(&mut self) {
+        MIRROR_SCOPE.set(self.0);
+        MIRROR_SIDE.set(self.1);
+    }
+}
+
+/// The temporaries kept by side-stream mirror calls since the last take.
+pub(crate) fn take_mirror_kept() -> Vec<Dev> {
+    MIRROR_KEPT.with(|k| std::mem::take(&mut *k.borrow_mut()))
+}
+
+/// Drop a temporary whose last use was just enqueued (kept instead in a side-stream mirror scope).
+fn release(dev: Dev) {
+    if MIRROR_SIDE.get() {
+        MIRROR_KEPT.with(|k| k.borrow_mut().push(dev));
+    } else {
+        drop(dev);
+    }
+}
+
+/// The join at the top of every residual entry point (none in a mirror scope).
+fn entry_join() -> Result<()> {
+    if MIRROR_SCOPE.get() {
+        return Ok(());
+    }
+    hc_join()
 }
 
 /// Before the side stream's dense context goes away: wait for the stream on
@@ -756,7 +810,7 @@ pub(crate) fn expand_prepare_to(
     batch: usize,
     remote: *mut f32,
 ) -> Result<Dev> {
-    hc_join()?;
+    entry_join()?;
     let b16 = is_b16(h, batch);
     // A half-length `y` is a BF16 branch output (`WW_Y_BF16`, BF16 streams only).
     let y16 = b16 && y.len() == (batch * DIM).div_ceil(2);
@@ -805,7 +859,10 @@ pub(crate) fn expand_prepare_to(
     // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
     // chunks): the projection and mix update go to the side stream; only
     // the next residual op (which joins first) reads `mix` or writes `h`.
-    let tail = crate::prompt_rebalance::hc_tail(
+    let tail = if MIRROR_SCOPE.get() {
+        crate::prompt_rebalance::HcTail::Legacy
+    } else {
+        crate::prompt_rebalance::hc_tail(
         hc_side_stream()?,
         crate::prompt_rebalance::peer_work(),
         rt.target_prefill,
@@ -818,7 +875,8 @@ pub(crate) fn expand_prepare_to(
         // only, so lanes keep the legacy order (as a capture does).
         crate::decode_graph::capturing() || crate::runtime::lanes::current() >= 0,
         rt.graph_cursor.is_some(),
-    );
+    )
+    };
     // First uses upload synchronously on the legacy stream. Inside the side-stream region a kernel on that
     // non-blocking stream could read the weight before its upload landed (the first forward after boot varied
     // run to run; session pack-1214-inv), so the weights the tail reads are made resident before it: the BF16
@@ -865,6 +923,8 @@ pub(crate) fn expand_prepare_to(
             "update residual mix",
         )?;
     }
+    release(projection);
+    release(h_inv);
     Ok(input)
 }
 
@@ -888,7 +948,7 @@ fn mix_tail(
 }
 
 pub(crate) fn expand(rt: &Runtime, h: &mut Dev, x: &Dev, mix: &Dev, batch: usize) -> Result<()> {
-    hc_join()?;
+    entry_join()?;
     let b16 = is_b16(h, batch);
     ensure!(
         (h.len() == batch * 4 * DIM || b16) && x.len() == batch * DIM && mix.len() == batch * CONTROLS,

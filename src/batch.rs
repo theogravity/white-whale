@@ -817,6 +817,34 @@ impl Model {
                 items.iter().map(|s| (s.pos, s.rows)).collect(),
             );
         }
+        // `WW_PROMPT_MIRROR_H` (src/prompt_mirror.rs): the peer keeps a replica
+        // of h and mix for layers 0-19 (declared after h and mix: on every
+        // exit it drains the peer's side stream before they can drop).
+        let mut mirror = None;
+        if crate::prompt_mirror::enabled() {
+            let gate = crate::prompt_mirror::Gate {
+                on: true,
+                target_prefill: self.rt.target_prefill,
+                h_bf16: residual::h_bf16(&self.rt),
+                items: items.len(),
+                rows,
+                bounded,
+                fuse: residual::fuse_residual(),
+                gpu_embed: residual::gpu_embed(),
+                images: items.iter().any(|s| s.images.is_some()),
+                fed,
+                lanes: crate::runtime::lanes::current() >= 0,
+                graph: graph_bucket.is_some(),
+                defer_finish: moe::defer_finish(),
+                head_parallel: crate::runtime::head_parallel_prefill(),
+                staged_devices: self.rt.device == self.rt.layer_device(0)
+                    && self.rt.layer_device(crate::prompt_mirror::ADOPT_LAYER) == self.rt.peer_device(),
+            };
+            if crate::prompt_mirror::eligible(&gate) {
+                mirror = Some(crate::prompt_mirror::Mirror::start(&mut self.rt, ids)?);
+            }
+        }
+        let mirror_verify = mirror.is_some() && crate::prompt_mirror::verify();
         crate::runtime::phase::add(crate::runtime::phase::EMBED, t);
         let mut gathered: Option<EngramRows> = None;
         // Fused residual path: the previous layer's expand already prepared
@@ -837,8 +865,18 @@ impl Model {
                 // The move reads mix and h (no-op unless a side tail is pending).
                 residual::hc_join()?;
                 self.rt.layer(layer)?;
-                h = self.rt.move_activation_bf16(h)?;
-                mix = self.rt.move_activation(mix)?;
+                if let Some(mut m) = mirror.take() {
+                    // The peer's replica is the streams of layer 20: no hand-off.
+                    if mirror_verify {
+                        m.verify(&mut self.rt, layer, &h, &mix, None)?;
+                    }
+                    let (hp, mixp) = m.adopt()?;
+                    h = hp;
+                    mix = mixp;
+                } else {
+                    h = self.rt.move_activation_bf16(h)?;
+                    mix = self.rt.move_activation(mix)?;
+                }
                 if let Some(bucket) = graph_bucket {
                     use crate::decode_graph::{adopt, Part};
                     h = adopt(&mut self.rt, h, Part::H, rows, bucket)?;
@@ -858,10 +896,12 @@ impl Model {
                     crate::runtime::phase::add(crate::runtime::phase::ENGRAM_WAIT, t);
                 }
             }
+            let mut engram_applied = false;
             if let Some(engram) = gathered.take() {
                 let t = crate::runtime::phase::start();
                 // Writes h (no-op unless a side tail is pending).
                 residual::hc_join()?;
+                engram_applied = true;
                 engram.apply(&mut self.rt, &mut h)?;
                 self.rt.debug_sync_with(|| format!("engram layer {layer}"))?;
                 self.rt.trace_act_with(|| format!("engram layer {layer}"), &h)?;
@@ -878,6 +918,13 @@ impl Model {
                 Some(x) => x,
                 None => residual::prepare(&mut self.rt, &stem, "attn", &h, &mut mix, rows)?,
             };
+            if let Some(m) = mirror.as_mut() {
+                if layer == 0 {
+                    m.prepare_first(&mut self.rt)?;
+                } else if engram_applied {
+                    m.resync(&mut self.rt, &h, &mix)?;
+                }
+            }
             crate::runtime::phase::add(crate::runtime::phase::HC_ATTN, t);
             if bounded && layer + 1 == attention::FIRST_LOCAL_DECODER {
                 let [s] = &mut *items else {
@@ -936,10 +983,20 @@ impl Model {
                 None
             } else {
                 let _r = crate::runtime::phase::range(c"attention");
-                Some(self.rt.with_arena_class(crate::runtime::decode_arena_v2::Class::Attention, |rt| {
+                self.rt.mirror_wob = mirror.is_some();
+                let y = self.rt.with_arena_class(crate::runtime::decode_arena_v2::Class::Attention, |rt| {
                     attend(rt, items, &mut errors, layer, &x)
-                })?)
+                });
+                self.rt.mirror_wob = false;
+                Some(y?)
             };
+            // `WW_PROMPT_MIRROR_H`: the peer's copy of the attention output; a
+            // layer that did not mirror it ends the replica (today's path on).
+            let mirror_attn = self.rt.mirror_attn.take();
+            if mirror.is_some() && mirror_attn.is_none() {
+                mirror = None;
+                crate::prompt_mirror::Mirror::note_abort();
+            }
             moe::prefetch_issue(&mut self.rt, layer)?;
             crate::runtime::phase::add(crate::runtime::phase::ATTENTION, t);
             self.rt
@@ -952,6 +1009,7 @@ impl Model {
             }
             let t = crate::runtime::phase::start();
             let mut fused_ffn = None;
+            let mut mirror_x: Option<Dev> = None;
             // `WW_HOP_FUSION_STAGING=direct` (§10.13): the FFN-input kernel
             // (the last writer of `x`) also stores it into the peer's staging
             // landing; `moe::forward` of this layer takes the record.
@@ -976,6 +1034,11 @@ impl Model {
             } else if fuse {
                 let y = y.context("missing attention output")?;
                 let remote = moe::staging_x_target(&mut self.rt, rows)?;
+                if let Some(m) = mirror.as_mut() {
+                    // The owner writes h next: every pull of it (and of the
+                    // previous MoE output) is ordered first.
+                    m.settle()?;
+                }
                 fused_ffn = Some(residual::expand_prepare_to(
                     &mut self.rt,
                     &stem,
@@ -988,11 +1051,15 @@ impl Model {
                 )?);
                 ffn_remote = !remote.is_null();
                 drop((x, y));
+                if let (Some(m), Some(y_p)) = (mirror.as_mut(), &mirror_attn) {
+                    mirror_x = Some(m.ffn(&mut self.rt, layer, y_p)?);
+                }
             } else {
                 let y = y.context("missing attention output")?;
                 residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
                 drop((x, y));
             }
+            drop(mirror_attn);
             crate::runtime::phase::add(crate::runtime::phase::EXPAND, t);
             let t = crate::runtime::phase::start();
             if engram_rows.is_none() && matches!(layer, 0 | 13) {
@@ -1037,6 +1104,14 @@ impl Model {
                 }
             };
             moe::note_staging_x(&self.rt, layer, &x, rows, ffn_remote);
+            if let (Some(m), Some(xp)) = (mirror.as_mut(), &mirror_x) {
+                if mirror_verify {
+                    m.verify(&mut self.rt, layer, &h, &mix, Some((&x, xp)))?;
+                }
+            }
+            if mirror.is_none() {
+                mirror_x = None;
+            }
             crate::runtime::phase::add(crate::runtime::phase::RESIDUAL, t);
             let next = layer + 1;
             let next_breaks = next == attention::FIRST_LOCAL_DECODER && skip_decoder && !bounded;
@@ -1054,12 +1129,15 @@ impl Model {
             self.rt.moe_y_b16 = fuse_next
                 && residual::h_bf16(&self.rt)
                 && crate::runtime::y_bf16();
+            self.rt.mirror_x = mirror_x.take();
             let result = {
                 let _r = crate::runtime::phase::range(c"moe");
                 self.rt.with_arena_class(crate::runtime::decode_arena_v2::Class::Moe, |rt| {
                     moe::forward_dev(rt, layer, &x, rows)
                 })
             };
+            // Taken by the forward unless it failed before; never left for another call.
+            drop(self.rt.mirror_x.take());
             if let Some(guard) = &finish {
                 guard.disarm();
             }
@@ -1073,6 +1151,13 @@ impl Model {
                 .debug_sync_with(|| format!("moe layer {layer} rows {rows}"))?;
             self.rt.trace_act_with(|| format!("moe layer {layer}"), &y)?;
             let t = crate::runtime::phase::start();
+            if let Some(m) = mirror.as_mut() {
+                // Issued before the owner's own update, so the pull waits only for the MoE.
+                let next_engram =
+                    matches!(next, 1 | 14) && (engram_rows.is_some() || gathered.is_some());
+                let how = crate::prompt_mirror::tail(next, fuse_next, next_engram)?;
+                m.after_moe(&mut self.rt, layer, &y, how)?;
+            }
             if fuse_next {
                 prepared = Some(residual::expand_prepare(
                     &mut self.rt,
@@ -1088,6 +1173,10 @@ impl Model {
                 }
             } else {
                 residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
+            }
+            if let Some(m) = mirror.as_mut() {
+                // Read by the pull: released once the owner's stream waited for it.
+                m.hold(y);
             }
             crate::runtime::phase::add(crate::runtime::phase::EXPAND, t);
             self.rt.trace_act_with(|| format!("residual layer {layer}"), &h)?;
@@ -1498,5 +1587,112 @@ mod tests {
         }
         Ok(())
     }
-}
 
+    /// `WW_PROMPT_MIRROR_H` (docs/notes/prompt-mirror-h-2026-12-17.md): a
+    /// 3 x 12288 + 77-token prompt through arms control / mirror / mirror +
+    /// verify / control on one model (production settings exported:
+    /// `set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR`). Identical greedy
+    /// tokens and KV / DSpark snapshots at every checkpoint; the mirror arms
+    /// replicate and adopt every full chunk, abort none, and the verify arm
+    /// compares with 0 mismatches.
+    ///   env -u SHELLOPTS bash tools/test_gpu.sh cuda_prompt_mirror_matches -- --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
+    fn cuda_prompt_mirror_matches() -> Result<()> {
+        use crate::prefix::PrefixCache;
+        use crate::prompt_mirror::{force, raw_stats, Stats};
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>);
+        let mut arm = |on: bool, verify: bool| -> Result<Arm> {
+            force(Some(on), Some(verify));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            model.finish_store_copies();
+            Ok((tokens, snapshots))
+        };
+        let delta = |x: &Stats, y: &Stats| Stats {
+            prompt_mirror_chunks: y.prompt_mirror_chunks - x.prompt_mirror_chunks,
+            prompt_mirror_layers: y.prompt_mirror_layers - x.prompt_mirror_layers,
+            prompt_mirror_adoptions: y.prompt_mirror_adoptions - x.prompt_mirror_adoptions,
+            prompt_mirror_aborts: y.prompt_mirror_aborts - x.prompt_mirror_aborts,
+            prompt_mirror_stage_fallbacks: y.prompt_mirror_stage_fallbacks - x.prompt_mirror_stage_fallbacks,
+            prompt_mirror_y_pulls: y.prompt_mirror_y_pulls - x.prompt_mirror_y_pulls,
+            prompt_mirror_h_syncs: y.prompt_mirror_h_syncs - x.prompt_mirror_h_syncs,
+            prompt_mirror_verify_checks: y.prompt_mirror_verify_checks - x.prompt_mirror_verify_checks,
+            prompt_mirror_verify_mismatches: y.prompt_mirror_verify_mismatches - x.prompt_mirror_verify_mismatches,
+        };
+        let plan = [("C", false, false), ("M", true, false), ("M verify", true, true), ("C again", false, false)];
+        let mut results = Vec::new();
+        for (name, on, verify) in plan {
+            let before = raw_stats();
+            let result = arm(on, verify);
+            results.push((name, on, verify, result, delta(&before, &raw_stats())));
+        }
+        force(None, None);
+        let mut arms = Vec::new();
+        for (name, on, verify, result, counted) in results {
+            arms.push((name, on, verify, result.with_context(|| format!("arm {name}"))?, counted));
+        }
+        let reference = arms[0].3.clone();
+        ensure!(!reference.1.is_empty(), "no prefix checkpoint was compared");
+        ensure!(arms[3].3 == reference, "the two off arms differ: the harness is not deterministic");
+        for (name, on, verify, got, c) in &arms {
+            eprintln!("{name}: {c:?}; checkpoints {}", got.1.len());
+            ensure!(got.0 == reference.0, "{name}: tokens differ: {:?} vs {:?}", got.0, reference.0);
+            ensure!(got.1.len() == reference.1.len(), "{name}: checkpoint count differs");
+            for ((pa, ta, da), (pb, tb, db)) in reference.1.iter().zip(&got.1) {
+                ensure!(pa == pb && ta == tb, "{name}: KV snapshot differs at {pa}");
+                ensure!(da == db, "{name}: DSpark snapshot differs at {pa}");
+            }
+            if *on {
+                // The three full chunks mirror (20 FFN boundaries each: layers 0-19); the 77-row tail
+                // is below the gate. Pulls: layers 1-12, 14-18 fused plus layer 19 (expand) = 18 per chunk.
+                ensure!(c.prompt_mirror_chunks == 3, "{name}: mirrored chunks {}", c.prompt_mirror_chunks);
+                ensure!(c.prompt_mirror_adoptions == 3 && c.prompt_mirror_aborts == 0, "{name}: {c:?}");
+                ensure!(c.prompt_mirror_layers == 60 && c.prompt_mirror_stage_fallbacks == 0, "{name}: {c:?}");
+                ensure!(c.prompt_mirror_h_syncs == 6 && c.prompt_mirror_y_pulls == 3 * 18, "{name}: {c:?}");
+                ensure!(c.prompt_mirror_verify_mismatches == 0, "{name}: verify mismatches {c:?}");
+                ensure!((c.prompt_mirror_verify_checks > 0) == *verify, "{name}: verify checks {c:?}");
+            } else {
+                ensure!(*c == Stats::default(), "{name}: mirror counters moved with the flag off: {c:?}");
+            }
+        }
+        Ok(())
+    }
+}

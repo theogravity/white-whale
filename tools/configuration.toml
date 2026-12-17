@@ -3433,6 +3433,24 @@ source = "src/prompt_lookup.rs"
 doc = "Enables per-request source lookup drafting, proposing tokens that follow matching four-grams in the request, up to WW_LOOKUP_K tokens."
 note = "Only \"0\" or \"1\" accepted, otherwise boot fails. Width from WW_LOOKUP_K (default 32). At runtime, a request keeps the lookup configuration it was admitted with (src/prompt_lookup.rs@@pub(super) fn current(boot: &Config) -> Config {@@); 1 is refused on a boot without lookup (warm-up widths and consensus tables exist only on a lookup boot)."
 
+[flags.WW_PROMPT_MIRROR_H]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "experimental"
+source = "src/prompt_mirror.rs"
+doc = "On prompt chunks the peer keeps a replica of the residual streams for layers 0-19 and computes its own FFN input, so the x push to the peer and the layer-20 hand-off go away."
+note = "Boot-only: the peer's side stream and the tensor-parallel mirror stream are created at the first mirrored chunk and the peer's residual vectors are uploaded then (memory on the peer card), and a runtime flip in the middle of a chunk would leave a replica half built; prompt chunks are not where warm brackets flip flags. Gate and data flow: docs/notes/prompt-mirror-h-2026-12-17.md (src/prompt_mirror.rs@@pub(crate) fn eligible(g: &Gate) -> bool {@@). Bit-identical by construction (same kernels on identical inputs), so it is not in PROMPT_NUMERICS_FLAGS. /metrics prompt_mirror_* counters while on. Plan: benchmarks/harness/plans/prompt-mirror-h.md."
+
+[flags.WW_PROMPT_MIRROR_VERIFY]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "experimental"
+source = "src/prompt_mirror.rs"
+doc = "With WW_PROMPT_MIRROR_H=1: compares the peer's replica (h, mix) and its FFN input with the owner's at every mirrored FFN boundary and before the layer-20 adoption, and logs the first differing word."
+note = "Diagnostic, host-synchronous (both GPUs drain per comparison): never for timing. Boot-only for the same reason as WW_PROMPT_MIRROR_H. /metrics prompt_mirror_verify_checks and prompt_mirror_verify_mismatches."
+
 [flags.WW_PROMPT_ORDER]
 group = "prefill"
 kind = "enum"

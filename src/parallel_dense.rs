@@ -105,6 +105,37 @@ unsafe extern "C" {
         mx_tiles: i32,
     ) -> i32;
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
+    fn ds_tp_project_halves_mirror(
+        link: *mut c_void,
+        owner_ctx: *mut c_void,
+        peer_ctx: *mut c_void,
+        home_weight: *const c_void,
+        peer_weight: *const c_void,
+        x_home: *const f32,
+        x_peer_half: *const f32,
+        x_full: *mut f32,
+        out: *mut f32,
+        home_parts: *mut f32,
+        peer_input: *mut f32,
+        peer_parts: *mut f32,
+        home_send: *mut f32,
+        home_receive: *mut f32,
+        peer_send: *mut f32,
+        peer_receive: *mut f32,
+        peer_result: *mut f32,
+        rows: i32,
+        cols: i32,
+        batch: i32,
+        mode: i32,
+        round: i32,
+        prefill: i32,
+        mx_tiles: i32,
+        mirror_out: *mut f32,
+        mirror_send: *mut f32,
+        mirror_land: *mut f32,
+        mirrored: *mut i32,
+    ) -> i32;
     fn ds_tp_project_sliced(
         link: *mut c_void,
         owner_ctx: *mut c_void,
@@ -345,6 +376,9 @@ struct Link {
     peer_parts: Staging,
     home_wire: Staging,
     peer_wire: Staging,
+    /// `WW_PROMPT_MIRROR_H`: the owner's output half as BF16, sent to the peer.
+    mirror_send: Staging,
+    mirror_land: Staging,
     packed_wire: bool,
 }
 impl Link {
@@ -362,6 +396,8 @@ impl Link {
             peer_parts: Staging::new(peer),
             home_wire: Staging::new(home),
             peer_wire: Staging::new(peer),
+            mirror_send: Staging::new(home),
+            mirror_land: Staging::new(peer),
             packed_wire: crate::env::var_os("WW_TP_DENSE_BF16_WIRE").is_some_and(|v| v == "1"),
         })
     }
@@ -378,6 +414,8 @@ impl Link {
             &mut self.peer_parts,
             &mut self.home_wire,
             &mut self.peer_wire,
+            &mut self.mirror_send,
+            &mut self.mirror_land,
         ]
         .into_iter()
         .map(|s| s.release_above(floor))
@@ -750,7 +788,8 @@ impl ParallelDense {
         batch: usize,
         prefill: bool,
         mx_tiles: i32,
-    ) -> Result<()> {
+        mirror_out: *mut f32,
+    ) -> Result<bool> {
         let peer = w.peer.as_ref().context("missing peer weight")?;
         let link = self.link(w)?;
         let result = (|| {
@@ -769,6 +808,11 @@ impl ParallelDense {
             link.home_receive.grow(wire, cache)?;
             link.peer_receive.grow(wire, cache)?;
             link.peer_result.grow(n_output.div_ceil(4), cache)?;
+            if !mirror_out.is_null() {
+                // BF16 owner half (n_output / 2 values) in f32 slots.
+                link.mirror_send.grow(n_output.div_ceil(4), cache)?;
+                link.mirror_land.grow(n_output.div_ceil(4), cache)?;
+            }
             let batch: i32 = batch.try_into()?;
             // `WW_WOB_SLICES`: each projection of a sliced call sees one slice.
             let rows_per_call = unsafe { ds_tp_halves_rows(batch, w.round_output.into()) };
@@ -778,6 +822,42 @@ impl ParallelDense {
                     lt_only: false,
                 };
                 prepare_dense_scratch(cache, ctx, dev, shape, "tp-halves")?;
+            }
+            if !mirror_out.is_null() {
+                let mut mirrored = 0;
+                cuda(unsafe {
+                    ds_tp_project_halves_mirror(
+                        link.raw,
+                        home_ctx,
+                        peer_ctx,
+                        w.ptr,
+                        peer.ptr,
+                        x_home,
+                        x_peer_half,
+                        link.home_input.ptr,
+                        y,
+                        link.home_parts.ptr,
+                        link.peer_input.ptr,
+                        link.peer_parts.ptr,
+                        link.home_wire.ptr,
+                        link.home_receive.ptr,
+                        link.peer_wire.ptr,
+                        link.peer_receive.ptr,
+                        link.peer_result.ptr,
+                        rows,
+                        cols,
+                        batch,
+                        w.mode,
+                        w.round_output.into(),
+                        prefill.into(),
+                        mx_tiles,
+                        mirror_out,
+                        link.mirror_send.ptr,
+                        link.mirror_land.ptr,
+                        &mut mirrored,
+                    )
+                })?;
+                return Ok(mirrored == 1);
             }
             cuda(unsafe {
                 ds_tp_project_halves(
@@ -806,7 +886,8 @@ impl ParallelDense {
                     prefill.into(),
                     mx_tiles,
                 )
-            })
+            })?;
+            Ok(false)
         })();
         checked(unsafe { ds_set_device(w.device) })?;
         result
@@ -1217,6 +1298,7 @@ mod tests {
                                 batch,
                                 prefill,
                                 1,
+                                ptr::null_mut(),
                             )?;
                             let (a, b) = (rt.to_host(&want)?, rt.to_host(&got)?);
                             assert!(a.iter().all(|v| v.is_finite()), "non-finite reference");

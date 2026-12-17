@@ -3895,6 +3895,22 @@ extern "C" int ds_moe_peer_stage_early(PeerEvents *p, const void *input, size_t 
     return 0;
 }
 
+// `WW_PROMPT_MIRROR_H=1` (docs/notes/prompt-mirror-h-2026-12-17.md): the peer computed this layer's FFN input
+// itself (`x_peer`, n f32 values on the peer, bit-identical to the owner's x): convert it on the peer's stream
+// into the early-stage buffer with the owner's conversion kernel, instead of pushing the owner's half copy.
+// `key` is the owner's half buffer, so the next `ds_moe_peer_stage_bytes` of those bytes takes this staging.
+// The peer's stream already orders the producer of `x_peer` and every earlier reader of the buffer.
+extern "C" int ds_moe_peer_stage_mirror(PeerEvents *p, const float *x_peer, size_t n, const void *key) {
+    if (!p || !x_peer || !key || !n) return int(cudaErrorInvalidValue);
+    struct Restore { int dev; ~Restore() { cudaSetDevice(dev); } } restore{p->primary};
+    if (p->x_early_capacity < n * 2) return int(cudaErrorInvalidValue);
+    CHECK(cudaSetDevice(p->peer));
+    if (int rc = ds_f32_to_half(x_peer, p->x_early, n)) return rc;
+    p->x_early_bytes = n * 2;
+    p->x_early_src = key;
+    return 0;
+}
+
 // `WW_PREFILL_COPY_HIDE=1` (docs/notes/prefill-copy-hiding-2026-12-08.md): shared
 // counters of the three hidden prompt-path copies, read by `/metrics`:
 //   0 x stagings issued sliced (`ds_moe_peer_stage_sliced`), 1 their slice

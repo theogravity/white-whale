@@ -265,6 +265,7 @@ unsafe extern "C" {
         bytes: *mut usize,
     ) -> i32;
     fn ds_moe_peer_stage_early(link: *mut c_void, input: *const c_void, bytes: usize) -> i32;
+    fn ds_moe_peer_stage_mirror(link: *mut c_void, x_peer: *const f32, n: usize, key: *const c_void) -> i32;
     /// `WW_PREFILL_COPY_HIDE=1`: the early staging in `slices` row slices,
     /// issued after the router read-back (`stage_hidden`).
     fn ds_moe_peer_stage_sliced(
@@ -9449,17 +9450,40 @@ fn forward<const E: usize, const K: usize>(
     } else {
         None
     };
+    // `WW_PROMPT_MIRROR_H` (src/prompt_mirror.rs): the peer computed this
+    // layer's x itself; its FP16 copy goes straight into the early-stage
+    // buffer on the peer and the owner's push below is skipped. Held until
+    // the end of this call (the conversion reads it on the peer's stream).
+    let mirror_x = rt.mirror_x.take();
+    let mut mirror_staged = false;
+    if let Some(xp) = &mirror_x {
+        if let (Some(work), Some(xh)) = (&peer_work, &x_half_dev) {
+            if early_stage() && xp.len() == x.len() && xp.device() == peer_id {
+                rt.moe_cache.device(peer_id)?.prepare_peer(
+                    work.0,
+                    PeerStorage::EarlyInput,
+                    ptr::null(),
+                    x.len() * 2,
+                    0,
+                )?;
+                cuda(unsafe { ds_moe_peer_stage_mirror(work.0, xp.as_ptr(), x.len(), xh.as_ptr().cast()) })?;
+                mirror_staged = true;
+            }
+        }
+        crate::prompt_mirror::note_stage(mirror_staged);
+    }
     // `WW_PREFILL_COPY_HIDE=1`: the early staging below waits until the
     // router read-back is queued (`stage_hidden`), so that small D2H no longer
     // queues behind the 125.8 MB push on the copy engine (r78 capture).
     let mut hidden_stage = early_stage()
+        && !mirror_staged
         && crate::copy_hide::enabled()
         && peer_work.is_some()
         && x_half_dev.is_some();
     // `WW_EARLY_STAGE=1`: send the half-precision activation to the peer now,
     // so the copy overlaps the router and shared expert instead of following them.
     if let (Some(work), Some(xh)) = (&peer_work, &x_half_dev) {
-        if early_stage() && !hidden_stage {
+        if early_stage() && !hidden_stage && !mirror_staged {
             rt.moe_cache.device(peer_id)?.prepare_peer(
                 work.0,
                 PeerStorage::EarlyInput,
