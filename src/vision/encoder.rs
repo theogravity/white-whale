@@ -362,7 +362,7 @@ impl Drop for Buf<'_> {
 }
 
 impl Scratch {
-    /// A buffer of `bytes` (rounded up to whole F32 slots of the pool).
+    /// A buffer of `bytes` (rounded up to whole F32 slots).
     fn alloc(&self, rt: &mut Runtime, bytes: usize) -> Result<Buf<'_>> {
         let mut dev = rt.buffer(bytes.div_ceil(4))?;
         let bytes = dev.len() * 4;
@@ -458,8 +458,9 @@ impl Encoder {
         self.layout.total
     }
 
-    /// The most device bytes the last [`Encoder::encode`] held at once (every pooled buffer it requested, the output
-    /// included, at its pool-rounded size).
+    /// The most device bytes the last [`Encoder::encode`] held at once: the sum of the live pooled buffers it
+    /// requested (the output included), at their requested sizes. The pool's size classes (`WW_POOL_CLASSES=1`)
+    /// may round each up by at most 19 %; the GPU test also samples `cudaMemGetInfo`.
     pub fn scratch_peak_bytes(&self) -> usize {
         self.last_peak.load(Ordering::Relaxed)
     }
