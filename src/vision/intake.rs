@@ -354,6 +354,9 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
             policy.max_per_request
         );
     }
+    if blocks.is_empty() {
+        return Ok(vec![]);
+    }
     let started = Instant::now();
     let mut loaded: Vec<Option<Result<Vec<u8>>>> = (0..blocks.len()).map(|_| None).collect();
     for (chunk, out) in blocks.chunks(FETCH_THREADS).zip(loaded.chunks_mut(FETCH_THREADS)) {

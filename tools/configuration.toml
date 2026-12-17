@@ -2205,7 +2205,7 @@ default = "1 (http(s) image URLs are fetched)"
 status = "experimental"
 source = "src/vision/intake.rs"
 doc = "1 fetches http(s) image URLs (redirects followed, WW_IMAGE_FETCH_TIMEOUT_S), as the vLLM stack does; 0 refuses them with 400 (data: URLs and base64 images still work)."
-note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
+note = "Only 0 or 1 accepted (src/vision/intake.rs@@url_fetch: crate::env::bool01_or(\"WW_IMAGE_URL_FETCH\", true),@@). A fetch blocks only the request's own tokenizer worker, up to 8 images at once. Token counting (/v1/messages/count_tokens) fetches http(s) images too: their size comes from the fetched header. Boot-only: a request-intake setting read once into the server config (ApiConfig, server class B6 of docs/notes/runtime-flags-2026-12-11.md)."
 
 [flags.WW_INDEX_SCORE_EPILOGUE]
 group = "attention"

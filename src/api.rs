@@ -506,7 +506,11 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
     let intaken = crate::vision::intake::intake(prompt.images(), &config.vision, count)?;
     let ids = prompt.encode_with(&state.tokenizer, &state.plain, state.text_cache.as_ref(), text)?;
     let image_tokens: usize = intaken.iter().map(|i| i.plan().tokens()).sum();
-    let (ids, images) = crate::vision::intake::expand(ids, &intaken)?;
+    let (ids, images) = if config.vision.enabled {
+        crate::vision::intake::expand(ids, &intaken)?
+    } else {
+        (ids, vec![])
+    };
     if !count && ids.len() >= state.context {
         return Err(ContextOverflow {
             model: config.model_id.clone(),
