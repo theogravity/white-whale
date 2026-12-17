@@ -21,7 +21,7 @@ on two RTX PRO 6000 Blackwell GPUs.
 | Sample | What it shows | Engine | Effort | Harness |
 |---|---|---|---|---|
 | [boeing](boeing/README.md) | A procedural Boeing 747-8 Intercontinental built by one headless Blender Python script (airframe, GEnx-style engines, landing gear and a code-painted livery), exported to GLB and shown on a three.js sunset apron with camera presets and spinning fans | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
-| [car](car/README.md) | An interactive Three.js / WebGL showroom of a procedural seven-seat European crossover: body, wheels, lights and a full cabin built in code, with working doors, tailgate, steering, lights, turntable, exploded view and walk mode | [v1.2.0](../CHANGELOG.md#v120) | `max` | Oh My Pi + superpowers skills |
+| [car](car/README.md) | An interactive Three.js / WebGL showroom of a procedural seven-seat European MPV / crossover: lofted body, wheels, lights and a full cabin built in code, with working doors, tailgate, steering, lights, turntable, exploded view and walk mode | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
 
 ## Layout of a sample
 
