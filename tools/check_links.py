@@ -8,14 +8,15 @@ Every `[text](target)` and `[label]: target` in a *.md file (outside fenced code
 whose target is not a URL must resolve to an existing file or directory, relative to the linking file.
 A `#fragment` on a Markdown target (or on the same file) must match a heading slug (GitHub rules: lower
 case, punctuation dropped, spaces to dashes, `-1`, `-2`... for repeats) or an explicit `<a id/name>`.
-Fragments on non-Markdown targets (e.g. `#L10`) are not checked. target/, .git/ and .claude/ (agent worktree clones) are skipped.
+Fragments on non-Markdown targets (e.g. `#L10`) are not checked. target/, .git/, .claude/ (agent worktree clones)
+and showcase/ (sample apps, not part of the build) are skipped.
 """
 import re
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".git", "target", ".claude"}
+SKIP_DIRS = {".git", "target", ".claude", "showcase"}
 # Files another branch adds; links to them are allowed until that branch merges (then drop the entry).
 FORTHCOMING = {"API.md"}  # feature/direct-api
 

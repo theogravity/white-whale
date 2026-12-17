@@ -1161,7 +1161,8 @@ class Packaging(unittest.TestCase):
     def test_model_cli_is_mentioned_only_in_the_workstation_doc_and_records(self):
         r = subprocess.run(["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard"], capture_output=True,
                            text=True, check=True)
-        records = ("benchmarks/reports/", "benchmarks/results/", "docs/notes/", "benchmarks/experiment-ledger.md")
+        records = ("benchmarks/reports/", "benchmarks/results/", "docs/notes/", "benchmarks/experiment-ledger.md",
+                   "showcase/")  # sample apps, not part of the build
         # Benchmark fixtures: source files of the workstation's setup repo at a pinned revision (paths, not the tool).
         fixtures = {"tools/placement_bench.py", "benchmarks/pi-edit/tool_gaps.py", "benchmarks/pi-edit/provider.json"}
         allowed = {"docs/workstation.md", "tests/test_ww.py"} | fixtures

@@ -64,8 +64,8 @@ skip() { names+=("$1"); results+=(SKIP); notes+=("$2"); printf '== %-22s SKIP (%
 
 bash_syntax() {
     local f bad=0
-    while IFS= read -r f; do bash -n "$f" || { echo "bash -n failed: $f"; bad=1; }; done < <(git ls-files '*.sh')
-    echo "$(git ls-files '*.sh' | wc -l) scripts checked"
+    while IFS= read -r f; do bash -n "$f" || { echo "bash -n failed: $f"; bad=1; }; done < <(git ls-files '*.sh' ':!showcase')
+    echo "$(git ls-files '*.sh' ':!showcase' | wc -l) scripts checked"
     return $bad
 }
 py_syntax() {

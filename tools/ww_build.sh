@@ -445,8 +445,9 @@ fi
 
 # ------------------------------------------------------------------------------------- source guard
 source_key() { # path and commit of the checkout; commit "dirty" when it has changes or untracked files
+    # outside showcase/ (sample apps, not part of the build)
     local c="dirty"
-    if [ -z "$(git -C "$CHECKOUT" status --porcelain --untracked-files=all 2>/dev/null | head -1)" ]; then
+    if [ -z "$(git -C "$CHECKOUT" status --porcelain --untracked-files=all -- . ':!showcase' 2>/dev/null | head -1)" ]; then
         c=$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null || echo dirty)
     fi
     echo "path=$CHECKOUT commit=$c"

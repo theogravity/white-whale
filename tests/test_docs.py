@@ -82,7 +82,7 @@ class NoManualRoll(unittest.TestCase):
                                check=True).stdout.split()
         bad = []
         for rel in files:
-            if rel.startswith(("docs/notes/", "benchmarks/")):
+            if rel.startswith(("docs/notes/", "benchmarks/", "showcase/")):
                 continue
             fenced = False
             for n, line in enumerate((REPO / rel).read_text().splitlines(), 1):

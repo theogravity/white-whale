@@ -28,6 +28,7 @@ Code conventions are in [CONTRIBUTING.md](CONTRIBUTING.md); documentation rules 
 | `benchmarks/reports/` | Dated session records (never rewritten) |
 | `benchmarks/results/` | Raw data per session (large; some subtrees gitignored) |
 | `docs/` | Deep dives ([docs/README.md](docs/README.md) is the index); `docs/notes/` dated notes with a generated index |
+| `showcase/` | Sample apps written by the model on White Whale ([showcase/README.md](showcase/README.md)). Not part of the build: the image, CI triggers, docs and name checks and the dirty-checkout checks all leave it out |
 | `CHANGELOG.md` | Production image history, newest first |
 | `FINDINGS.md` | The optimisation journey: what worked, what did not, why |
 

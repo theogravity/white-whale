@@ -1,0 +1,442 @@
+import * as THREE from 'three';
+import * as T from './textures.js';
+
+/** Shared PBR material library for the vehicle and its interior. */
+export function createMaterials() {
+  const tireTextures = T.makeTireTextures();
+  const grilleTex = T.makeGrilleTexture();
+  const leatherBump = T.makeLeatherBumpTexture();
+  const leatherGrain = T.makeLeatherGrainTexture();
+  const brushed = T.makeBrushedTexture();
+  const screenTex = T.makeScreenTexture();
+  const clusterTex = T.makeClusterTexture();
+  const plateTex = T.makePlateTexture('VL 700 S7');
+  const capTex = T.makeCapTexture();
+  const glowWhite = T.makeGlowTexture('rgba(255,255,255,1)', 'rgba(230,244,255,0.42)');
+  const glowRed = T.makeGlowTexture('rgba(255,190,150,1)', 'rgba(255,52,26,0.42)');
+  const glowAmber = T.makeGlowTexture('rgba(255,225,160,1)', 'rgba(255,150,30,0.34)');
+
+  const double = THREE.DoubleSide;
+
+  const mats = {
+    // Exterior paint — metallic graphite silver with deep clearcoat.
+    paint: new THREE.MeshPhysicalMaterial({
+      color: 0x9199a1,
+      metalness: 0.82,
+      roughness: 0.24,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.38,
+      side: THREE.FrontSide,
+    }),
+    paintDouble: new THREE.MeshPhysicalMaterial({
+      color: 0x9199a1,
+      metalness: 0.82,
+      roughness: 0.24,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.38,
+      side: double,
+    }),
+    paintDark: new THREE.MeshStandardMaterial({
+      color: 0x363b40,
+      metalness: 0.55,
+      roughness: 0.52,
+      envMapIntensity: 0.6,
+      side: double,
+    }),
+
+    // Bright and satin metals.
+    chrome: new THREE.MeshStandardMaterial({
+      color: 0xf1f3f4,
+      metalness: 1.0,
+      roughness: 0.07,
+      envMapIntensity: 1.75,
+      side: double,
+    }),
+    satinSilver: new THREE.MeshStandardMaterial({
+      color: 0xbfc4c8,
+      metalness: 0.92,
+      roughness: 0.3,
+      envMapIntensity: 1.25,
+      side: double,
+    }),
+    gunmetal: new THREE.MeshStandardMaterial({
+      color: 0x4b5055,
+      metalness: 0.86,
+      roughness: 0.36,
+      envMapIntensity: 1.05,
+      side: double,
+    }),
+    wheelSilver: new THREE.MeshStandardMaterial({
+      color: 0xe1e4e6,
+      metalness: 1.0,
+      roughness: 0.13,
+      envMapIntensity: 1.45,
+      side: double,
+    }),
+    wheelBlack: new THREE.MeshPhysicalMaterial({
+      color: 0x0b0c0e,
+      metalness: 0.5,
+      roughness: 0.21,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.1,
+      side: double,
+    }),
+    rimInner: new THREE.MeshStandardMaterial({
+      color: 0x51565b,
+      metalness: 0.88,
+      roughness: 0.38,
+      envMapIntensity: 0.9,
+      side: double,
+    }),
+
+    // Blacks and rubbers.
+    glossBlack: new THREE.MeshPhysicalMaterial({
+      color: 0x050607,
+      metalness: 0.25,
+      roughness: 0.07,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 1.45,
+      side: double,
+    }),
+    matteBlack: new THREE.MeshStandardMaterial({
+      color: 0x111315,
+      metalness: 0.05,
+      roughness: 0.72,
+      envMapIntensity: 0.5,
+      side: double,
+    }),
+    rubberTrim: new THREE.MeshStandardMaterial({
+      color: 0x0b0c0d,
+      metalness: 0.0,
+      roughness: 0.85,
+      envMapIntensity: 0.35,
+      side: double,
+    }),
+    tire: new THREE.MeshStandardMaterial({
+      map: tireTextures.map,
+      bumpMap: tireTextures.bumpMap,
+      bumpScale: 0.018,
+      color: 0xffffff,
+      metalness: 0.0,
+      roughness: 0.82,
+      envMapIntensity: 0.38,
+      side: double,
+    }),
+    brakeDisc: new THREE.MeshStandardMaterial({
+      color: 0x9da2a6,
+      metalness: 0.9,
+      roughness: 0.34,
+      bumpMap: brushed,
+      bumpScale: 0.006,
+      envMapIntensity: 1.15,
+      side: double,
+    }),
+    brakeHat: new THREE.MeshStandardMaterial({
+      color: 0x22262a,
+      metalness: 0.8,
+      roughness: 0.42,
+      envMapIntensity: 0.8,
+      side: double,
+    }),
+    caliper: new THREE.MeshPhysicalMaterial({
+      color: 0x9c2c21,
+      metalness: 0.35,
+      roughness: 0.34,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 0.9,
+      side: double,
+    }),
+
+    // Glass and transparent covers.
+    glassSide: new THREE.MeshPhysicalMaterial({
+      color: 0x22343d,
+      metalness: 0.0,
+      roughness: 0.025,
+      transparent: true,
+      opacity: 0.24,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      envMapIntensity: 2.35,
+      side: double,
+      depthWrite: false,
+    }),
+    glassWindshield: new THREE.MeshPhysicalMaterial({
+      color: 0x1d2e36,
+      metalness: 0.0,
+      roughness: 0.025,
+      transparent: true,
+      opacity: 0.17,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      envMapIntensity: 2.35,
+      side: double,
+      depthWrite: false,
+    }),
+    glassRoof: new THREE.MeshPhysicalMaterial({
+      color: 0x102028,
+      metalness: 0.0,
+      roughness: 0.03,
+      transparent: true,
+      opacity: 0.44,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.4,
+      side: double,
+      depthWrite: false,
+    }),
+    lensClear: new THREE.MeshPhysicalMaterial({
+      color: 0xe2edf3,
+      metalness: 0.0,
+      roughness: 0.02,
+      transparent: true,
+      opacity: 0.19,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.01,
+      envMapIntensity: 2.6,
+      side: double,
+      depthWrite: false,
+    }),
+    lensRed: new THREE.MeshPhysicalMaterial({
+      color: 0x7c0b12,
+      metalness: 0.0,
+      roughness: 0.035,
+      transparent: true,
+      opacity: 0.46,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      envMapIntensity: 2.2,
+      side: double,
+      depthWrite: false,
+    }),
+    lensAmber: new THREE.MeshPhysicalMaterial({
+      color: 0xb85b08,
+      metalness: 0.0,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.5,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.0,
+      side: double,
+      depthWrite: false,
+    }),
+    mirrorGlass: new THREE.MeshStandardMaterial({
+      color: 0xbfd0d8,
+      metalness: 1.0,
+      roughness: 0.03,
+      envMapIntensity: 2.2,
+      side: double,
+    }),
+    grilleMesh: new THREE.MeshStandardMaterial({
+      map: grilleTex,
+      bumpMap: grilleTex,
+      bumpScale: 0.02,
+      metalness: 0.55,
+      roughness: 0.36,
+      envMapIntensity: 0.9,
+      side: double,
+    }),
+
+    // Emissive elements (intensity is animated by the light controls).
+    drl: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xd9efff,
+      emissiveIntensity: 4.2,
+      roughness: 0.18,
+      metalness: 0.0,
+      side: double,
+    }),
+    projector: new THREE.MeshStandardMaterial({
+      color: 0xf2f8ff,
+      emissive: 0xcfe8ff,
+      emissiveIntensity: 4.0,
+      roughness: 0.12,
+      metalness: 0.0,
+      side: double,
+    }),
+    tailLed: new THREE.MeshStandardMaterial({
+      color: 0xff4b3b,
+      emissive: 0xff1c0e,
+      emissiveIntensity: 3.6,
+      roughness: 0.24,
+      metalness: 0.0,
+      side: double,
+    }),
+    tailLedDim: new THREE.MeshStandardMaterial({
+      color: 0x7c1510,
+      emissive: 0xff2a12,
+      emissiveIntensity: 1.15,
+      roughness: 0.28,
+      metalness: 0.0,
+      side: double,
+    }),
+    amberLed: new THREE.MeshStandardMaterial({
+      color: 0xffb469,
+      emissive: 0xff8a24,
+      emissiveIntensity: 0.8,
+      roughness: 0.25,
+      metalness: 0.0,
+      side: double,
+    }),
+    ambient: new THREE.MeshStandardMaterial({
+      color: 0xb2e5ff,
+      emissive: 0x8ad5ff,
+      emissiveIntensity: 1.5,
+      roughness: 0.4,
+      metalness: 0.0,
+    }),
+    stopLamp: new THREE.MeshStandardMaterial({
+      color: 0xff5a48,
+      emissive: 0xff1a0c,
+      emissiveIntensity: 0.0,
+      roughness: 0.3,
+      metalness: 0.0,
+      side: double,
+    }),
+    whiteGlow: new THREE.SpriteMaterial({
+      map: glowWhite,
+      color: 0xd8edff,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    redGlow: new THREE.SpriteMaterial({
+      map: glowRed,
+      color: 0xff2a12,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    amberGlow: new THREE.SpriteMaterial({
+      map: glowAmber,
+      color: 0xffad55,
+      transparent: true,
+      opacity: 0.25,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+
+    // Interior.
+    leather: new THREE.MeshPhysicalMaterial({
+      color: 0x26292d,
+      metalness: 0.0,
+      roughness: 0.56,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.55,
+      bumpMap: leatherGrain,
+      bumpScale: 0.012,
+      envMapIntensity: 0.55,
+      side: double,
+    }),
+    leatherInsert: new THREE.MeshPhysicalMaterial({
+      color: 0x4b5056,
+      metalness: 0.0,
+      roughness: 0.64,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.65,
+      bumpMap: leatherBump,
+      bumpScale: 0.02,
+      envMapIntensity: 0.5,
+      side: double,
+    }),
+    stitch: new THREE.MeshStandardMaterial({
+      color: 0xb2b7bb,
+      roughness: 0.7,
+      metalness: 0.05,
+    }),
+    interiorPlastic: new THREE.MeshStandardMaterial({
+      color: 0x1b1e22,
+      metalness: 0.0,
+      roughness: 0.68,
+      envMapIntensity: 0.4,
+      side: double,
+    }),
+    interiorSoft: new THREE.MeshStandardMaterial({
+      color: 0x2b2f34,
+      metalness: 0.0,
+      roughness: 0.74,
+      envMapIntensity: 0.4,
+      side: double,
+    }),
+    headliner: new THREE.MeshStandardMaterial({
+      color: 0x42464b,
+      metalness: 0.0,
+      roughness: 0.92,
+      bumpMap: leatherGrain,
+      bumpScale: 0.01,
+      envMapIntensity: 0.28,
+      side: double,
+    }),
+    carpet: new THREE.MeshStandardMaterial({
+      color: 0x15181b,
+      metalness: 0.0,
+      roughness: 0.96,
+      envMapIntensity: 0.22,
+      side: double,
+    }),
+    aluminumTrim: new THREE.MeshStandardMaterial({
+      color: 0xb4bac0,
+      metalness: 0.92,
+      roughness: 0.28,
+      bumpMap: brushed,
+      bumpScale: 0.01,
+      envMapIntensity: 1.1,
+      side: double,
+    }),
+    pianoBlack: new THREE.MeshPhysicalMaterial({
+      color: 0x06080a,
+      metalness: 0.15,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.2,
+      side: double,
+    }),
+    screen: new THREE.MeshStandardMaterial({
+      map: screenTex,
+      emissiveMap: screenTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.95,
+      roughness: 0.18,
+      metalness: 0.0,
+    }),
+    cluster: new THREE.MeshStandardMaterial({
+      map: clusterTex,
+      emissiveMap: clusterTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.0,
+    }),
+    seatBelt: new THREE.MeshStandardMaterial({
+      color: 0x25282c,
+      roughness: 0.8,
+      metalness: 0.0,
+      side: double,
+    }),
+    plate: new THREE.MeshStandardMaterial({
+      map: plateTex,
+      roughness: 0.36,
+      metalness: 0.25,
+      envMapIntensity: 0.8,
+    }),
+    wheelCap: new THREE.MeshStandardMaterial({
+      map: capTex,
+      roughness: 0.28,
+      metalness: 0.65,
+      envMapIntensity: 1.0,
+    }),
+  };
+
+  // Tame baked map tint contribution for dark silicone / rubber parts.
+  tireTextures.map.colorSpace = THREE.SRGBColorSpace;
+
+  return mats;
+}

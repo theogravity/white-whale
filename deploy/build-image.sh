@@ -158,8 +158,8 @@ names=("$tag")
 if [[ ${LATEST:-0} == 1 ]]; then names+=("${MOVING_TAGS[@]}"); fi
 tags=(-t "$tag")
 # The image is labelled with HEAD's revision: name what it carries that HEAD does not (build.rs compiles every
-# native/*.cu, tracked or not). A warning only (tag rule in the header).
-dirty=$(git status --porcelain 2>/dev/null | cut -c4- | awk 'NR <= 20' | paste -sd' ' -) || dirty=""
+# native/*.cu, tracked or not). A warning only (tag rule in the header). showcase/ (sample apps) is not in the image.
+dirty=$(git status --porcelain -- . ':!showcase' 2>/dev/null | cut -c4- | awk 'NR <= 20' | paste -sd' ' -) || dirty=""
 [[ -z $dirty ]] || echo "build-image: warning: uncommitted changes or untracked files (the image is labelled" \
     "revision $rev): $dirty" >&2
 recipe=${WW_RECIPE_DIR:-${WW_MODEL_DIR:-/mnt/models/dsv41-flash-1214-exl3}/recipe}

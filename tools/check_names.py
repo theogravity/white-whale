@@ -46,7 +46,8 @@ ALLOW = {
 
 
 def tree_files(root: Path) -> list[str]:
-    r = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard"],
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", ".",
+                        ":!showcase"],  # sample apps, not part of the build
                        capture_output=True, text=True, check=True)
     return sorted(set(r.stdout.split()))
 

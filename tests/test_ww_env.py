@@ -146,7 +146,7 @@ class Rename(unittest.TestCase):
 
 
 class Sources(unittest.TestCase):
-    HISTORICAL = ("benchmarks/reports/", "benchmarks/results/")
+    HISTORICAL = ("benchmarks/reports/", "benchmarks/results/", "showcase/")  # showcase: sample apps
 
     def files(self, *suffixes):
         out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard"],

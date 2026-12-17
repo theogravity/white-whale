@@ -12,8 +12,11 @@
 name: ci
 
 on:
+  # showcase/ (sample apps written with the engine) is not part of the build: a change there alone runs nothing
   push:
+    paths-ignore: ["showcase/**"]
   pull_request:
+    paths-ignore: ["showcase/**"]
   workflow_call:
     inputs:
       ref:
@@ -48,8 +51,8 @@ jobs:
         run: |
           bad=0
           while IFS= read -r f; do bash -n "$f" || { echo "::error file=$f::bash -n failed"; bad=1; }; done \
-            < <(git ls-files '*.sh')
-          echo "$(git ls-files '*.sh' | wc -l) scripts checked"
+            < <(git ls-files '*.sh' ':!showcase')
+          echo "$(git ls-files '*.sh' ':!showcase' | wc -l) scripts checked"
           exit $bad
       - name: Docs checks
         run: |
