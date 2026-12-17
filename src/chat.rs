@@ -746,10 +746,18 @@ fn responses_content(v: &Value, field: &str) -> Result<Value> {
     Ok(Value::Array(blocks))
 }
 
+/// `responses_request_with` with vision on (tests).
+#[cfg(test)]
+pub fn responses_request(req: &Value) -> Result<Value> {
+    responses_request_with(req, true)
+}
+
 /// Convert an OpenAI Responses request into the chat-completions form the
 /// renderer reads. Responses-only settings that need state (`previous_response_id`,
-/// `item_reference`) are refused; the server stores nothing.
-pub fn responses_request(req: &Value) -> Result<Value> {
+/// `item_reference`) are refused; the server stores nothing. `vision` (`WW_VISION`): an
+/// assistant message's `input_image` parts stay image blocks, in place among its text (as on the
+/// other wires); off, the assistant turn is joined text with the text placeholder, as before.
+pub fn responses_request_with(req: &Value, vision: bool) -> Result<Value> {
     ensure!(
         req["previous_response_id"].is_null(),
         "previous_response_id is not supported: this server stores no responses; send the full \
@@ -807,10 +815,25 @@ pub fn responses_request(req: &Value) -> Result<Value> {
     }
     // Consecutive reasoning, assistant message and function_call items form one
     // assistant turn; reasoning folds into that turn's reasoning.
-    let mut turn: Option<(String, Vec<String>, Vec<Value>)> = None;
-    fn flush(messages: &mut Vec<Value>, turn: &mut Option<(String, Vec<String>, Vec<Value>)>) {
+    // Each assistant message's content: joined text, or chat blocks when it holds an image.
+    let mut turn: Option<(String, Vec<Value>, Vec<Value>)> = None;
+    fn flush(messages: &mut Vec<Value>, turn: &mut Option<(String, Vec<Value>, Vec<Value>)>) {
         if let Some((reason, texts, calls)) = turn.take() {
-            let mut msg = json!({"role":"assistant","content":texts.join("\n\n")});
+            let content = if texts.iter().all(Value::is_string) {
+                json!(texts.iter().map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join("\n\n"))
+            } else {
+                // Each message's blocks in order; a text-only message is one text block. The
+                // renderer joins blocks with "\n\n", as the strings are joined above.
+                let mut blocks = vec![];
+                for t in texts {
+                    match t {
+                        Value::Array(b) => blocks.extend(b),
+                        other => blocks.push(json!({"type":"text","text":other})),
+                    }
+                }
+                Value::Array(blocks)
+            };
+            let mut msg = json!({"role":"assistant","content":content});
             if !reason.is_empty() {
                 msg["reasoning_content"] = json!(reason);
             }
@@ -833,8 +856,12 @@ pub fn responses_request(req: &Value) -> Result<Value> {
                     "message" => {
                         let role = string(&item["role"], "role")?;
                         if role == "assistant" {
-                            let text = responses_text(&item["content"], "content")?;
-                            turn.get_or_insert_default().1.push(text);
+                            let content = if vision {
+                                responses_content(&item["content"], "content")?
+                            } else {
+                                Value::String(responses_text(&item["content"], "content")?)
+                            };
+                            turn.get_or_insert_default().1.push(content);
                         } else {
                             ensure!(
                                 matches!(role, "user" | "system" | "developer"),

@@ -168,13 +168,17 @@ fn intake_counts_from_the_header_and_names_the_failing_image() {
     let decoded = intake(&blocks, &Policy::default(), false).unwrap();
     for (c, d) in counted.iter().zip(&decoded) {
         assert_eq!(c.plan(), d.plan());
-        assert!(matches!(d, Intaken::Decoded(p) if p.patches.len() == p.plan.patches() * super::super::plan::PATCH_FEATURES));
+        let Intaken::Loaded(src) = d else { panic!("not loaded") };
+        assert!(!src.decoded(), "intake decodes no pixel");
+        let p = src.preprocessed().unwrap();
+        assert_eq!(p.patches.len(), p.plan.patches() * super::super::plan::PATCH_FEATURES);
     }
     // The pixel cap holds in count mode too (from the header).
     let capped = Policy { max_pixels: 99_999, ..Policy::default() };
     let e = format!("{:#}", intake(&blocks, &capped, true).err().unwrap());
     assert!(e.starts_with("image 2: ") && e.contains("WW_IMAGE_MAX_PIXELS"), "{e}");
     let e = format!("{:#}", intake(&[good.clone(), openai("data:image/png;base64,AAAA"), openai("x")], &Policy::default(), false).err().unwrap());
+    assert!(e.contains("unrecognised image format"), "{e}");
     assert!(e.starts_with("image 2: "), "{e}");
     let few = Policy { max_per_request: 1, ..Policy::default() };
     let e = format!("{:#}", intake(&blocks, &few, false).err().unwrap());
@@ -203,4 +207,40 @@ fn placeholders_expand_into_spans_in_order() {
     assert_eq!((out2, spans2.len()), (out, 0));
     let e = expand(vec![IMAGE_TOKEN_ID], &images).err().unwrap().to_string();
     assert!(e.contains("1 image placeholders for 2 images"), "{e}");
+}
+
+/// The lazy decode: intake reads headers only; `preprocessed` decodes once across concurrent
+/// callers and equals `preprocess`; a broken body behind a good header fails at decode, cached.
+#[test]
+fn image_sources_decode_lazily_and_once() {
+    let bytes = fixture("inputs/corn.jpeg");
+    let images = intake(&[openai(&data_url(&bytes))], &Policy::default(), false).unwrap();
+    let Intaken::Loaded(src) = &images[0] else { panic!("not loaded") };
+    assert!(!src.decoded());
+    let (_, spans) = expand(vec![IMAGE_TOKEN_ID], &images).unwrap();
+    assert!(!spans[0].source.decoded(), "expand reads only the plan");
+    let before = stats::stats(true).decode_ms_total;
+    let ptrs: Vec<usize> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..8).map(|_| s.spawn(|| src.preprocessed().unwrap() as *const Preprocessed as usize)).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(ptrs.windows(2).all(|w| w[0] == w[1]), "one cached decode");
+    let want = preprocess(&bytes, DEFAULT_MAX_PIXELS).unwrap();
+    let got = src.preprocessed().unwrap();
+    assert_eq!((got.plan, &got.patches, got.digest), (want.plan, &want.patches, want.digest));
+    assert_eq!(src.digest, want.digest);
+    assert!(stats::stats(true).decode_ms_total > before);
+    // prefetch after the decode is a no-op; on a fresh source it decodes in the background once.
+    src.prefetch();
+    let fresh = Arc::new(ImageSource::new(bytes.clone(), DEFAULT_MAX_PIXELS).unwrap());
+    fresh.prefetch();
+    fresh.prefetch();
+    let _ = fresh.preprocessed().unwrap();
+    assert!(fresh.decoded());
+    // A valid PNG header with a truncated body: intake accepts it, the decode fails (and stays failed).
+    let mut png = png();
+    png.truncate(png.len() / 2);
+    let broken = ImageSource::new(png, DEFAULT_MAX_PIXELS).unwrap();
+    let e1 = broken.preprocessed().err().unwrap().to_string();
+    assert_eq!(broken.preprocessed().err().unwrap().to_string(), e1);
 }

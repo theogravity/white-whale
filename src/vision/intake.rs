@@ -318,7 +318,67 @@ pub struct ImageSpan {
     #[allow(dead_code)] // read by the model path (vision phase V3)
     pub digest: [u8; 32],
     #[allow(dead_code)] // read by the model path (vision phase V3)
-    pub source: Arc<Preprocessed>,
+    pub source: Arc<ImageSource>,
+}
+
+/// One image's bytes with its plan and digest; the pixels are decoded lazily, at most once
+/// (design note §5 amendment: a resent history must not decode images whose KV the prefix tier
+/// already holds). The model path calls `prefetch` at admission for spans the restore does not
+/// cover and `preprocessed` when a chunk embeds the span.
+pub struct ImageSource {
+    pub bytes: Vec<u8>,
+    pub plan: ImagePlan,
+    /// SHA-256 of `bytes`.
+    pub digest: [u8; 32],
+    /// `WW_IMAGE_MAX_PIXELS` at intake.
+    pub max_pixels: u64,
+    cell: std::sync::OnceLock<Result<Preprocessed, String>>,
+    prefetching: AtomicBool,
+}
+
+impl ImageSource {
+    /// From the raw bytes: header-only size, plan and digest (no pixel decode).
+    pub fn new(bytes: Vec<u8>, max_pixels: u64) -> Result<Self> {
+        let (w, h) = dimensions(&bytes, max_pixels)?;
+        let plan = plan(w, h)?;
+        let digest = <sha2::Sha256 as sha2::Digest>::digest(&bytes).into();
+        Ok(Self { bytes, plan, digest, max_pixels, cell: Default::default(), prefetching: AtomicBool::new(false) })
+    }
+
+    /// The decoded patches: decoded on the first call (concurrent callers wait for that one
+    /// decode), cached afterwards, the error included.
+    pub fn preprocessed(&self) -> Result<&Preprocessed> {
+        self.cell
+            .get_or_init(|| {
+                let started = Instant::now();
+                let out = preprocess(&self.bytes, self.max_pixels).map_err(|e| format!("{e:#}"));
+                stats::decoded(started.elapsed());
+                if out.is_err() {
+                    stats::failed(false);
+                }
+                out
+            })
+            .as_ref()
+            .map_err(|e| anyhow!("{e}"))
+    }
+
+    /// Start the decode on the rayon pool unless it has started or finished (idempotent).
+    #[allow(dead_code)] // called at admission by the model path (vision phase V3)
+    pub fn prefetch(self: &Arc<Self>) {
+        if self.cell.get().is_some() || self.prefetching.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let me = self.clone();
+        rayon::spawn(move || {
+            let _ = me.preprocessed();
+        });
+    }
+
+    /// The decode has run (tests).
+    #[cfg(test)]
+    pub fn decoded(&self) -> bool {
+        self.cell.get().is_some()
+    }
 }
 
 impl std::fmt::Debug for ImageSpan {
@@ -327,25 +387,25 @@ impl std::fmt::Debug for ImageSpan {
     }
 }
 
-/// A request's image after intake: the grid only (token counting) or the decoded patches.
+/// A request's image after intake: the grid only (token counting) or the bytes with a lazy decode.
 pub enum Intaken {
     Counted(ImagePlan),
-    Decoded(Arc<Preprocessed>),
+    Loaded(Arc<ImageSource>),
 }
 
 impl Intaken {
     pub fn plan(&self) -> &ImagePlan {
         match self {
             Self::Counted(p) => p,
-            Self::Decoded(p) => &p.plan,
+            Self::Loaded(s) => &s.plan,
         }
     }
 }
 
 /// Every image block of a request, in prompt order: the per-request limit first, then the bytes
-/// (URL fetches up to `FETCH_THREADS` at once), then the header (`count`: grid only, no pixel
-/// decode) or the full preprocessing on the rayon pool. An error names the first failing image
-/// (1-based, prompt order) and the reason.
+/// (URL fetches up to `FETCH_THREADS` at once), then the header: size, plan and digest. No pixel is
+/// decoded here (`ImageSource::preprocessed` does it later); `count` keeps only the plan. An error
+/// names the first failing image (1-based, prompt order) and the reason.
 pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Intaken>> {
     if blocks.len() > policy.max_per_request {
         bail!(
@@ -357,7 +417,6 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
     if blocks.is_empty() {
         return Ok(vec![]);
     }
-    let started = Instant::now();
     let mut loaded: Vec<Option<Result<Vec<u8>>>> = (0..blocks.len()).map(|_| None).collect();
     for (chunk, out) in blocks.chunks(FETCH_THREADS).zip(loaded.chunks_mut(FETCH_THREADS)) {
         std::thread::scope(|s| {
@@ -375,11 +434,10 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
                 let (w, h) = dimensions(&bytes, policy.max_pixels)?;
                 Ok(Intaken::Counted(plan(w, h)?))
             } else {
-                Ok(Intaken::Decoded(Arc::new(preprocess(&bytes, policy.max_pixels)?)))
+                Ok(Intaken::Loaded(Arc::new(ImageSource::new(bytes, policy.max_pixels)?)))
             }
         })
         .collect();
-    stats::decoded(started.elapsed());
     let mut out = Vec::with_capacity(results.len());
     let mut first: Option<anyhow::Error> = None;
     for (i, r) in results.into_iter().enumerate() {
@@ -398,7 +456,8 @@ pub fn intake(blocks: &[Value], policy: &Policy, count: bool) -> Result<Vec<Inta
 }
 
 /// Replace each placeholder id (`IMAGE_TOKEN_ID`) of the encoded prompt by its span: `plan.tokens()`
-/// copies of the id. Returns the expanded ids and, for decoded images, the spans. The number of
+/// copies of the id. Returns the expanded ids and, for loaded images, the spans; only the plans are
+/// read (no pixel is decoded). The number of
 /// placeholders must equal the number of images (ordinary text never encodes to the id).
 pub fn expand(ids: Vec<u32>, images: &[Intaken]) -> Result<(Vec<u32>, Vec<ImageSpan>)> {
     let found = ids.iter().filter(|&&t| t == IMAGE_TOKEN_ID).count();
@@ -418,8 +477,8 @@ pub fn expand(ids: Vec<u32>, images: &[Intaken]) -> Result<(Vec<u32>, Vec<ImageS
         let image = next.next().expect("counted above");
         let (start, len) = (out.len(), image.plan().tokens());
         out.resize(start + len, IMAGE_TOKEN_ID);
-        if let Intaken::Decoded(p) = image {
-            spans.push(ImageSpan { start, len, plan: p.plan, digest: p.digest, source: p.clone() });
+        if let Intaken::Loaded(src) = image {
+            spans.push(ImageSpan { start, len, plan: src.plan, digest: src.digest, source: src.clone() });
         }
     }
     Ok((out, spans))
@@ -442,11 +501,11 @@ pub mod stats {
         /// Images of admitted (non-counting) requests, and the prompt positions their spans took.
         pub images: u64,
         pub image_tokens: u64,
-        /// Images refused or undecodable (counting requests included).
+        /// Images refused or undecodable (counting requests included; a lazy decode failure counts once).
         pub failures: u64,
         /// Of those, refused by the source policy (URL fetch off, domain list, `file://`, `file_id`).
         pub url_refused: u64,
-        /// Wall time of intake (load and decode or header read) summed over requests, ms.
+        /// Wall time of the pixel decodes that ran (`ImageSource::preprocessed`), summed, ms.
         pub decode_ms_total: f64,
     }
 

@@ -466,7 +466,7 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
     };
     let dropped = chat::screen_tools(&mut req, wire.tools(), config.drop_unsupported_tools)?;
     if wire == Wire::Responses {
-        req = chat::responses_request(&req)?;
+        req = chat::responses_request_with(&req, config.vision.enabled)?;
     }
     // Reasoning style (API.md "Reasoning style"): the request's field, else WW_THINK_STYLE;
     // validated even when the request does not think, applied only when it does.

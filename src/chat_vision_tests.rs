@@ -176,3 +176,29 @@ fn one_control_segment_per_image() {
     assert_eq!((controls, p.images().len()), (2, 2));
     assert!(p.0.iter().all(|(s, c)| *c || !s.contains(MARK)));
 }
+
+/// An `input_image` in a Responses assistant message is an image in place among the turn's text, as
+/// on the other wires (the `image_in_assistant_history` golden); vision off keeps the text placeholder.
+#[test]
+fn responses_assistant_images_render_as_the_reference() {
+    let case = golden("image_in_assistant_history");
+    let m = case["request"]["messages"].as_array().unwrap();
+    let parts = |content: &Value, text_type: &str| -> Value {
+        json!(content.as_array().unwrap().iter().map(|b| match b["type"].as_str() {
+            Some("image_url") => json!({"type":"input_image","image_url":url_of(b)}),
+            Some("image") => json!({"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="}),
+            _ => json!({"type":text_type,"text":b["text"]}),
+        }).collect::<Vec<_>>())
+    };
+    let req = json!({"model":"m","thinking":{"type":"disabled"},"input":[
+        {"type":"message","role":"user","content":m[0]["content"]},
+        {"type":"message","role":"assistant","content":parts(&m[1]["content"], "output_text")},
+        {"type":"message","role":"user","content":parts(&m[2]["content"], "input_text")}]});
+    let chat = responses_request_with(&req, true).unwrap();
+    let p = render_vision(&chat, true).unwrap();
+    assert_eq!(p.0, segments(&case));
+    assert_eq!(p.images().len(), 2);
+    let off = render_vision(&responses_request_with(&req, false).unwrap(), false).unwrap();
+    let text: String = off.0.iter().map(|(s, _)| s.as_str()).collect();
+    assert!(text.contains(&format!("Here is <｜ref｜>one<｜/ref｜>:\n\n{IMAGE_PLACEHOLDER}\n\nDone.")), "{text}");
+}
