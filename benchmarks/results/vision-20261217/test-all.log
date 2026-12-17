@@ -1,0 +1,26 @@
+== bash-syntax            PASS (1 s)
+== py-compile             PASS (0 s)
+== env-prefix             PASS (11 s)
+== names                  PASS (4 s)
+== configuration-md       PASS (1 s)
+== python-unittest        PASS (172 s)
+== cargo-release          PASS (61 s)
+== cargo-release-features PASS (63 s)
+== warm-bracket-dry       PASS (0 s)
+== warm-bracket-mock      PASS (4 s)
+== cargo-debug            PASS (179 s)
+
+Summary (logs: /tmp/ww-test-all.xnVV6Y)
+  PASS bash-syntax              1 s
+  PASS py-compile               0 s
+  PASS env-prefix               11 s
+  PASS names                    4 s
+  PASS configuration-md         1 s
+  PASS python-unittest          172 s; Ran 582 tests in 171.299s;OK (skipped=25)
+  PASS cargo-release            61 s; 1004 passed, 0 failed, 132 ignored;6 passed, 0 failed, 0 ignored;14 passed, 0 failed, 1 ignored;9 passed, 0 failed, 0 ignored
+  PASS cargo-release-features   63 s; 1018 passed, 0 failed, 141 ignored;6 passed, 0 failed, 0 ignored;14 passed, 0 failed, 1 ignored;9 passed, 0 failed, 0 ignored
+  PASS warm-bracket-dry         0 s
+  PASS warm-bracket-mock        4 s
+  PASS cargo-debug              179 s; 1004 passed, 0 failed, 132 ignored;6 passed, 0 failed, 0 ignored;14 passed, 0 failed, 1 ignored;9 passed, 0 failed, 0 ignored
+test_all: all steps passed
+exit 0

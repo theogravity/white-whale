@@ -1,0 +1,184 @@
+# Trimmed copy of /tmp/ww-vision-gpu-v2b.log (rustc warnings and Compiling lines removed)
+ww_build: 23:28:51 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:29:52 waiting 1 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:30:27 starting after 96 s of waiting
+ww_build: 23:30:27 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/llm/ww-v3); cleaning this workspace's own packages (dependencies stay)
+ww_build: 23:30:27 running in scope ww-build-2698600-1797492531.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+ww_build: 23:31:10 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:31:12 starting after 2 s of waiting
+ww_build: 23:31:12 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 23:31:12 running in scope ww-build-2731876-1797492670.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+ww_build: 23:31:16 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:32:17 waiting 1 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:32:32 starting after 76 s of waiting
+ww_build: 23:32:32 shared target /home/theo/.cache/white-whale-target: clean (last build from /home/theo/llm/ww-v3); cleaning this workspace's own packages (dependencies stay)
+ww_build: 23:32:32 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 23:32:32 running in scope ww-build-2733134-1797492676.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+ww_build: 23:32:55 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:32:57 starting after 2 s of waiting
+ww_build: 23:32:57 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 23:32:57 running in scope ww-build-2755332-1797492775.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+ww_build: 23:33:01 waiting 0 min: another build uses the target directory /home/theo/.cache/white-whale-target
+ww_build: 23:33:03 starting after 2 s of waiting
+ww_build: 23:33:03 test run: compiling first (frozen in windows), then the tests unfrozen once no GPU session is in progress (WW_BUILD_NO_FREEZE_TESTS=1)
+ww_build: 23:33:03 running in scope ww-build-2756502-1797492781.scope (MemoryHigh 24G, MemoryMax 32G) target /home/theo/.cache/white-whale-target
+running 50 tests
+test api::vision_tests::a_failed_image_is_substituted_and_relayed_as_a_warning ... request error id=req_6b239056000001 phase=request class=image: invalid_image_url at messages[0].content[1] substituted: image 2: unsupported image URL ftp://substituted-line-test.invalid/a.png: send a data: URL, an http(s) URL or a file:// URL under WW_IMAGE_LOCAL_PATH
+request error id=req_6b239056000002 phase=request class=image: invalid_image_url at messages[0].content[1] substituted: image 2: unsupported image URL ftp://substituted-line-test.invalid/a.png: send a data: URL, an http(s) URL or a file:// URL under WW_IMAGE_LOCAL_PATH
+request error id=req_6b239056000003 phase=request class=image: invalid_image_url at input[0].content[1] substituted: image 2: unsupported image URL ftp://substituted-line-test.invalid/a.png: send a data: URL, an http(s) URL or a file:// URL under WW_IMAGE_LOCAL_PATH
+request error id=req_6b239056000004 phase=request class=image: invalid_image_url at messages[0].content[1] substituted: image 2: unsupported image URL ftp://substituted-line-test.invalid/a.png: send a data: URL, an http(s) URL or a file:// URL under WW_IMAGE_LOCAL_PATH
+ok
+test api::vision_tests::count_tokens_counts_the_image_span ... request error id=req_6b239056000007 phase=request class=image: invalid_image_format at messages[0].content[1] substituted: image 1: unsupported or unrecognised image format
+ok
+test api::vision_tests::http_images_are_fetched_and_the_switch_refuses_them ... request error id=req_6b23905600000b phase=request class=image: invalid_image_url at messages[0].content[1] substituted: image 1: http(s) image URLs are refused on this server (WW_IMAGE_URL_FETCH=0); send a data: URL
+request error id=req_6b23905600000d phase=request class=image: invalid_image_url at messages[0].content[1] substituted: image 1: http(s) image URLs are refused on this server (WW_IMAGE_URL_FETCH=0); send a data: URL
+request error id=req_6b23905600000f phase=request class=image: invalid_image_url at input[0].content[1] substituted: image 1: http(s) image URLs are refused on this server (WW_IMAGE_URL_FETCH=0); send a data: URL
+ok
+test api::vision_tests::image_spans_reach_the_engine_on_every_wire ... ok
+test api::vision_tests::metrics_report_the_vision_block ... ok
+test api::vision_tests::reject_mode_answers_400_with_the_code_and_the_path ... request error id=req_6b239056000017 phase=request class=image: invalid_image_format at messages[0].content[1] rejected: image 2: unsupported or unrecognised image format
+request error id=- phase=request class=bad_request: image 2: unsupported or unrecognised image format
+request error id=req_6b239056000018 phase=request class=image: invalid_image_format at messages[0].content[1] rejected: image 2: unsupported or unrecognised image format
+request error id=- phase=request class=bad_request: image 2: unsupported or unrecognised image format
+request error id=req_6b239056000019 phase=request class=image: invalid_image_format at input[0].content[1] rejected: image 2: unsupported or unrecognised image format
+request error id=- phase=request class=bad_request: image 2: unsupported or unrecognised image format
+request error id=req_6b23905600001a phase=request class=image: image_too_large at messages[0].content[0] rejected: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=- phase=request class=bad_request: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=req_6b23905600001b phase=request class=image: image_too_large at messages[0].content[0] rejected: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=- phase=request class=bad_request: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=req_6b23905600001c phase=request class=image: image_too_large at input[0].content[0] rejected: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=- phase=request class=bad_request: image 1: the image is 257x190 (48830 pixels), over the limit of 100 pixels (WW_IMAGE_MAX_PIXELS)
+request error id=req_6b23905600001d phase=request class=image: invalid_image_url at messages[0].content[1] rejected: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+request error id=- phase=request class=bad_request: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+request error id=req_6b23905600001e phase=request class=image: invalid_image_url at messages[0].content[1] rejected: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+request error id=- phase=request class=bad_request: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+request error id=req_6b23905600001f phase=request class=image: invalid_image_url at input[0].content[1] rejected: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+request error id=- phase=request class=bad_request: image 2: file:// image URLs are refused on this server (WW_IMAGE_LOCAL_PATH is unset)
+ok
+test api::vision_tests::request_level_image_errors_are_400_in_both_modes ... request error id=req_6b239056000020 phase=request class=image: too_many_images at messages rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000021 phase=request class=image: too_many_images at messages rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000022 phase=request class=image: too_many_images at input rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000023 phase=request class=image: invalid_image_placeholder at messages[0] rejected: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b239056000024 phase=request class=image: invalid_image_placeholder at messages[0] rejected: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b239056000025 phase=request class=image: invalid_image_placeholder at input[0] rejected: input[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: input[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b239056000026 phase=request class=image: too_many_images at messages rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000027 phase=request class=image: too_many_images at messages rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000028 phase=request class=image: too_many_images at input rejected: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=- phase=request class=bad_request: the request has 2 images, over the limit of 1 per request (WW_IMAGE_MAX_PER_REQUEST)
+request error id=req_6b239056000029 phase=request class=image: invalid_image_placeholder at messages[0] rejected: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b23905600002a phase=request class=image: invalid_image_placeholder at messages[0] rejected: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: messages[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b23905600002b phase=request class=image: invalid_image_placeholder at input[0] rejected: input[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=- phase=request class=bad_request: input[0] contains the image placeholder '<｜deepseek_image｜>': send images as image content blocks
+request error id=req_6b23905600002c phase=request class=image: invalid_image_url at input[0].content[0] rejected: image 1: input_image file_id is not supported: this server stores no files; send image_url
+request error id=- phase=request class=bad_request: image 1: input_image file_id is not supported: this server stores no files; send image_url
+ok
+test api::vision_tests::the_substituted_text_is_stable_across_requests ... ok
+test chat::tests::media_placeholders_reach_the_rendered_prompt_with_vision_off ... ok
+test chat::vision_tests::a_substituted_image_renders_as_a_text_block ... ok
+test chat::vision_tests::image_paths_name_the_block_as_sent ... ok
+test chat::vision_tests::literal_placeholder_text_is_refused_with_vision_on ... ok
+test chat::vision_tests::one_control_segment_per_image ... ok
+test chat::vision_tests::responses_assistant_images_render_as_the_reference ... ok
+test chat::vision_tests::tool_result_images_follow_call_order_on_every_wire ... ok
+test chat::vision_tests::two_interleaved_images_render_as_the_reference_on_every_wire ... ok
+test chat::vision_tests::vision_off_keeps_the_text_only_rendering ... ok
+test vision::decode::tests::alpha_composites_on_white_with_pillows_rounding ... ok
+test vision::decode::tests::one_pixel_and_solid_colour_are_exact ... ok
+test vision::decode::tests::patchify_reproduces_the_reference_patch_tensor ... ok
+test vision::decode::tests::preprocessing_matches_the_reference_goldens ... carrots: max 0.00000 mean 0.000000 within-2-levels 1.000000
+corn: max 0.00000 mean 0.000000 within-2-levels 1.000000
+rgba_partial: max 0.00000 mean 0.000000 within-2-levels 1.000000
+palette_transparent: max 0.00000 mean 0.000000 within-2-levels 1.000000
+one_pixel: max 0.00000 mean 0.000000 within-2-levels 1.000000
+wide_10000x10: max 0.00000 mean 0.000000 within-2-levels 1.000000
+solid: max 0.00000 mean 0.000000 within-2-levels 1.000000
+lossy_webp: max 0.00000 mean 0.000000 within-2-levels 1.000000
+two_frame_gif: max 0.00000 mean 0.000000 within-2-levels 1.000000
+exif_rotated_jpeg: max 0.00000 mean 0.000000 within-2-levels 1.000000
+ok
+test vision::decode::tests::the_bf16_table_is_the_references ... ok
+test vision::decode::tests::the_pixel_cap_applies_before_decoding ... ok
+test vision::decode::tests::unknown_and_broken_bytes_are_refused ... ok
+test vision::encoder::tests::bf16_packing_round_trips ... ok
+test vision::encoder::tests::cuda_vision_encoder_large_grids_smoke ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 71303168 bytes (68.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 71303168 bytes (68.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+3x12279 patches (4093 aligner rows): scratch peak 451.9 MiB (estimate 451.9), 3754 ms (with read-back)
+3x12279 patches (4093 aligner rows): scratch peak 451.9 MiB (estimate 451.9), 3674 ms (with read-back)
+189x189 patches (3969 aligner rows): scratch peak 440.7 MiB (estimate 440.7), 3264 ms (with read-back)
+189x189 patches (3969 aligner rows): scratch peak 440.7 MiB (estimate 440.7), 3259 ms (with read-back)
+ok
+test vision::encoder::tests::cuda_vision_encoder_matches_goldens ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+corn_544: 39x39 patches, 169 rows: min cosine 0.992034, mean cosine 0.999777, max abs 0.01465, mean abs 0.000454 (reference noise: min cosine 0.893831, mean cosine 0.998995, mean abs 0.000768), scratch peak 229.9 MiB, 25.9 ms (with read-back)
+grid_11x17: 11x17 patches, 24 rows: min cosine 0.989148, mean cosine 0.998864, max abs 0.02930, mean abs 0.001248 (reference noise: min cosine 0.992782, mean cosine 0.999078, mean abs 0.001168), scratch peak 195.1 MiB, 23.4 ms (with read-back)
+grid_11x17 ViT: min cosine 0.471146, mean cosine 0.996183, max abs 0.03906, mean abs 0.000570 (reference noise: min cosine 0.618590, mean cosine 0.997040, mean abs 0.000555)
+grid_2x3: 2x3 patches, 1 rows: min cosine 0.999913, mean cosine 0.999913, max abs 0.00391, mean abs 0.000755 (reference noise: min cosine 0.999957, mean cosine 0.999957, mean abs 0.000569), scratch peak 190.4 MiB, 18.2 ms (with read-back)
+grid_2x3 ViT: min cosine 0.999872, mean cosine 0.999884, max abs 0.00439, mean abs 0.000318 (reference noise: min cosine 0.999936, mean cosine 0.999940, mean abs 0.000230)
+grid_39x39: 39x39 patches, 169 rows: min cosine 0.981789, mean cosine 0.999466, max abs 0.02661, mean abs 0.000809 (reference noise: min cosine 0.971021, mean cosine 0.999399, mean abs 0.000774), scratch peak 229.9 MiB, 17.7 ms (with read-back)
+grid_73x72: 73x72 patches, 600 rows: min cosine 0.898021, mean cosine 0.997184, max abs 0.05652, mean abs 0.001638 (reference noise: min cosine 0.859749, mean cosine 0.993994, mean abs 0.002588), scratch peak 275.8 MiB, 101.0 ms (with read-back)
+grid_8x8: 8x8 patches, 9 rows: min cosine 0.998358, mean cosine 0.999411, max abs 0.00977, mean abs 0.001136 (reference noise: min cosine 0.997917, mean cosine 0.999119, mean abs 0.001542), scratch peak 191.9 MiB, 19.4 ms (with read-back)
+grid_8x8 ViT: min cosine 0.986265, mean cosine 0.999350, max abs 0.01636, mean abs 0.000723 (reference noise: min cosine 0.986432, mean cosine 0.998698, mean abs 0.000943)
+grid_92x91: 92x91 patches, 961 rows: min cosine 0.995572, mean cosine 0.999779, max abs 0.00903, mean abs 0.000459 (reference noise: min cosine 0.900056, mean cosine 0.999516, mean abs 0.000609), scratch peak 307.0 MiB, 210.8 ms (with read-back)
+ok
+test vision::encoder::tests::cuda_vision_encoder_scratch_stays_under_the_cap_and_is_released ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.3 s
+grid_92x91: tracked peak 307.0 MiB, pool + output after the encode 0.0 MiB, retained after trim 0.0 MiB
+ok
+test vision::encoder::tests::cuda_vision_encoder_streaming_is_deterministic_and_isolated ... decode MoE path: host dispatch (needs WW_GPU_DISPATCH=1 and WW_GPU_SLOT_TABLE=1 for the resident path)
+dense context: device=0 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+dense context: device=1 role=legacy cublasCreate took 67108864 bytes (64.0 MiB) of untracked VRAM, workspace cuBLAS default pool
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+ok
+test vision::encoder::tests::cuda_vision_merge_round_trips_rows_and_delimiters ... ok
+test vision::encoder::tests::layout_places_every_tensor_and_checks_shapes ... ok
+test vision::encoder::tests::merge_rows_follow_the_span_layout_across_chunks ... ok
+test vision::encoder::tests::overlap_covers_straddling_chunks ... ok
+test vision::encoder::tests::rope_table_follows_the_formula_and_the_reference ... ok
+test vision::encoder::tests::scratch_estimate_matches_the_measured_peaks ... ok
+test vision::encoder::tests::synthetic_inputs_match_the_goldens_generator ... ok
+test vision::encoder::tests::unfold_mapping_matches_a_padded_unfold ... ok
+test vision::encoder::tests::validate_rejects_inconsistent_images ... ok
+test vision::intake::tests::block_shapes_of_the_three_wires ... ok
+test vision::intake::tests::file_urls_resolve_only_under_the_local_path ... ok
+test vision::intake::tests::grid_settings_are_checked_at_boot ... ok
+test vision::intake::tests::http_urls_follow_the_fetch_switch_the_domain_list_and_redirects ... ok
+test vision::intake::tests::image_sources_decode_lazily_and_once ... ok
+test vision::intake::tests::insecure_tls_reaches_the_client_builder ... ok
+test vision::intake::tests::intake_counts_from_the_header_and_names_the_failing_image ... ok
+test vision::intake::tests::placeholders_expand_into_spans_in_order ... ok
+test vision::intake::tests::the_token_budget_reaches_intake_and_the_decode ... ok
+test vision::plan::tests::plan_matches_the_reference_grid_table ... ok
+test vision::plan::tests::plan_matches_the_reference_under_other_budgets ... ok
+test vision::plan::tests::slots_follow_the_reference_layout ... ok
+
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 1065 filtered out; finished in 27.19s
+
+exit 0

@@ -18,8 +18,9 @@ Each row of the table leads with the promoted flag or the change; the lines afte
 
 ## v1.3.0
 
-Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`) once tagged. Production image, workstation
-tag and live validation: to be filled at release (reviewer). Text-only requests are served as in 1.2.0.
+Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`) once tagged. Workstation image
+`white-whale:4aa2c23`, validated 2026-12-17: GPU tests, live checks against the vLLM stack, decode flat at ~4k
+([session vision](benchmarks/reports/vision-20261217.md)). Text-only requests are served as in 1.2.0.
 
 - **Image input on the three wires:** OpenAI `image_url`, Responses `input_image` and Anthropic `image` blocks
   (base64 or URL, in any message and inside tool results) are model input instead of a text placeholder
@@ -49,7 +50,10 @@ tag and live validation: to be filled at release (reviewer). Text-only requests 
   each with its test ([review and resolution](docs/notes/vision-security-review-2026-12-16.md#resolution-2026-12-17)).
 - **Third-party notices** list the `image` and `reqwest` (rustls) crates and the license texts they bring
   ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
-- Measured: see benchmarks/reports/vision-20261217.md.
+- **Measured** ([session vision](benchmarks/reports/vision-20261217.md)):<br>**Encoder:** within 1.5x the reference's
+  own BF16 noise on every golden; 17.7–211.9 ms per image.<br>**Live:** the recipe's `test-image.py` 4/4 and the same
+  answers as the vLLM stack on the 7 shared checks.<br>**Decode ~4k:** C1 416.4 / C6 891.4 tok/s, −0.7 / −0.5 % against
+  the 2026-12-16 decode matrix (`white-whale:413f851`), outputs identical.
 
 ## v1.2.0
 

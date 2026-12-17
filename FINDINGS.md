@@ -995,21 +995,31 @@ review before shipping.
 | The SHA-256 of the image bytes and its pixel plan in the prefix key at each span start | Two images with the same grid have the same ids; text-only keys stay as they were |
 | A failed image becomes text with a warning, not a 400 (`WW_IMAGE_ON_ERROR`) | Clients resend the whole conversation every turn; vLLM's 400 would block it for good |
 
-#### K2. GPU results so far
+#### K2. Validation (session vision, 2026-12-17)
 
-The phase GPU tests, run by the reviewer (2026-12-16 to 12-17); the live-server session report is pending.
+The phase GPU tests and a live session on `white-whale:4aa2c23` against the vLLM stack, run by the reviewer
+([report](benchmarks/reports/vision-20261217.md)).
 
-| Check | Result | Test |
+| Check | Result | Source |
 |---|---|---|
-| Encoder numerics | At the BF16 noise floor: the GPU output's mean absolute error against the BF16 reference is at most the reference's own BF16-vs-F32 error on every golden | `cuda_vision_encoder_matches_goldens` |
-| Encode time (read-back included) | 103 ms for the 544² golden; 211 ms for the largest golden, 92 × 91 patches (994 positions, near the 1024 budget) | `cuda_vision_encoder_matches_goldens` (first run 2026-12-16) |
-| Extreme grids (`WW_IMAGE_MAX_TOKENS=4096`) | 3.3–3.7 s per image, scratch at most 452 MiB | `cuda_vision_encoder_large_grids_smoke` |
-| Two-image prompt | Answered correctly, 2 encodes in 80 ms although both spans straddle chunks | `cuda_vision_two_image_prompt_end_to_end` |
+| Encoder numerics | At the BF16 noise floor: on all seven goldens the mean absolute error is 0.59–1.38x the reference's own BF16-vs-F32 error (bound 1.5x); aligner row cosine ≥ 0.898 | `cuda_vision_encoder_matches_goldens` |
+| Encode time (read-back included) | 21.5 ms for the 544² golden; 211.9 ms for the largest, 92 × 91 patches (961 rows, near the 1024 budget); scratch ≤ 307.0 MiB | the same test |
+| Extreme grids (`WW_IMAGE_MAX_TOKENS=4096`) | 3.2–3.8 s per image, scratch at most 451.9 MiB | `cuda_vision_encoder_large_grids_smoke` |
+| Two-image prompt | Answered correctly, 2 encodes in 79 ms (601 rows); layer-3 image routes 0 of 705 off the `bias_vl` reference | `cuda_vision_two_image_prompt_end_to_end` |
 | Resent images | Restored spans need no decode and no encode | `cuda_vision_restored_spans_need_no_encode` |
-| Text path | Byte-identical to the text-only engine | `cuda_vision_text_prompt_is_unchanged` |
+| Text path | Byte-identical: 0 of 12,199,520 KV bytes differ, also with the production flags | `cuda_vision_text_prompt_is_unchanged` |
+| Live, against vLLM | `test-image.py` 4/4 on both with equal prompt tokens; the same answers on 7 shared checks (screenshot, chart, RGBA, 8x8, JPEG, Responses, `http://`) | live session |
+| Failed images | White Whale 200 with a warning and the model's explanation; vLLM 500 after 5.0 s (refused URL) and 400 (bad bytes) | live session |
+| Decode at ~4k | C1 416.4 / C6 891.4 tok/s against 419.2 / 895.6 in the decode matrix (−0.7 / −0.5 %); all 27 rows hash-identical | live session |
 
-- Live-server numbers (end-to-end checks against the vLLM stack, no-regression decode): _pending, 2026-12-17;
-  `benchmarks/reports/vision-20261217.md`._
+- Correction (2026-12-17): this section first said the mean absolute error is "at most" the reference's noise on every
+  golden and gave 103 ms for the 544² golden (the first run, 2026-12-16). The criterion is 1.5x; two aligner and two
+  ViT outputs sit above 1.0x (up to 1.38x). The session's run took 21.5 ms.
+- **Two lessons.** A text-identity test under the production flags needs a warm-up and a bare-vs-bare control: cold
+  and warm prompts take other kernel families, so the first version failed for a reason unrelated to the encoder.
+  And a resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans
+  restored); an encoded-rows cache is an open item.
+- Not measured: first-token time with images, 128k / 400k decode, two image sessions at once.
 
 #### K3. Security review
 

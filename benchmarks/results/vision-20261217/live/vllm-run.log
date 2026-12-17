@@ -1,0 +1,36 @@
+Starting dsv41-flash-exl3 (dsv41-flash-exl3)...
+
+vllm health after 325 s
+dsv41-flash-exl3 dsv41-flash-1214-exl3-3bpw-sm120-lmcache Up 5 minutes (health: starting)
+==== RECIPE-VLLM
+code word + shapes OK     1.4s prompt_tokens=441 | 'The code word written in the image is **ORCHID-73**. \n\nBelow it are two shapes:\n* A **red circle** on the left.\n* A **bl'
+solid red          OK     0.3s prompt_tokens=199 | 'Red'
+same image again   OK     0.4s prompt_tokens=432 | 'The code word written in the image is **ORCHID-73**.'
+two images         OK     0.4s prompt_tokens=387 | 'The first image is **blue**, and the second image is **green**.'
+IMAGE OK
+==== LIVE-VLLM
+vision metrics before: {}
+[oai code.png bug+secret] status=200 t=0.8s warn= ok=True
+  '**Bug:** Off-by-one error in indexing. `items[i + 1]` causes an `IndexError` on the last iteration; it should be `items[i]`.\n\n**Secret word:** ORCHID-73 | reasoning: '
+[oai chart.png] status=200 t=0.4s warn= ok=True
+  'Thursday, 42 | reasoning: '
+[oai alpha.png] status=200 t=0.4s warn= ok=True
+  'The text in the image is **TRANSPARENT 42**. | reasoning: '
+[oai tiny_green.png] status=200 t=0.3s warn= ok=True
+  'Green | reasoning: '
+[oai sun.jpg] status=200 t=0.5s warn= ok=True
+  'A bright yellow circle sits in the center of the image. | reasoning: '
+[responses tiny_green] status=200 t=0.4s warn= ok=True
+  'Green'
+[oai http url chart.png] status=200 t=0.3s warn= ok=True
+  'Thursday | reasoning: '
+[oai http url refused (closed port)] status=500 t=5.0s warn= ok=None
+  '{"error":{"message":"Cannot connect to host 127.0.0.1:8766 ssl:default [Connect call failed (\'127.0.0.1\', 8766)]","type":"InternalServerError","param":null,"code":500}}'
+[oai garbage bytes] status=400 t=0.0s warn= ok=None
+  '{"error":{"message":"Failed to load image: cannot identify image file <_io.BytesIO object>","type":"BadRequestError","param":null,"code":400}}'
+cached turn: ('cached turn TTFT (first / second)', '200/200', '0.32s / 0.22s', '', None, 'encodes None->None->None, restored_spans None->None->None')
+vision metrics after: {}
+written /tmp/ww-vision-live/results-vllm.md
+==== BACK-TO-WW
+DeepSeek V4.1 Flash 1214 (vLLM, EXL3 3bpw, TP2, 512k ctx, 6 seqs, DSpark, CPU experts, LMCache) stopped.
+

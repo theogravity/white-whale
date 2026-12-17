@@ -52,6 +52,7 @@ It also assumes a 524,288-token context, six resident sessions and the KV tiers 
 | Page cache for the Engram tables (host RAM) | ~100 GB |
 | Engine process (host RAM) | ~12 GB |
 | Live-KV RAM tier + prefix RAM tier (host RAM) | 48 GiB + 6 GiB = 54 GiB |
+| Vision encoder weights, pinned at boot (host RAM; `WW_VISION=0` removes them) | 926 MiB ([session vision](../benchmarks/reports/vision-20261217.md)); per image in flight, its raw bytes plus ≤ 20 MiB of patches (design estimate, [design note §6](notes/vision-design-2026-12-16.md#6-budget-estimates-until-measured)) |
 | Model pack (NVMe) | ~328 GiB |
 | Prefix tier + live swap (NVMe) | 64 GiB + 128 GiB = ~192 GiB |
 
@@ -66,6 +67,6 @@ It also assumes a 524,288-token context, six resident sessions and the KV tiers 
   - the two cards exchange activations peer-to-peer in every layer ([hop fusion](notes/r4-9-hop-fusion-2026-12-06.md)).
 - The link generation and width of the tested Threadripper PRO slots were not recorded.
 - **Untested:** a platform that splits the lanes x8 + x8 (as AM5 boards do) halves each card's link bandwidth for expert fetches and peer-to-peer copies; expect lower throughput at high concurrency.
-- Host RAM: 256 GB is the tested configuration. The budget above sums to ~236 GB with both RAM tiers full, so 192 GB would not hold it.
+- Host RAM: 256 GB is the tested configuration. The budget above sums to ~237 GB with both RAM tiers full and the vision encoder pinned (~236 GB before image input), so 192 GB would not hold it.
 - The model pack needs an NVMe drive, because the Engram tables are read randomly from it (the tested pack drive sits on a PCIe Gen5 x4 link, [round 8](../benchmarks/reports/round8-20261129.md)).
 - The optional CPU-experts path (`WW_CPU_EXPERTS=1`) pays off only from about 180 GB/s of DRAM bandwidth ([research note](notes/research-next-levers-2026-11-30.md)). It is off in production; platforms with less memory bandwidth leave it off.

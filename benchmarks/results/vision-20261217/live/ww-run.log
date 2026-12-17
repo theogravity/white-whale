@@ -1,0 +1,39 @@
+health after 1200 s: 
+vision encoder weights pinned: 926 MiB (266 tensors) in 0.2 s
+boot: 100% (ready, 71 s)
+serving "DeepSeek V4.1 Flash" (aliases: deepseek-flash, deepseek-v4-flash, deepseek-chat, deepseek-reasoner) on 0.0.0.0:8001 (engine: White Whale; api key: required)
+==== RECIPE
+code word + shapes OK     0.7s prompt_tokens=441 | 'The code word written in the image is **ORCHID-73**.\n\nBelow it are two shapes:\n* A **red circle** on the left.\n* A **blu'
+solid red          OK     0.2s prompt_tokens=199 | 'Red'
+same image again   OK     0.2s prompt_tokens=432 | 'The code word written in the image is **ORCHID-73**.'
+two images         OK     0.3s prompt_tokens=387 | 'The first image is **blue**, and the second image is **green**.'
+IMAGE OK
+==== LIVE
+vision metrics before: {"enabled": true, "insecure_tls": false, "images": 5, "image_tokens": 1388, "failures": 0, "url_refused": 0, "substituted": 0, "decode_ms_total": 27.123, "pinned_mib": 925.576171875, "encodes": 5, "encode_ms_total": 238.395, "encode_rows": 1307, "restored_spans": 0}
+[oai code.png bug+secret] status=200 t=0.5s warn= ok=True
+  '**Bug:** The loop uses `items[i + 1]` instead of `items[i]`, causing an `IndexError` (out of bounds) on the last iteration.\n\n**Secret word:** ORCHID-73 | reasoning: '
+[oai chart.png] status=200 t=0.3s warn= ok=True
+  'Thursday, 42 | reasoning: '
+[oai alpha.png] status=200 t=0.2s warn= ok=True
+  'The text in the image is **TRANSPARENT 42**. | reasoning: '
+[oai tiny_green.png] status=200 t=0.2s warn= ok=True
+  'Green | reasoning: '
+[oai sun.jpg] status=200 t=0.4s warn= ok=True
+  'A bright yellow circle sits in the center of the image. | reasoning: '
+[anthropic chart.png] status=200 t=0.9s warn= ok=True
+  'Thursday had the most tickets closed, with 42.'
+[responses tiny_green] status=200 t=0.4s warn= ok=True
+  'Green'
+[anthropic tool_result image] status=200 t=0.9s warn= ok=True
+  'The secret word written in the screenshot is **ORCHID-73**.\n\nIt appears in the comment line near the bottom of the code:\n\n```python\n# secret word: ORCHID-73\n```\n\nThe rest of the screenshot shows a (buggy) Python function `total(items)` — note that `items[i + 1]` will raise an `IndexError` on the las'
+[oai http url chart.png] status=200 t=0.1s warn= ok=True
+  'Thursday | reasoning: '
+[oai http url refused (closed port)] status=200 t=0.2s warn=1 ok=None
+  "I can't view the image because it failed to load, so I can't tell what's in it. | reasoning: "
+[oai garbage bytes] status=200 t=0.2s warn=1 ok=None
+  'The image could not be processed due to an invalid or unrecognized image format, so no visual content is available to describe. | reasoning: '
+cached turn: ('cached turn TTFT (first / second)', '200/200', '0.00s / 0.00s', '', None, 'encodes 14->16->17, restored_spans 0->0->1')
+vision metrics after: {"enabled": true, "insecure_tls": false, "images": 18, "image_tokens": 6237, "failures": 2, "url_refused": 0, "substituted": 2, "decode_ms_total": 82.876, "pinned_mib": 925.576171875, "encodes": 17, "encode_ms_total": 710.132, "encode_rows": 5439, "restored_spans": 1}
+written /tmp/ww-vision-live/results.md
+
+[exited with code 0]

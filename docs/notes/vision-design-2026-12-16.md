@@ -1,7 +1,7 @@
-<!-- status: open
+<!-- status: promoted
 date: 2026-12-16
-conclusion: Design for image input (vision) in White Whale: the pack's 32-layer ViT and aligner run on the layer-0 device from host-pinned weights, image spans carry id 129264 and select the VL routing bias and the Engram mask, the prefix key mixes an image digest; inputs and limits match what the vLLM stack accepts (image only, data and http(s) URLs, 999 images per prompt, Pillow's RGBA-on-white). Built by Opus subagents in four phases; the designer reviews each.
-link: ../../benchmarks/experiment-ledger.md#open-items-2026-12-09
+conclusion: Design for image input (vision) in White Whale: the pack's 32-layer ViT and aligner run on the layer-0 device from host-pinned weights, image spans carry id 129264 and select the VL routing bias and the Engram mask, the prefix key mixes an image digest; inputs and limits match what the vLLM stack accepts (image only, data and http(s) URLs, 999 images per prompt, Pillow's RGBA-on-white). Built by Opus subagents in four phases; the designer reviews each. Validated 2026-12-17 on white-whale:4aa2c23 and promoted for v1.3.0: encoder at the BF16 noise floor, model-path GPU tests pass, the same answers as the vLLM stack on the shared live checks, decode flat at ~4k (benchmarks/reports/vision-20261217.md).
+link: ../../benchmarks/reports/vision-20261217.md
 -->
 # Design note: image input (vision) for DeepSeek V4.1 Flash (2026-12-16)
 
@@ -215,3 +215,5 @@ original text.
 | 2026-12-17 | §3 "Image mask", §7 placeholder row (review L6) | The placeholder spelling is refused in client-written text only; in assistant content, reasoning and tool calls (where a sampled id 129264 puts it) it is ordinary text, never an image. The reference refuses it there too |
 | 2026-12-17 | §7 (review L2) | An image whose header is valid but whose pixels do not decode fails its first request mid-prefill (`invalid_image_format`, class `image`); its digest is then recorded (1024 digests, process-wide), and later requests with the same bytes substitute or refuse it at intake per `WW_IMAGE_ON_ERROR` |
 | 2026-12-17 | §6 "Prompt tokens" | An image takes at most 1024 positions at the defaults, delimiters included (`n_llm_h × (n_llm_w + 1) + 2 ≤ 1024`); the reference grid table (`tests/fixtures/vision/grid.json`, 65 sizes) spans 184–1024. "1026" was wrong |
+| 2026-12-17 | §8, §9 V4 (validation) | Validated in [session vision](../../benchmarks/reports/vision-20261217.md) on `white-whale:4aa2c23`: encoder within 1.5x the reference's BF16 noise on every golden, model-path GPU tests 9/9, `test-image.py` 4/4 and the same answers as the vLLM stack on the shared live checks, decode ~4k C1 / C6 −0.7 / −0.5 %. Not run from §8: two image sessions at once, the first-token time |
+| 2026-12-17 | §7 intro | For a refused connection (`http://` to a closed port) this vLLM build answered 500 `InternalServerError` after 5.0 s, not 422 ([report, Failure path](../../benchmarks/reports/vision-20261217.md#failure-path)) |

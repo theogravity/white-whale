@@ -1,0 +1,4 @@
+measure_begin: build 4106985 still running after 30 s; measuring anyway (tools/ww_build.sh --status)
+/tmp/ww-vision-live/decode/vision-4k-c1.jsonl: waves [447, 385] mean 416.4 tok/s; hashes ['e3dd08ff', '01a56f20']
+/tmp/ww-vision-live/decode/vision-4k-c6.jsonl: waves [912, 871] mean 891.4 tok/s; hashes ['e3dd08ff', 'ec66751b', '8eaefb1d', 'b8e1d3c1']
+exit 0
