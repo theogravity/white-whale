@@ -977,6 +977,55 @@ White Whale (`413f851`) led all 30 cells by 25–118 %; its aggregate stops grow
 - `balance-planning.json`, `cold-mixed.json` and `cold-local.json` are still 1017-ranked (unused in production);
 - the unfiltered `tools/test_gpu.sh` rewrites API fixtures.
 
+### Phase K. Image input (2026-12-16 to 12-17)
+
+**Starting point.** The engine was text-only: every image block became `[image omitted: text-only server]`, while the
+1214 pack ships its vision tower unquantized (266 BF16 tensors, 926 MiB) and the vLLM stack accepts images
+([design note](docs/notes/vision-design-2026-12-16.md)). The work ran in four phases on `feature/vision` (intake,
+encoder, model path, ship), each built by a subagent and reviewed against the note, with an adversarial security
+review before shipping.
+
+#### K1. Approach
+
+| Choice | Why |
+|---|---|
+| Encoder weights pinned in host RAM and streamed per block to the layer-0 device | Zero resident VRAM: decode headroom and the symmetric expert cache are tuned to the MiB |
+| One image mask: a row is an image row exactly when its id is 129264 | Routing (`bias_vl`), the Engram mask (dead n-gram windows, gate 0) and the merge read the same fact; client text cannot produce the id |
+| Lazy pixel decode on its own pool, only for spans the prefix restore does not cover | A resent history costs a header parse and a hash per image, not a decode |
+| The SHA-256 of the image bytes and its pixel plan in the prefix key at each span start | Two images with the same grid have the same ids; text-only keys stay as they were |
+| A failed image becomes text with a warning, not a 400 (`WW_IMAGE_ON_ERROR`) | Clients resend the whole conversation every turn; vLLM's 400 would block it for good |
+
+#### K2. GPU results so far
+
+The phase GPU tests, run by the reviewer (2026-12-16 to 12-17); the live-server session report is pending.
+
+| Check | Result | Test |
+|---|---|---|
+| Encoder numerics | At the BF16 noise floor: the GPU output's mean absolute error against the BF16 reference is at most the reference's own BF16-vs-F32 error on every golden | `cuda_vision_encoder_matches_goldens` |
+| Encode time (read-back included) | 103 ms for the 544² golden; 211 ms for the largest golden, 92 × 91 patches (994 positions, near the 1024 budget) | `cuda_vision_encoder_matches_goldens` (first run 2026-12-16) |
+| Extreme grids (`WW_IMAGE_MAX_TOKENS=4096`) | 3.3–3.7 s per image, scratch at most 452 MiB | `cuda_vision_encoder_large_grids_smoke` |
+| Two-image prompt | Answered correctly, 2 encodes in 80 ms although both spans straddle chunks | `cuda_vision_two_image_prompt_end_to_end` |
+| Resent images | Restored spans need no decode and no encode | `cuda_vision_restored_spans_need_no_encode` |
+| Text path | Byte-identical to the text-only engine | `cuda_vision_text_prompt_is_unchanged` |
+
+- Live-server numbers (end-to-end checks against the vLLM stack, no-regression decode): _pending, 2026-12-17;
+  `benchmarks/reports/vision-20261217.md`._
+
+#### K3. Security review
+
+The adversarial review of the image path found 2 High, 2 Medium and 7 Low issues against the vLLM stack's limits,
+each with a failing reproducer ([review](docs/notes/vision-security-review-2026-12-16.md)). All were fixed before
+shipping, one commit and one test per finding:
+
+- a fetch deadline for the whole body and vLLM's 256 MiB download cap (F1);
+- image intake outside the shared request slots, under one request deadline (F2);
+- decodes on their own pool, and a step that never waits on one (F3);
+- marker code points instead of the placeholder spelling, and a parser without panics (F4);
+- the pixel plan in the prefix key (F5), plus six hardening items (L1–L6).
+
+The lesson: every limit was set by comparing with vLLM's code, not its documentation. vLLM's 256 MiB cap and its
+retries were missing from the design note's own parity table.
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from
