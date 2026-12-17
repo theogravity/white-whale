@@ -20,6 +20,7 @@ on two RTX PRO 6000 Blackwell GPUs.
 
 | Sample | What it shows | Engine | Effort | Harness |
 |---|---|---|---|---|
+| [boeing](boeing/README.md) | A procedural Boeing 747-8 Intercontinental built by one headless Blender Python script (airframe, GEnx-style engines, landing gear and a code-painted livery), exported to GLB and shown on a three.js sunset apron with camera presets and spinning fans | [v1.3.0](../CHANGELOG.md#v130) | `max` | Oh My Pi + superpowers skills |
 | [car](car/README.md) | An interactive Three.js / WebGL showroom of a procedural seven-seat European crossover: body, wheels, lights and a full cabin built in code, with working doors, tailgate, steering, lights, turntable, exploded view and walk mode | [v1.2.0](../CHANGELOG.md#v120) | `max` | Oh My Pi + superpowers skills |
 
 ## Layout of a sample
@@ -31,7 +32,7 @@ Each sample is a self-contained directory:
 | `README.md` | What the app is, how it was made (model, engine version, effort, harness), how to run it, a screenshot gallery |
 | `PROMPT.md` | The prompt the model was given, verbatim |
 | `screenshots/` | The images the README gallery shows |
-| Source files | The model's code, as it wrote it. Dependencies (`node_modules/`) and build output stay out of git |
+| Source files | The model's code, as it wrote it. Dependencies (`node_modules/`) and build output (such as a generated `scene.glb`) stay out of git |
 
 ## Not part of the engine build
 

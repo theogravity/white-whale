@@ -138,7 +138,10 @@ Apps the model wrote on White Whale, each with its verbatim prompt, the engine v
 
 | Sample | What it shows |
 |---|---|
+| [Boeing 747-8](showcase/boeing/README.md) | A Boeing 747-8 Intercontinental modelled entirely in a headless Blender Python script, livery included, and shown on a three.js sunset apron. White Whale v1.3.0, effort `max` |
 | [Car showroom](showcase/car/README.md) | A Three.js / WebGL showroom of a seven-seat crossover built entirely in code, with working doors, tailgate, steering, lights and walk mode. White Whale v1.2.0, effort `max` |
+
+<a href="showcase/boeing/README.md"><img src="showcase/boeing/screenshots/01-hero.jpg" alt="Boeing 747-8 sample: the procedural airliner on the sunset apron" width="640"></a>
 
 <a href="showcase/car/README.md"><img src="showcase/car/screenshots/01-showroom-hero.jpg" alt="Car showroom sample: the procedural crossover in the studio" width="640"></a>
 
