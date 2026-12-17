@@ -350,3 +350,13 @@ fn the_token_budget_reaches_intake_and_the_decode() {
     let full = ok(intake(&blocks, &paths(1), &Policy::default(), true, "messages").unwrap());
     assert!(full[0].plan().tokens() > 64);
 }
+
+/// L5 (security review 2026-12-16): a decoder panic is that image's `invalid_image_format` error, not
+/// a process abort or a dead decode thread.
+#[test]
+fn a_decoder_panic_is_an_image_error() {
+    let e = guarded(|| panic!("decoder bug")).err().expect("an error");
+    let f = e.downcast_ref::<super::super::error::Failure>().expect("typed");
+    assert_eq!((f.code, f.reason.as_str()), (ImageErrorCode::InvalidImageFormat, "cannot decode the image"));
+    assert!(format!("{e:#}").contains("panicked"));
+}

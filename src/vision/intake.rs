@@ -15,7 +15,7 @@
 //! | `file://` | the resolved path is under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
 
 use super::decode::{dimensions, preprocess_with, DEFAULT_MAX_PIXELS};
-use super::error::{classify, fail, refused, ImageError, ImageErrorCode};
+use super::error::{classify, fail, failure_of, refused, Failure, ImageError, ImageErrorCode};
 use super::plan::{plan_with, ImagePlan, PlanConfig, Preprocessed, IMAGE_TOKEN_ID, MAX_TOKENS, MIN_PIXELS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::Engine as _;
@@ -491,7 +491,7 @@ pub struct ImageSource {
     pub max_pixels: u64,
     /// `WW_IMAGE_MAX_TOKENS`, `WW_IMAGE_MIN_PIXELS` at intake (the decode plans with them again).
     pub config: PlanConfig,
-    cell: std::sync::OnceLock<Result<Preprocessed, String>>,
+    cell: std::sync::OnceLock<std::result::Result<Preprocessed, Failure>>,
     prefetching: AtomicBool,
 }
 
@@ -513,26 +513,26 @@ impl ImageSource {
     }
 
     /// The decoded patches: decoded on the first call (concurrent callers wait for that one
-    /// decode), cached afterwards, the error included.
+    /// decode), cached afterwards, the error included (with its code and reason).
     pub fn preprocessed(&self) -> Result<&Preprocessed> {
         self.cell
             .get_or_init(|| {
                 let started = Instant::now();
-                let out = preprocess_with(&self.bytes, self.max_pixels, &self.config).map_err(|e| format!("{e:#}"));
+                let out = guarded(|| preprocess_with(&self.bytes, self.max_pixels, &self.config));
                 stats::decoded(started.elapsed());
                 if out.is_err() {
                     stats::failed(false);
                 }
-                out
+                out.map_err(|e| failure_of(&e))
             })
             .as_ref()
-            .map_err(|e| anyhow!("{e}"))
+            .map_err(|f| f.clone().into())
     }
 
     /// The decoded patches if the decode has finished (its error included); `None` while it has not
     /// run or is running. Never waits: the inference thread reads decodes only through this.
     pub fn try_preprocessed(&self) -> Option<Result<&Preprocessed>> {
-        self.cell.get().map(|r| r.as_ref().map_err(|e| anyhow!("{e}")))
+        self.cell.get().map(|r| r.as_ref().map_err(|f| f.clone().into()))
     }
 
     /// Start the decode on the image decode pool (`decode_pool`, never rayon's global pool, which the
@@ -551,6 +551,15 @@ impl ImageSource {
     pub fn decoded(&self) -> bool {
         self.cell.get().is_some()
     }
+}
+
+/// A decode whose panic becomes `invalid_image_format` for that image (security review 2026-12-16,
+/// L5): no decoder input may end the process or poison a decode thread. The 20,000-input mutation
+/// probe found no panic; this guards the ones it did not try.
+fn guarded(decode: impl FnOnce() -> Result<Preprocessed>) -> Result<Preprocessed> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| {
+        Err(fail(ImageErrorCode::InvalidImageFormat, "cannot decode the image", "the image decoder panicked"))
+    })
 }
 
 impl std::fmt::Debug for ImageSpan {
