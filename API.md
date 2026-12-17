@@ -250,6 +250,7 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `client_tag` | string or null | `metadata.user_id`, else `user` (first 64 characters). Null on an open server (no key: `/metrics` answers anyone) unless `WW_METRICS_CLIENT_TAG=1`; a keyed server publishes it unless `WW_METRICS_CLIENT_TAG=0` |
 | `thinking_temperature` | f64 or null | The thinking segment's temperature in effect (the request field, else `WW_THINKING_TEMPERATURE`; see [Thinking temperature](#thinking-temperature)); null when off or when the request does not think |
 | `think_style` | string or null | The reasoning style in effect, `none` or `terse` (the request field, else `WW_THINK_STYLE`; see [Reasoning style](#reasoning-style)); null when the request does not think |
+| `images`, `image_tokens` | u64 | Images of the prompt that are model input (a replaced image is text, not counted) and the prompt positions their spans take ([Images](#images)) |
 | `finished_at` | u64 or null | Unix ms; null while in flight |
 
 `phase` values:
@@ -406,7 +407,22 @@ The fallback after a `failed` read:
 | `evictions_refused` | u64 | C | Inserts into a full RAM tier that found queue-pinned entries there (not victims) |
 | `held`, `peak_held` | u64 | G | Requests holding a pin now / at most |
 
+**`vision`** (image input, [Images](#images); always present):
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `enabled`, `insecure_tls` | bool | G | `WW_VISION`; `WW_IMAGE_URL_INSECURE_TLS` (https image fetches skip certificate checks) |
+| `images`, `image_tokens` | u64 | C | Images of admitted requests (not `count_tokens`) and the prompt positions their spans took |
+| `failures` | u64 | C | Images refused or undecodable, `count_tokens` included (a failed decode during the prompt counts once) |
+| `url_refused`, `substituted` | u64 | C | Of those: refused by the source policy (fetch off, domain list, `file://`, `file_id`); replaced by text (`WW_IMAGE_ON_ERROR=placeholder`) |
+| `decode_ms_total` | f64 | C | Wall time of the pixel decodes that ran, summed |
+| `pinned_mib` | f64 | G | Encoder weights pinned in host RAM at boot (0 with `WW_VISION=0`) |
+| `encodes`, `encode_ms_total`, `encode_rows` | u64, f64, u64 | C | Encoder runs (one per image span a prompt chunk computed), their summed wall time (device work included) and the aligner rows they produced; average encode = `encode_ms_total / encodes` |
+| `restored_spans` | u64 | C | Image spans whose every row the prefix restore covered: never decoded or encoded |
+
 **`queue`**: `depth` (u64, G: the waiting list as of the scheduler's last `record()` plus the intake channel read now; a job moving between the two in that gap is counted 0 or 2 times, a transient +-1), `wait_ms_p50`, `wait_ms_max` (f64 or null: arrival to admission over the last 256 admissions).
+
+**`request_errors`**: `total` (error responses) and its classes `out_of_memory`, `internal`, `bad_request`, `overloaded`, `unauthorized` (u64, C); `image` counts failed images (replaced or refused), which are not error responses, so `total` leaves it out (a refused image's 400 is in `bad_request`).
 
 **`errors`**: `http_4xx`, `http_5xx` (u64, C: responses by status, every route), `oom_retries` (= `scratch_recoveries`), `context_length_exceeded` (prompt or output budget over the window), `request_errors` (= `request_errors.total`).
 
@@ -473,7 +489,8 @@ Fields not listed are ignored without error (for example `metadata`, `top_p`, `t
 | `max_tokens` | honoured | `4096` | Positive integer; capped at the remaining window |
 | `system` | honoured | none | String or text blocks; a leading `x-anthropic-billing-header` line is stripped |
 | `messages[].content` blocks | honoured | | `text`, `thinking`, `tool_use`, `tool_result` (string or blocks) |
-| `image`, `document` blocks | replaced | | Text `[image omitted: text-only server]` / `[document omitted: text-only server]`, also inside `tool_result` |
+| `image` blocks | honoured | | Image input, also inside `tool_result` ([Images](#images)); `[image omitted: text-only server]` with `WW_VISION=0` |
+| `document` blocks | replaced | | Text `[document omitted: text-only server]`, also inside `tool_result` |
 | `redacted_thinking` blocks | dropped | | |
 | `server_tool_use`, `*_tool_result` (server) blocks | replaced | | Short note: `[server tool call omitted: <name>]`, `[server tool result omitted: <type>]` |
 | `role: "system"` inside `messages` | honoured | | Rendered in place (see [What LiteLLM adds](#what-litellm-adds)) |
@@ -484,7 +501,7 @@ Fields not listed are ignored without error (for example `metadata`, `top_p`, `t
 |---|---|---|---|
 | `max_completion_tokens`, `max_tokens` | honoured | remaining window | The first non-null wins; `WW_DEFAULT_MAX_TOKENS` caps the default |
 | `messages[].role` | honoured | | `system`, `developer`, `user`, `assistant`, `tool` |
-| `content` parts | honoured | | `text`, `input_text`, `output_text`; `image_url` / `input_image` / `file` become placeholders |
+| `content` parts | honoured | | `text`, `input_text`, `output_text`; `image_url` / `input_image` are image input ([Images](#images)); `file` becomes a placeholder |
 | assistant `reasoning_content` / `reasoning` | honoured | | Previous thinking, kept per [thinking retention](#thinking-and-effort) |
 | assistant `tool_calls`, tool `tool_call_id` | honoured | | Arguments as JSON string or object |
 | `stream_options.include_usage` | honoured | `false` | Adds a final usage chunk |
@@ -515,12 +532,129 @@ Input items:
 
 | Item | Becomes |
 |---|---|
-| `message` (or an item with `role` and no `type`) | A message of that role; `input_text` / `output_text` / `refusal` text, `input_image` / `input_file` placeholders |
+| `message` (or an item with `role` and no `type`) | A message of that role; `input_text` / `output_text` / `refusal` text, `input_image` image input ([Images](#images)), `input_file` placeholders |
 | `reasoning` | Thinking of the following assistant turn (`content[].text`, else `summary[].text`) |
 | assistant `message`, `function_call` | One assistant turn (consecutive items merge) |
 | `function_call_output` | A tool result for `call_id` (string or text parts) |
 | `item_reference` | 400 (no stored items) |
 | any other type | 400 naming the type |
+
+## Images
+
+Image blocks are model input: the engine runs the model's own vision encoder on them
+([design note](docs/notes/vision-design-2026-12-16.md)). Settings: [CONFIGURATION.md, Image input (vision)](CONFIGURATION.md#image-input-vision).
+
+### Image blocks
+
+| Wire | Block | Source |
+|---|---|---|
+| OpenAI Chat Completions | `{"type":"image_url","image_url":{"url":...}}`, or `image_url` as a plain string | The URL; `detail` is ignored |
+| OpenAI Responses | `{"type":"input_image","image_url":...}` (a string or `{url}`) | The URL; `detail` is ignored; `file_id` fails (`invalid_image_url`: the server stores no files) |
+| Anthropic Messages | `{"type":"image","source":{"type":"base64","media_type":...,"data":...}}` or `"source":{"type":"url","url":...}` | `data` or `url`; `media_type` is advisory (the bytes are sniffed); `source.type` `file` fails |
+
+- Blocks are accepted in every role: user, system, assistant history, and inside tool results (`tool_result`
+  content, OpenAI `tool` messages, Responses `function_call_output` output).
+- Each block becomes one image in prompt order; text and images keep their order.
+- `document`, `file` and `input_file` blocks stay text placeholders (`[document omitted: text-only server]`).
+
+### Sources
+
+| URL | Accepted when | Default |
+|---|---|---|
+| `data:<type>;base64,<payload>` (and Anthropic base64) | Always; base64 only, whitespace in the payload ignored | — |
+| `http://`, `https://` | `WW_IMAGE_URL_FETCH=1` and the host is in `WW_IMAGE_URL_DOMAINS` (empty = any host); every redirect hop is checked, at most 10 redirects | Fetched from any host, as the vLLM stack does |
+| `file://` | The resolved path is a regular file under `WW_IMAGE_LOCAL_PATH` (a path inside the container) | Refused (unset) |
+
+- One fetch attempt per image within `WW_IMAGE_FETCH_TIMEOUT_S` (default 5 s for connect, redirects, headers and
+  body together). `WW_IMAGE_URL_INSECURE_TLS=1` skips certificate checks for `https` (off by default).
+- All images of a request load at once (up to 32 together), outside the request slots, within
+  `WW_IMAGE_INTAKE_TIMEOUT_S` (default 30 s); an image not loaded by then fails with `invalid_image_url`.
+- Formats: those of the Rust `image` crate (PNG, JPEG, GIF first frame, WebP, BMP, ICO, TIFF, TGA, PNM, QOI, DDS,
+  HDR, OpenEXR, farbfeld). AVIF and other formats fail with `invalid_image_format`. Transparency is composited on
+  white, as the vLLM stack does.
+
+### What the model sees
+
+- Each image is resized to a grid (patch 14, 3 × 3 patches per position) and takes one span of prompt positions:
+  a start delimiter, rows of image positions each ended by a row delimiter, an end delimiter. Every position carries
+  token id 129264; the encoder's output replaces its embedding.
+- Budget: at most `WW_IMAGE_MAX_TOKENS` positions per image, delimiters included (default 1024, the model's training
+  budget). Images under `WW_IMAGE_MIN_PIXELS` (default 544 × 544) are scaled up first. At the defaults the reference
+  grid table (65 sizes, `tests/fixtures/vision/grid.json`) spans 184–1024 positions per image.
+- The prefix cache keys an image span by the SHA-256 of the image bytes and its pixel plan, so a resent conversation
+  restores its images like text: a restored span is not decoded or encoded again.
+
+### Counting and usage
+
+- `/v1/messages/count_tokens` loads the images as a message request does (`http(s)` URLs are fetched) and counts each
+  span from the image header, without decoding pixels. A failed image counts as its replacement text and is listed in
+  `warnings`.
+- Image positions are prompt tokens on every wire (`input_tokens`, `prompt_tokens`). On the Anthropic wire a span
+  restored from the prefix cache is part of `cache_read_input_tokens`, like any restored prefix
+  ([Usage and stop reasons](#usage-and-stop-reasons)).
+
+### Images that cannot be processed
+
+With `WW_IMAGE_ON_ERROR=placeholder` (the default) a failed image does not fail the request: clients resend the
+whole conversation every turn, so a 400 would block it for good. The image becomes the text
+`[image could not be processed: <code>: <reason>]` in its place (the same text for the same input and settings, so the
+prefix cache keeps matching), and the request proceeds with a warning. `reject` answers 400 instead, as vLLM does.
+
+| Condition | `code` | Default | `reject` |
+|---|---|---|---|
+| Undecodable bytes, unsupported or unrecognised format, empty image, invalid base64 | `invalid_image_format` | Replaced, warned | 400 |
+| Over `WW_IMAGE_MAX_PIXELS` or `WW_IMAGE_MAX_MIB` | `image_too_large` | Replaced, warned | 400 |
+| Source refused (fetch off, host not allowed on any hop, `file://` outside `WW_IMAGE_LOCAL_PATH`), unsupported source (`file_id`, non-base64 data URL, unknown scheme), fetch failed (DNS, TLS, timeout, non-2xx, over the size cap) | `invalid_image_url` | Replaced, warned | 400 |
+| More than `WW_IMAGE_MAX_PER_REQUEST` images | `too_many_images` | 400 | 400 |
+| The placeholder spelling `<｜deepseek_image｜>` or U+FDD0 / U+FDD1 in client-written text ([below](#placeholder-text)) | `invalid_image_placeholder` | 400 | 400 |
+| Expanded spans over the context window | `context_length_exceeded` | 400 ([Errors](#errors)) | 400 |
+| Encoder failure at run time (CUDA error) | — | 500 `api_error` (the chunk-failure path) | 500 |
+
+The 400 body names the block:
+
+| Wire | Body |
+|---|---|
+| OpenAI, Responses | `{"error":{"message":"image 2: ...","type":"invalid_request_error","param":"messages[3].content[1]","code":"image_too_large"}}`; `param` is the block's path as sent (`input[2].content[0]` on Responses; `messages` / `input` for `too_many_images`) |
+| Anthropic | `{"type":"error","error":{"type":"invalid_request_error","message":"image 2: ... (code: image_too_large, at messages[3].content[1])"}}`: the code and path are appended to the message (the shape has no code field) |
+
+The warning relay of a replaced image:
+
+| Where | Form |
+|---|---|
+| Header | `x-white-whale-image-warnings: <n>` on the response (also on streams: it is known before the first event) |
+| JSON body | Top-level `warnings: [{"code","param","message"}]` on all three wires and on `count_tokens` (SDKs ignore unknown top-level fields) |
+| Stream | One SSE comment per warning before the first event: `: white-whale warning <code> <param> <message>` (SSE parsers skip comments) |
+| Server | One log line of class `image` per failed image; `/metrics` `request_errors.image`, `vision.failures`, `vision.substituted` |
+
+An image whose header is valid but whose pixels do not decode fails its first request during the prompt, as an
+engine error (500 on a JSON reply, an error event on a stream; log class `image`). Its digest is then recorded (1024
+digests per process), and later requests with the same bytes replace or refuse it at intake ([security review, L2](docs/notes/vision-security-review-2026-12-16.md#resolution-2026-12-17)).
+
+### Placeholder text
+
+- The placeholder `<｜deepseek_image｜>` is a control token only an image block may produce. In text the client wrote
+  (system prompt, user text, tool results) it is refused with 400 `invalid_image_placeholder`, as the reference
+  encoder does; so are the internal marker code points U+FDD0 and U+FDD1.
+- Text the model wrote (assistant content, reasoning, tool-call arguments) may hold the spelling: it is ordinary text
+  there, never an image, so a resent history that contains a sampled placeholder stays answerable.
+- With `WW_VISION=0` no text is refused.
+
+### Limits
+
+| Limit | Default | Setting |
+|---|---|---|
+| Images per request | 999 (vLLM's default) | `WW_IMAGE_MAX_PER_REQUEST` (0 refuses every image) |
+| Decoded size | 178,956,970 pixels (vLLM's `VLLM_MAX_IMAGE_PIXELS`), from the header before any pixel is decoded | `WW_IMAGE_MAX_PIXELS` |
+| Raw size | 256 MiB (vLLM's download cap) for base64, data URLs, fetched bodies and local files; the 32 MiB request body bounds inline images anyway | `WW_IMAGE_MAX_MIB` (0 = no cap) |
+| Positions per image | 1024 | `WW_IMAGE_MAX_TOKENS` (16–4096) |
+| Fetch / whole intake | 5 s / 30 s | `WW_IMAGE_FETCH_TIMEOUT_S` / `WW_IMAGE_INTAKE_TIMEOUT_S` |
+| Pixel decodes at once | 4 threads, apart from the engine's step work | `WW_IMAGE_DECODE_THREADS` |
+
+### Vision off
+
+`WW_VISION=0` (boot-only) serves text as a text-only server: every image block becomes the text
+`[image omitted: text-only server]`, nothing is fetched or encoded, the encoder weights are not pinned, and `/metrics`
+`vision.enabled` is false.
 
 ## Thinking and effort
 
@@ -881,6 +1015,8 @@ Errors after a stream started:
 | OpenAI | `data: {"error":{"type":"api_error","message":"..."}}` then `data: [DONE]` |
 | Responses | `event: response.failed`, response `status: "failed"`, `error.code: "server_error"` |
 
+Image errors (codes, `param` paths, the Anthropic message suffix): [Images](#images-that-cannot-be-processed).
+
 Other request errors (all 400): a final assistant message (`assistant-prefill continuations are unsupported`), a system-only conversation, unknown content or item types, invalid tool arguments in history.
 
 ## Limits
@@ -924,6 +1060,7 @@ Other request errors (all 400): a final assistant message (`assistant-prefill co
 | `x-ww-requested-max-tokens` | Same, explicit budget | The requested budget |
 | `x-ww-default-max-tokens` | Same, no budget in the request | The default that applied |
 | `x-ww-dropped-tools` | `WW_DROP_UNSUPPORTED_TOOLS=1` dropped at least one tool | Comma-separated tool types |
+| `x-white-whale-image-warnings` | At least one image was replaced by text ([Images](#images-that-cannot-be-processed)) | The number of such images |
 
 The pre-rename `x-ds4-*` twins of these headers are no longer sent (retired 2026-12-15, [names](docs/names.md)).
 
@@ -1030,7 +1167,7 @@ Going direct skips the `~/llm` LiteLLM proxy (`lite-llm/litellm_config.yaml`, `l
 | FIM / `/completions`, `suffix` | No route (404) |
 | Assistant prefill / prefix completion | 400 |
 | `previous_response_id`, `item_reference`, background responses | 400 (no storage); `background` ignored |
-| Images, documents, files | Text placeholders (text-only server) |
+| Documents, files; video, audio, image output | Text placeholders for documents and files; images are input ([Images](#images)) |
 | Hosted / server tools | 400, or dropped with `WW_DROP_UNSUPPORTED_TOOLS=1` |
 | Claude Code `latest_reminder` and other unknown body fields | Ignored |
 | Grammar-constrained JSON output | `response_format` / `text.format` only adds the schema to the prompt |
