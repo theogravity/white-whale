@@ -1,0 +1,18 @@
+{
+ "case": "grid_39x39",
+ "n_vit_h": 39,
+ "n_vit_w": 39,
+ "n_llm_h": 13,
+ "n_llm_w": 13,
+ "input": {
+  "kind": "synthetic",
+  "seed": 4,
+  "sha256": "7682d973e8453bb277886affe6cf93f3a1d4186f697eafe7432d216467a396fa"
+ },
+ "output": {
+  "file": "grid_39x39.out.bin",
+  "rows": 169,
+  "row_stride": 1,
+  "sha256": "81d6c732f06ddb99e6577a895afeeede71a1b685b9f052de1b7d42e57f44f2f1"
+ }
+}

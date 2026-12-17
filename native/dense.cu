@@ -203,6 +203,22 @@ extern "C" int ds_dense_set_workspace(Context *c, size_t bytes) {
   BLAS(cublasSetWorkspace(c->blas, c->workspace.ptr, c->workspace.cap));
   return 0;
 }
+// The context's cuBLAS handle bound to ds_stream(), with the engine workspace re-applied (cublasSetStream resets
+// it), for GEMMs issued outside the projection paths (native/vision.cu, the vision encoder). The handle stays
+// owned by the context.
+extern "C" int ds_dense_blas_on_stream(Context *c, cublasHandle_t *out) {
+  if (!c) {
+    snprintf(error_message, sizeof(error_message), "cuBLAS handle: no dense context");
+    return -1;
+  }
+  LANE_CHECK(c);
+  CUDA(cudaSetDevice(c->device));
+  BLAS(cublasSetStream(c->blas, ds_stream()));
+  if (c->workspace.ptr)
+    BLAS(cublasSetWorkspace(c->blas, c->workspace.ptr, c->workspace.cap));
+  *out = c->blas;
+  return 0;
+}
 extern "C" void ds_dense_destroy(Context *c) {
   cudaSetDevice(c->device);
   delete c;
