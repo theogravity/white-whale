@@ -47,9 +47,13 @@ pub(super) enum Class {
     Overloaded,
     /// HTTP 401.
     Unauthorized,
+    /// One image that could not be processed (substituted by text or rejected), or a request-level
+    /// image refusal (src/vision/error.rs). Not a response: the 400 of a refusal counts under
+    /// `BadRequest`, so `total` (error responses) leaves this class out.
+    Image,
 }
 
-const CLASSES: usize = 5;
+const CLASSES: usize = 6;
 
 impl Class {
     fn index(self) -> usize {
@@ -59,6 +63,7 @@ impl Class {
             Self::BadRequest => 2,
             Self::Overloaded => 3,
             Self::Unauthorized => 4,
+            Self::Image => 5,
         }
     }
     pub(super) fn name(self) -> &'static str {
@@ -68,6 +73,7 @@ impl Class {
             Self::BadRequest => "bad_request",
             Self::Overloaded => "overloaded",
             Self::Unauthorized => "unauthorized",
+            Self::Image => "image",
         }
     }
     /// A server-side (500) error: out of memory when the text says so.
@@ -86,6 +92,8 @@ pub(super) struct Stats {
     pub bad_request: u64,
     pub overloaded: u64,
     pub unauthorized: u64,
+    /// Image failures (`Class::Image`); not part of `total`.
+    pub image: u64,
 }
 
 pub(super) fn stats() -> Stats {
@@ -97,6 +105,7 @@ pub(super) fn stats() -> Stats {
         bad_request: n(Class::BadRequest),
         overloaded: n(Class::Overloaded),
         unauthorized: n(Class::Unauthorized),
+        image: n(Class::Image),
     };
     Stats { total: s.out_of_memory + s.internal + s.bad_request + s.overloaded + s.unauthorized, ..s }
 }

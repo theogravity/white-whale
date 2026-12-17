@@ -2,6 +2,8 @@
 //!
 //! Constants follow the pack's `config.json` `vision_config` and `inference/image_processor.py`.
 
+use anyhow::{bail, Result};
+
 /// `<｜deepseek_image｜>`: every position of an image span carries this id (`image_token_id`).
 pub const IMAGE_TOKEN_ID: u32 = 129264;
 /// The placeholder's spelling in the prompt (a control token of the full tokenizer).
@@ -82,6 +84,77 @@ impl ImagePlan {
     }
 }
 
+/// The resize plan of an image of `width` × `height` pixels: the reference's `plan_image_grid`
+/// (`image_processor.py`) with `safe_resize`, `solve_resize_ratio` and `llm_grid`, step for step in
+/// the same floating-point order, so every size plans as the reference plans it (goldens:
+/// tests/fixtures/vision/grid.json). `vision_max_wh_ratio` is null in the 1214 `config.json`, so the
+/// reference's ratio clamp is dead code and left out.
+pub fn plan(width: u32, height: u32) -> Result<ImagePlan> {
+    if width == 0 || height == 0 {
+        bail!("the image is empty ({width}x{height})");
+    }
+    let (mut width, mut height) = (u64::from(width), u64::from(height));
+    if width * height < MIN_PIXELS {
+        // `(min_pixels / (w * h)) ** 0.5`: Python's float power is C `pow`, as `powf`.
+        let ratio = (MIN_PIXELS as f64 / (width * height) as f64).powf(0.5);
+        width = (width as f64 * ratio) as u64;
+        height = (height as f64 * ratio) as u64;
+    }
+    let p = PATCH as f64;
+    let best_w = (width as f64 / p).ceil() as usize * PATCH;
+    let best_h = (height as f64 / p).ceil() as usize * PATCH;
+    let (mut n_llm_h, mut n_llm_w) = llm_grid(best_h, best_w);
+    let (mut best_w, mut best_h) = (best_w, best_h);
+    if tokens(n_llm_h, n_llm_w) > MAX_TOKENS {
+        (best_h, best_w) = solve_resize_ratio(height, width);
+        (n_llm_h, n_llm_w) = llm_grid(best_h, best_w);
+        if tokens(n_llm_h, n_llm_w) > MAX_TOKENS {
+            bail!("no token grid fits {width}x{height} in {MAX_TOKENS} positions");
+        }
+    }
+    if best_w == 0 || best_h == 0 {
+        bail!("the image plans to an empty grid ({width}x{height})");
+    }
+    Ok(ImagePlan { best_w, best_h, n_vit_h: best_h / PATCH, n_vit_w: best_w / PATCH, n_llm_h, n_llm_w })
+}
+
+/// `num_image_tokens`.
+fn tokens(n_llm_h: usize, n_llm_w: usize) -> usize {
+    n_llm_h * (n_llm_w + 1) + 2
+}
+
+/// `llm_grid`: `ceil((best // patch) / downsample)` per side, the division in floating point.
+fn llm_grid(best_h: usize, best_w: usize) -> (usize, usize) {
+    let side = |best: usize| ((best / PATCH) as f64 / DOWNSAMPLE as f64).ceil() as usize;
+    (side(best_h), side(best_w))
+}
+
+/// `solve_resize_ratio`: the largest aspect-preserving pixel size (height, width) whose token grid
+/// fits in `MAX_TOKENS`.
+fn solve_resize_ratio(height: u64, width: u64) -> (usize, usize) {
+    let r = height as f64 / width as f64;
+    let max_w = (((MAX_TOKENS - 2) as f64) / r + 0.25).sqrt() - 0.5;
+    let max_h = max_w * r;
+    let cell = PATCH * DOWNSAMPLE;
+    if max_w < 1.0 {
+        // Very tall: one column.
+        return ((MAX_TOKENS - 2) / 2 * cell, cell);
+    }
+    if max_h < 1.0 {
+        // Very wide: one row.
+        return (cell, (MAX_TOKENS - 3) * cell);
+    }
+    let beta = f64::min(
+        (max_w.floor() as u64 * cell as u64) as f64 / width as f64,
+        (max_h.floor() as u64 * cell as u64) as f64 / height as f64,
+    );
+    let p = PATCH as f64;
+    (
+        (height as f64 * beta / p).floor() as usize * PATCH,
+        (width as f64 * beta / p).floor() as usize * PATCH,
+    )
+}
+
 /// One decoded image, ready for the encoder.
 pub struct Preprocessed {
     pub plan: ImagePlan,
@@ -108,5 +181,36 @@ mod tests {
         use SlotType::*;
         assert_eq!(slots, [Start, Image, Image, Image, NewLine, Image, Image, Image, NewLine, End]);
         assert_eq!(slots.iter().filter(|s| **s == Image).count(), plan.image_rows());
+    }
+
+    /// Every (width, height) of the reference grid table (tools/gen_vision_goldens.py: the pack's
+    /// `plan_image_grid`) plans to the same pixel size, patch grid, token grid and span length.
+    #[test]
+    fn plan_matches_the_reference_grid_table() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/vision/grid.json")).unwrap();
+        let vision = &golden["vision"];
+        assert_eq!(vision["vision_patch_size"], PATCH);
+        assert_eq!(vision["vision_downsample_ratio"], DOWNSAMPLE);
+        assert_eq!(vision["vision_max_n_token"], MAX_TOKENS);
+        assert_eq!(vision["vision_min_pixels"], MIN_PIXELS);
+        assert!(vision["vision_max_wh_ratio"].is_null());
+        let cases = golden["cases"].as_array().unwrap();
+        assert!(cases.len() >= 40);
+        for c in cases {
+            let n = |k: &str| c[k].as_u64().unwrap() as usize;
+            let got = plan(n("width") as u32, n("height") as u32).unwrap();
+            let want = ImagePlan {
+                best_w: n("best_w"),
+                best_h: n("best_h"),
+                n_vit_h: n("n_vit_h"),
+                n_vit_w: n("n_vit_w"),
+                n_llm_h: n("n_llm_h"),
+                n_llm_w: n("n_llm_w"),
+            };
+            assert_eq!(got, want, "{}x{}", n("width"), n("height"));
+            assert_eq!(got.tokens(), n("tokens"), "{}x{}", n("width"), n("height"));
+        }
+        assert!(plan(0, 5).is_err() && plan(5, 0).is_err());
     }
 }

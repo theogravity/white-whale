@@ -25,6 +25,8 @@ mod semantics_tests;
 mod thinking_temperature_tests;
 #[cfg(test)]
 mod tool_call_tests;
+#[cfg(test)]
+mod vision_tests;
 use request_errors::{Class as ErrorClass, Phase as ErrorPhase};
 use crate::swap::{SwapStats, SwapStore};
 use anyhow::{anyhow, ensure, Context, Result};
@@ -96,6 +98,8 @@ pub struct ApiConfig {
     /// `WW_METRICS_CLIENT_TAG`: publish `requests[].client_tag`; default on with a key, off on an
     /// open server (the tag is a client identifier).
     pub metrics_client_tag: bool,
+    /// Image input: `WW_VISION` and the `WW_IMAGE_*` intake settings (src/vision/intake.rs).
+    pub vision: crate::vision::intake::Policy,
 }
 impl Default for ApiConfig {
     fn default() -> Self {
@@ -115,6 +119,7 @@ impl Default for ApiConfig {
             // The server boots through `from_env` (`WW_METRICS_GPU`, default 1), not this default.
             metrics_gpu: !cfg!(test),
             metrics_client_tag: false,
+            vision: crate::vision::intake::Policy::default(),
         }
     }
 }
@@ -199,6 +204,7 @@ impl ApiConfig {
             build_revision: env("WW_BUILD_REVISION")?.unwrap_or_else(|| GIT_REVISION.into()),
             metrics_gpu,
             metrics_client_tag,
+            vision: crate::vision::intake::Policy::from_env()?,
         })
     }
     fn accepts(&self, id: &str) -> bool {
@@ -368,6 +374,18 @@ impl Wire {
         if let Some(e) = error.downcast_ref::<ModelNotFound>() {
             return self.model_not_found(&e.0);
         }
+        // Image errors (src/vision/error.rs): the code and the block's path; Anthropic's schema has
+        // no code field, so its message carries both.
+        if let Some(e) = error.downcast_ref::<crate::vision::error::ImageError>() {
+            let (code, param) = (e.code.as_str(), &e.param);
+            let body = match self {
+                Self::Anthropic => json!({"type":"error","error":{"type":"invalid_request_error",
+                    "message":format!("{} (code: {code}, at {param})", e.message)}}),
+                Self::OpenAi | Self::Responses => json!({"error":{"message":e.message,
+                    "type":"invalid_request_error","param":param,"code":code}}),
+            };
+            return (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        }
         if let (Self::OpenAi | Self::Responses, Some(e)) = (self, error.downcast_ref::<ContextOverflow>()) {
             let whole = if self == Self::Responses { "input" } else { "messages" };
             let param = e.output.map_or(whole, |(field, _)| field);
@@ -439,6 +457,11 @@ struct Prepared {
     client_tag: Option<String>,
     /// What the request asks of the answer's tool calls (`chat::ToolRules`).
     tool_rules: chat::ToolRules,
+    /// The image spans of `ids`, in prompt order (src/vision/intake.rs `ImageSpan`); empty for a
+    /// text-only request and in count mode.
+    images: Vec<crate::vision::intake::ImageSpan>,
+    /// Images that could not be processed and stand in the prompt as text (relayed as warnings).
+    image_warnings: Vec<crate::vision::error::ImageError>,
 }
 fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Result<Prepared> {
     let config = &state.config;
@@ -457,14 +480,17 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
     };
     let dropped = chat::screen_tools(&mut req, wire.tools(), config.drop_unsupported_tools)?;
     if wire == Wire::Responses {
-        req = chat::responses_request(&req)?;
+        if config.vision.enabled {
+            chat::reject_placeholder_in_responses(&req)?;
+        }
+        req = chat::responses_request_with(&req, config.vision.enabled)?;
     }
     // Reasoning style (API.md "Reasoning style"): the request's field, else WW_THINK_STYLE;
     // validated even when the request does not think, applied only when it does.
     let style = crate::think_style::resolve(&req, wire == Wire::Anthropic)?;
     let mut tool_rules = chat::tool_rules(&req)?;
-    let (prompt, thinking, tools, seed) =
-        chat::render_seeded(&req, chat::ThinkingDefault::for_model(&model), style)?;
+    let (mut prompt, thinking, tools, seed) =
+        chat::render_seeded(&req, chat::ThinkingDefault::for_model(&model), style, config.vision.enabled)?;
     tool_rules.seed = seed;
     if !count {
         let last = req["messages"]
@@ -491,7 +517,40 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         }
         _ => chat::TextEncoder::Hf,
     };
+    // Images (docs/notes/vision-design-2026-12-16.md §5): fetched and decoded here, on the request's
+    // blocking worker; count mode reads the headers only. Each placeholder id then expands into the
+    // image's span, so the window check and the usage count the positions the prompt really takes.
+    // A failed image becomes text in its place and a warning (`WW_IMAGE_ON_ERROR=placeholder`), or
+    // fails the request (`reject`); the per-request limit always fails it.
+    let root = if wire == Wire::Responses { "input" } else { "messages" };
+    let results = crate::vision::intake::intake(prompt.images(), prompt.image_paths(), &config.vision, count, root)?;
+    let reject = config.vision.on_error == crate::vision::intake::OnError::Reject;
+    let (mut intaken, mut image_warnings) = (vec![], vec![]);
+    for (k, r) in results.into_iter().enumerate() {
+        match r {
+            Ok(image) => intaken.push(image),
+            Err(e) => {
+                crate::vision::intake::stats::image_failed(e.policy, !reject);
+                image_warnings.push((k, e));
+            }
+        }
+    }
+    if reject {
+        if !image_warnings.is_empty() {
+            return Err(image_warnings.swap_remove(0).1.into());
+        }
+    }
+    for (k, e) in image_warnings.iter().rev() {
+        prompt.substitute_image(*k, &e.placeholder_text());
+    }
+    let image_warnings: Vec<_> = image_warnings.into_iter().map(|(_, e)| e).collect();
     let ids = prompt.encode_with(&state.tokenizer, &state.plain, state.text_cache.as_ref(), text)?;
+    let image_tokens: usize = intaken.iter().map(|i| i.plan().tokens()).sum();
+    let (ids, images) = if config.vision.enabled {
+        crate::vision::intake::expand(ids, &intaken)?
+    } else {
+        (ids, vec![])
+    };
     if !count && ids.len() >= state.context {
         return Err(ContextOverflow {
             model: config.model_id.clone(),
@@ -586,6 +645,9 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().context("stream must be a boolean")?,
     };
+    if !count {
+        crate::vision::intake::stats::admitted(intaken.len(), image_tokens);
+    }
     Ok(Prepared {
         model,
         ids,
@@ -605,7 +667,18 @@ fn prepare(mut req: Value, state: &ServerState, count: bool, wire: Wire) -> Resu
         namespaces,
         client_tag,
         tool_rules,
+        images,
+        image_warnings,
     })
+}
+
+/// Response header: the number of images of the request that could not be processed.
+const IMAGE_WARNINGS_HEADER: &str = "x-white-whale-image-warnings";
+
+/// The request-error log text of an image failure: code, block path, outcome (`substituted` or
+/// `rejected`) and the message.
+fn image_line(e: &crate::vision::error::ImageError, outcome: &str) -> String {
+    format!("{} at {} {outcome}: {}", e.code.as_str(), e.param, e.message)
 }
 
 /// The client went away (review M6): recorded as a cancellation (`requests_cancelled`, row phase
@@ -802,6 +875,9 @@ async fn post_request_with_id(
     let input = match input {
         Ok((_, _, Ok(i))) => i,
         Ok((stream, model, Err(e))) => {
+            if let Some(image) = e.downcast_ref::<crate::vision::error::ImageError>() {
+                request_errors::record(&arrival.id, ErrorPhase::Request, ErrorClass::Image, &image_line(image, "rejected"));
+            }
             request_errors::record("-", ErrorPhase::Request, ErrorClass::BadRequest, &format!("{e:#}"));
             if e.downcast_ref::<ContextOverflow>().is_some() {
                 CONTEXT_LENGTH_EXCEEDED.fetch_add(1, Ordering::Relaxed);
@@ -817,15 +893,30 @@ async fn post_request_with_id(
             return wire.logged_error(StatusCode::INTERNAL_SERVER_ERROR, ErrorPhase::Request, "tokenizer worker failed")
         }
     };
+    // Images that could not be processed (src/vision/error.rs): one log line each, and relayed to
+    // the client as a header, a `warnings` body field (JSON) or SSE comments (stream).
+    for w in &input.image_warnings {
+        request_errors::record(&arrival.id, ErrorPhase::Request, ErrorClass::Image, &image_line(w, "substituted"));
+    }
+    let warnings: Vec<Value> = input.image_warnings.iter().map(crate::vision::error::ImageError::warning).collect();
     let dropped = (!input.dropped.is_empty()).then(|| input.dropped.join(","));
     let with_dropped = |mut response: Response| {
         if let Some(v) = dropped.as_deref().and_then(|d| HeaderValue::from_str(d).ok()) {
             response.headers_mut().insert("x-ww-dropped-tools", v);
         }
+        if !warnings.is_empty() {
+            response.headers_mut().insert(IMAGE_WARNINGS_HEADER, HeaderValue::from(warnings.len()));
+        }
         response
     };
+    let with_warnings = |mut v: Value| {
+        if !warnings.is_empty() {
+            v["warnings"] = json!(warnings);
+        }
+        v
+    };
     if count {
-        return with_dropped(Json(json!({"input_tokens":input.ids.len()})).into_response());
+        return with_dropped(Json(with_warnings(json!({"input_tokens":input.ids.len()}))).into_response());
     }
     let slot = match state.queue.try_reserve() {
         Ok(s) => s,
@@ -856,6 +947,7 @@ async fn post_request_with_id(
     }
     // Pass 3, Q2: work is pending from the queueing on (`crate::step_watch`).
     let step_watch = lock_metrics(&state.metrics).step_watch.clone();
+    let input_warnings = input.image_warnings.clone();
     let mut response = if input.stream {
         let (send, recv) = mpsc::channel(32);
         slot.send(Job {
@@ -867,7 +959,13 @@ async fn post_request_with_id(
         });
         step_watch.pending();
         drop(preparing);
-        Sse::new(ReceiverStream::new(recv))
+        // One SSE comment per image warning before the first event (every SSE parser skips them).
+        let comments: Vec<Result<Event, Infallible>> = input_warnings
+            .iter()
+            .map(|w| Ok(Event::default().comment(format!("white-whale warning {} {} {}", w.code.as_str(), w.param, w.message.replace(['\r', '\n'], " ")))))
+            .collect();
+        use tokio_stream::StreamExt as _;
+        Sse::new(tokio_stream::iter(comments).chain(ReceiverStream::new(recv)))
             .keep_alive(KeepAlive::default())
             .into_response()
     } else {
@@ -882,7 +980,7 @@ async fn post_request_with_id(
         step_watch.pending();
         drop(preparing);
         match recv.await {
-            Ok(Ok(v)) => Json(v).into_response(),
+            Ok(Ok(v)) => Json(with_warnings(v)).into_response(),
             // The engine went down while the request waited (review H1): 503, as at intake.
             Ok(Err(e)) if e.downcast_ref::<scheduler::EngineDown>().is_some() => {
                 wire.error(StatusCode::SERVICE_UNAVAILABLE, &format!("{e:#}"))
@@ -1278,6 +1376,8 @@ struct Metrics {
     prefix_tier: crate::prefix::tier_stats::Tier,
     queue: live::Queue,
     errors: live::Errors,
+    /// Image intake counters (src/vision/intake.rs `stats`).
+    vision: crate::vision::intake::stats::Vision,
     /// Engine-visible devices (cudaMemGetInfo); absent when none is visible.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     gpu: Vec<live::Gpu>,
@@ -1344,6 +1444,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.image = live::Image { label, revision };
     sample.expert_cache = crate::moe::expert_cache_stats();
     sample.prefix_tier = crate::prefix::tier_stats::tier();
+    sample.vision = crate::vision::intake::stats::stats(s.config.vision.enabled, s.config.vision.insecure_tls);
     sample.engine = ENGINE_NAME;
     sample.model_pack = crate::pack::current().cloned();
     (sample.multi_target_passes, sample.peak_target_batch) =
@@ -2401,6 +2502,8 @@ mod tests {
         pub(super) reads: crate::prefix::restore_pool::Pool,
         pub(super) slow_reads: std::collections::HashMap<u32, (std::sync::mpsc::Receiver<()>, bool)>,
         pub(super) read_at_start: Vec<(u32, Option<bool>)>,
+        /// The image spans (start, len) each `start` received.
+        pub(super) images_at_start: Vec<Vec<(usize, usize)>>,
         /// `WW_PREFIX_QUEUE_PIN`: jobs (by id) whose prefetch pins their key
         /// `[id; 32]`, and per `start` whether that key was still pinned.
         pub(super) queue_pins: crate::prefix::restore_pool::QueuePins,
@@ -2419,7 +2522,15 @@ mod tests {
     }
     impl BatchEngine for TestEngine {
         type Session = TestSession;
-        fn start(&mut self, ids: Vec<u32>, limit: usize, temperature: f32, _: Option<u64>) -> Result<TestSession> {
+        fn start(
+            &mut self,
+            ids: Vec<u32>,
+            images: Vec<crate::vision::intake::ImageSpan>,
+            limit: usize,
+            temperature: f32,
+            _: Option<u64>,
+        ) -> Result<TestSession> {
+            self.images_at_start.push(images.iter().map(|s| (s.start, s.len)).collect());
             if let Some(error) = &self.fail_start {
                 return Err(anyhow!("{error}"));
             }
@@ -2629,6 +2740,8 @@ mod tests {
             namespaces: vec![],
             client_tag: None,
             tool_rules: Default::default(),
+            images: vec![],
+            image_warnings: vec![],
         };
         (
             Job {

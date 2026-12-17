@@ -3,5 +3,8 @@
 //! The shared types live in `plan`; the intake (decode, URL policy, request plumbing) and the
 //! CUDA encoder (ViT + aligner) are built on top of them.
 
+pub mod decode;
 pub mod encoder;
+pub mod error;
+pub mod intake;
 pub mod plan;

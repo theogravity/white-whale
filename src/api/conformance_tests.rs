@@ -51,6 +51,7 @@ const SPECIAL: &[&str] = &[
     "<｜Assistant｜>",
     "<think>",
     "｜DSML｜",
+    crate::vision::plan::IMAGE_PLACEHOLDER,
 ];
 
 pub(super) fn tokenizer() -> Tokenizer {
@@ -59,6 +60,8 @@ pub(super) fn tokenizer() -> Tokenizer {
     for (i, piece) in PIECES.iter().enumerate() {
         vocab.insert((*piece).into(), 2 + i as u32);
     }
+    // The image placeholder keeps the checkpoint's id: `prepare` expands that id into the span.
+    vocab.insert(crate::vision::plan::IMAGE_PLACEHOLDER.into(), crate::vision::plan::IMAGE_TOKEN_ID);
     let mut tokenizer = Tokenizer::new(
         WordLevel::builder()
             .vocab(vocab.into_iter().collect())
@@ -147,6 +150,8 @@ pub(super) struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: String,
+    /// The image spans (start, len) the engine's `start` received, per admitted request.
+    pub images: Vec<Vec<(usize, usize)>>,
 }
 impl Reply {
     pub fn json(&self) -> Value {
@@ -214,6 +219,7 @@ pub(super) async fn call_with(
             let mut engine = TestEngine { script, reused: engine.reused, ..Default::default() };
             let limits = Limits { resident: 2, live: 8, quantum: 32 };
             scheduler::schedule(&mut engine, &tok, jobs, limits, &metrics, &handle);
+            engine.images_at_start
         })
     };
     let req = match body {
@@ -227,8 +233,8 @@ pub(super) async fn call_with(
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    tokio::task::spawn_blocking(move || worker.join().unwrap()).await.unwrap();
-    Reply { status, headers, body: String::from_utf8(bytes.to_vec()).unwrap() }
+    let images = tokio::task::spawn_blocking(move || worker.join().unwrap()).await.unwrap();
+    Reply { status, headers, body: String::from_utf8(bytes.to_vec()).unwrap(), images }
 }
 
 pub(super) fn tools_openai() -> Value {
@@ -627,8 +633,14 @@ async fn unknown_paths_and_methods_answer_json_in_the_path_wire() {
     }
 }
 
+/// `WW_VISION=0`: image blocks are the text placeholder (no decode, nothing reaches the engine),
+/// documents too, and server-tool history is skipped.
 #[tokio::test(flavor = "multi_thread")]
 async fn media_blocks_become_placeholders_and_server_tool_history_is_skipped() {
+    let off = || {
+        let vision = crate::vision::intake::Policy { enabled: false, ..Default::default() };
+        ApiConfig { key: Some(KEY.into()), vision, ..ApiConfig::default() }
+    };
     let mut body = anthropic_body(DEFAULT_MODEL_ID, false);
     body["messages"] = json!([
         {"role":"user","content":[{"type":"text","text":"x"},
@@ -640,17 +652,20 @@ async fn media_blocks_become_placeholders_and_server_tool_history_is_skipped() {
             {"type":"tool_use","id":"t1","name":"get_weather","input":{"city":"x"}}]},
         {"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[
             {"type":"text","text":"x"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}]}]);
-    let reply = call(Engine::default(), "POST", "/v1/messages", Some(body), true).await;
+    let reply = call_with(Engine::default(), off(), post_body("/v1/messages"), Some(body)).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.images, [Vec::<(usize, usize)>::new()]);
     let mut body = openai_body(DEFAULT_MODEL_ID, false);
     body["messages"] = json!([{"role":"user","content":[{"type":"text","text":"x"},
         {"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}]);
-    let reply = call(Engine::default(), "POST", "/v1/chat/completions", Some(body), true).await;
+    let reply = call_with(Engine::default(), off(), post_body("/v1/chat/completions"), Some(body)).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.images, [Vec::<(usize, usize)>::new()]);
     let mut body = responses_body(DEFAULT_MODEL_ID, false);
     body["input"][0]["content"] = json!([{"type":"input_text","text":"x"},{"type":"input_image","image_url":"data:,"}]);
-    let reply = call(Engine::default(), "POST", "/v1/responses", Some(body), true).await;
+    let reply = call_with(Engine::default(), off(), post_body("/v1/responses"), Some(body)).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.images, [Vec::<(usize, usize)>::new()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -880,7 +895,7 @@ async fn committed_api_fixtures_match_fresh_captures() {
     let index: Value = serde_json::from_str(&std::fs::read_to_string(format!("{FIXTURES}/requests.json")).unwrap()).unwrap();
     let shape = |name: &str, body: &str| -> Value {
         let mut v = if name.ends_with(".sse") {
-            let reply = Reply { status: StatusCode::OK, headers: HeaderMap::new(), body: body.into() };
+            let reply = Reply { status: StatusCode::OK, headers: HeaderMap::new(), body: body.into(), images: vec![] };
             json!(reply.events().into_iter().map(|(e, d)| json!([e, d])).collect::<Vec<_>>())
         } else {
             serde_json::from_str(body).unwrap()

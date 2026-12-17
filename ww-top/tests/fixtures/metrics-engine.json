@@ -90,7 +90,8 @@
     "internal": 0,
     "bad_request": 0,
     "overloaded": 0,
-    "unauthorized": 0
+    "unauthorized": 0,
+    "image": 0
   },
   "scratch_recoveries": 0,
   "scratch_recovery_failures": 0,
