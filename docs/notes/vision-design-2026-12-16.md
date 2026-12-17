@@ -1,6 +1,6 @@
 <!-- status: open
 date: 2026-12-16
-conclusion: Design for image input (vision) in White Whale: the pack's 32-layer ViT and aligner run on the layer-0 device from host-pinned weights, image spans carry id 129264 and select the VL routing bias and the Engram mask, the prefix key mixes an image digest. Built by Opus subagents in four phases; the designer reviews each.
+conclusion: Design for image input (vision) in White Whale: the pack's 32-layer ViT and aligner run on the layer-0 device from host-pinned weights, image spans carry id 129264 and select the VL routing bias and the Engram mask, the prefix key mixes an image digest; inputs and limits match what the vLLM stack accepts (image only, data and http(s) URLs, 999 images per prompt, Pillow's RGBA-on-white). Built by Opus subagents in four phases; the designer reviews each.
 link: ../../benchmarks/experiment-ledger.md#open-items-2026-12-09
 -->
 # Design note: image input (vision) for DeepSeek V4.1 Flash (2026-12-16)
@@ -38,6 +38,24 @@ The pack's reference code is the specification. Every rule below names its sourc
 | Drafter | The DSpark MTP path embeds the raw ids: image positions get the embedding of id 129264, nothing else | `model.py` `forward_spec` |
 | Chunking | The reference asserts that image spans lie in the first prefill chunk; the engine must not (its chunks are 12288 tokens and a span may straddle one) | `model.py` `Model.forward` |
 
+## 2b. Parity with the vLLM stack
+
+The target is what the comparison stack ([theogravity/deepseek-flash-v4.1-dual-rtx-6000](https://github.com/theogravity/deepseek-flash-v4.1-dual-rtx-6000),
+vLLM `0.31.1rc1.dev376+g5555a2d8f`, `vllm/models/deepseek_v41/nvidia/vl_model.py`, read inside the image on 2026-12-16)
+accepts with its compose flags (no `--limit-mm-per-prompt`, `--allowed-local-media-path` or `--allowed-media-domains`).
+
+| Feature | vLLM stack | White Whale (this design) |
+|---|---|---|
+| Modalities | Image only (`get_placeholder_str` rejects every other modality); no video, audio or precomputed embeddings (`_parse_and_validate_image_input` takes patches only) | Image only |
+| Images per prompt | 999 (vLLM's default for an unset modality limit) | `WW_IMAGE_MAX_PER_REQUEST` default 999; the context window is the real bound |
+| Sources | `data:` URLs; `http(s)` fetched from any domain, redirects followed, `VLLM_IMAGE_FETCH_TIMEOUT` 5 s, bytes cached per URL; `file://` refused without `--allowed-local-media-path` | `data:` URLs; `http(s)` fetched by default (`WW_IMAGE_URL_FETCH` 1, `WW_IMAGE_URL_DOMAINS` empty = any, `WW_IMAGE_FETCH_TIMEOUT_S` 5, redirects followed); `file://` only under `WW_IMAGE_LOCAL_PATH` (unset = refused) |
+| Content parts | OpenAI `image_url` (object or string, `detail` ignored); Responses `input_image` (`image_url`, `detail` defaulted to `auto`; no `file_id`); Anthropic `image` blocks arrive through LiteLLM as data URLs | The same, plus native Anthropic `image` blocks (`source.type` `base64` or `url`), nested `tool_result` content |
+| Decoded size | `VLLM_MAX_IMAGE_PIXELS` 178,956,970; no raw-byte cap | `WW_IMAGE_MAX_PIXELS` default 178,956,970; `WW_IMAGE_MAX_MIB` default 0 (off) |
+| Transparency | Pillow `RGBA` is composited on white (`rgba_to_rgb`), then `convert("RGB")`; the pack's reference drops alpha instead | Composite on white: the stack's behaviour wins where the two differ |
+| Formats | Everything Pillow opens (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, AVIF, …) | The `image` crate's decoders: PNG, JPEG, GIF (first frame), WebP, BMP, ICO, TIFF, TGA, PNM, QOI, DDS, HDR, OpenEXR, farbfeld; AVIF and the exotic Pillow plugins are not supported and return 400 |
+| Prefix caching of images | Multimodal items hashed by content (`MultiModalHasher`) | Image digest in the prefix key (§3) |
+| Turning vision off | `--limit-mm-per-prompt '{"image":0}'` stubs the tower | `WW_VISION=0` |
+
 ## 3. Decisions
 
 | Decision | Choice | Why |
@@ -54,9 +72,9 @@ The pack's reference code is the specification. Every rule below names its sourc
 | Prefix key | `keys_at` mixes `b"image v1"`, `VISION_EPOCH` (u32, 1), the SHA-256 of the raw image bytes and the grid `(n_llm_h, n_llm_w)` into the running hash when the cursor reaches a span start | Two different images with the same grid have the same ids; the digest separates them. `PROMPT_PATH_EPOCH` stays 2: text-only keys do not change |
 | Drafter and lookup | Unchanged: the drafter embeds id 129264 at image rows (the reference does the same); prompt lookup may propose it and verification rejects or accepts it like any id | Fidelity to the reference, no new path |
 | Token count | `/v1/messages/count_tokens` and the context-overflow check count the expanded span (grid from the image header only; no full decode) | Clients budget by the same number the prompt uses |
-| Remote URLs | `http(s)` image URLs are a 400 unless `WW_IMAGE_URL_FETCH=1` (then a 30 s fetch with the size limit) | A server that fetches arbitrary URLs is an SSRF surface; Claude Code and omp send base64 |
-| Limits | `WW_IMAGE_MAX_PER_REQUEST` (default 64), `WW_IMAGE_MAX_MIB` (default 20, raw bytes per image), decoded pixel cap 50 MP (constant) | Bound memory and time per request |
-| Formats | What the `image` crate decodes with its default features (PNG, JPEG, GIF first frame, WebP, BMP); the bytes are sniffed, `media_type` is advisory | Matches what clients send |
+| Remote URLs | `http(s)` image URLs are fetched by default, as the vLLM stack does (5 s timeout, redirects followed, pixel cap applied); `WW_IMAGE_URL_DOMAINS` restricts hosts, `WW_IMAGE_URL_FETCH=0` refuses them; `file://` only under `WW_IMAGE_LOCAL_PATH` | Parity with the stack (§2b); the two switches are the equivalents of vLLM's `--allowed-media-domains` and `--allowed-local-media-path` |
+| Limits | `WW_IMAGE_MAX_PER_REQUEST` 999, `WW_IMAGE_MAX_PIXELS` 178,956,970, `WW_IMAGE_MAX_MIB` 0 (off) | vLLM's defaults (§2b); operators can tighten |
+| Formats and alpha | The `image` crate's decoders (list in §2b); bytes are sniffed, `media_type` is advisory; images with an alpha channel are composited on white before the reference pipeline | Parity with Pillow's common formats and vLLM's `rgba_to_rgb` |
 | Switch | `WW_VISION` (default `1`); `0` keeps today's text placeholder and skips the weight pin | Portability: a host without the RAM or without the vision tensors can still serve text |
 | Roles | Image blocks are accepted in user, tool-result and assistant history messages alike, each as one placeholder in prompt order | The reference encoder processes every message's blocks the same way (`process_image_messages`) |
 
@@ -67,8 +85,8 @@ Each unit has one purpose and a narrow interface. New code lives in `src/vision/
 | Unit | Does | Interface | Depends on |
 |---|---|---|---|
 | `src/vision/plan.rs` | The grid math: `plan(width, height) -> ImagePlan { best_w, best_h, n_vit_h, n_vit_w, n_llm_h, n_llm_w }`, `ImagePlan::tokens()`, `ImagePlan::types() -> impl Iterator<Item = SlotType>` | Pure functions; constants from §2 | nothing |
-| `src/vision/decode.rs` | Bytes → `Preprocessed { patches: Vec<bf16> (n_vit × 588), plan, digest }`: sniff, decode, RGB, pad (bicubic, grey), normalise, patchify; header-only `dimensions(bytes)` for counting | `image` crate | `plan.rs` |
-| `src/vision/intake.rs` | `ImageRecord` from a content block (base64 data, data URL, URL policy, size limits); `ImageSpan { start, len, plan, digest, source: Arc<Preprocessed> }` | serde_json values | `decode.rs` |
+| `src/vision/decode.rs` | Bytes → `Preprocessed { patches: Vec<bf16> (n_vit × 588), plan, digest }`: sniff, decode, alpha on white, RGB, pad (bicubic, grey), normalise, patchify; header-only `dimensions(bytes)` for counting | `image` crate | `plan.rs` |
+| `src/vision/intake.rs` | `ImageRecord` from a content block (base64 data, data URL, `http(s)` fetch with the domain list and timeout, `file://` under the allowed path, limits); `ImageSpan { start, len, plan, digest, source: Arc<Preprocessed> }` | serde_json values, `reqwest` (rustls) | `decode.rs` |
 | `src/vision/encoder.rs` | `Encoder::pin(weights) -> Encoder` (host-pinned BF16 tensors, shape-checked); `encode(rt, &Preprocessed) -> Dev` (n_llm_h × n_llm_w rows × 5120, BF16); streaming of blocks; scratch within the cap | runtime dense context, upload stream | `native/vision.cu` |
 | `native/vision.cu` | Kernels: patch-embed layout, RMSNorm (1024, F32 math), 2-D RoPE, bidirectional online-softmax attention, SwiGLU gate, GELU, 3×3 unfold with zero pad, `ds_vision_merge` (scatter rows + delimiters into the four `h` copies, F32 and BF16 layouts) | CUDA, cuBLAS | — |
 | `src/chat.rs` | `Prompt::image()` pushes the control placeholder (`\n\n` joins as for text blocks); `render*` collect `Vec<Value>` image blocks in prompt order across the three wires, including `tool_result` content and assistant history; reject the literal placeholder in text | existing `Prompt` | — |
@@ -79,7 +97,7 @@ Each unit has one purpose and a narrow interface. New code lives in `src/vision/
 | `src/engram.rs` | Sticky DEAD padding in `gather_at`; row gate mask in `apply` | ids | — |
 | `src/prefix.rs` `keys_at` | Digest mixing at span starts | spans | — |
 | `src/api/metrics` | `/metrics` `vision { images, image_tokens, encode_ms, failures, url_refused }` and `requests[].images`, `requests[].image_tokens` | — | — |
-| Registry and docs | `src/env_registry.rs`, `tools/configuration.toml` → `CONFIGURATION.md`; `API.md` "Images"; `CHANGELOG.md`; README feature line; `THIRD_PARTY_NOTICES.md` row for the `image` crate | — | — |
+| Registry and docs | `src/env_registry.rs`, `tools/configuration.toml` → `CONFIGURATION.md`; `API.md` "Images"; `CHANGELOG.md`; README feature line; `THIRD_PARTY_NOTICES.md` rows for the `image` and `reqwest` crates | — | — |
 
 ## 5. Data flow
 
@@ -108,9 +126,9 @@ Each unit has one purpose and a narrow interface. New code lives in `src/vision/
 
 | Condition | Response |
 |---|---|
-| Undecodable bytes, unsupported format, over `WW_IMAGE_MAX_MIB`, over 50 MP | 400 `invalid_request_error`, message names the image index and the reason |
+| Undecodable bytes, unsupported format, over `WW_IMAGE_MAX_MIB` (when set), over `WW_IMAGE_MAX_PIXELS` | 400 `invalid_request_error`, message names the image index and the reason |
 | More than `WW_IMAGE_MAX_PER_REQUEST` images | 400 |
-| `http(s)` URL with `WW_IMAGE_URL_FETCH` unset, Responses `file_id` | 400 with the setting or the rule named |
+| `http(s)` URL refused by `WW_IMAGE_URL_FETCH=0` or `WW_IMAGE_URL_DOMAINS`, `file://` outside `WW_IMAGE_LOCAL_PATH`, fetch timeout or HTTP error, Responses `file_id` | 400 with the setting or the rule named (vLLM answers 422 for a failed fetch; the engine keeps its 400 convention) |
 | Literal `<｜deepseek_image｜>` in a text field | 400 (the reference's rule) |
 | `WW_VISION=0` | Images become the text placeholder as today; `/metrics` `vision.enabled` false |
 | Encoder failure at run time (CUDA error) | The request fails like any other chunk failure; the fault path is the existing one |
@@ -124,11 +142,11 @@ Reference goldens come from the pack's own Python, run on the CPU inside the vLL
 | Level | What | How | Runs |
 |---|---|---|---|
 | Grid math | `plan` for a table of (width, height) pairs: tiny, square, very wide, very tall, 4K, odd sizes | Golden table from the reference's pure functions | CPU unit tests |
-| Preprocessing | Patches for the pack's `carrots.jpeg` and `corn.jpeg` plus synthetic PNGs (alpha, palette, 1×1, 10000×10) | Reference patches as BF16 goldens; tolerance recorded on the first run (bicubic implementations differ in rounding) | CPU unit tests |
-| Rendering | Image blocks on the three wires, nested in `tool_result`, two images interleaved with text (the pack's `test_input_5.json`), rejections | Segments and ids equal the reference encoder's (added to `tests/fixtures/encoding/`) | CPU unit tests, `tests/test_api_conformance.py` |
+| Preprocessing | Patches for the pack's `carrots.jpeg` and `corn.jpeg` plus synthetic PNGs (alpha, palette, 1×1, 10000×10), a WebP and a GIF | Goldens from vLLM's pipeline (`rgba_to_rgb` + the pack's `load_image`) as BF16; tolerance recorded on the first run (bicubic implementations differ in rounding) | CPU unit tests |
+| Rendering | Image blocks on the three wires (`image_url` object and string, `input_image`, Anthropic `image` base64 and url), nested in `tool_result`, two images interleaved with text (the pack's `test_input_5.json`), rejections, URL policy with a local test server | Segments and ids equal the reference encoder's (added to `tests/fixtures/encoding/`) | CPU unit tests, `tests/test_api_conformance.py` |
 | Encoder kernels | Aligner output for the reference patches of each test image | Per-row cosine ≥ 0.999 and max abs error recorded vs the reference BF16 output; scratch peak under the cap | `#[ignore]` GPU tests (`tools/test_gpu.sh vision`) |
 | Routing, Engram, keys | Mask derivation, sticky padding, gate zeroing, digest mixing | Unit tests on synthetic ids; a GPU test compares one image prompt's first-layer routes to the reference's | CPU + GPU |
-| End to end | The pack's two-image prompt, a screenshot with text, a chart, an image inside a tool result, two sessions with images at once; the same prompts on the vLLM stack | Answers judged on content; the vLLM stack is the comparison target | GPU session |
+| End to end | The recipe's `bench/test-image.py` (the four checks the vLLM stack passes: code word and shapes, solid colour, same image again, two images), the pack's two-image prompt, a screenshot with text, a chart, an image inside a tool result, an `http(s)` image, two sessions with images at once; the same prompts on the vLLM stack | `test-image.py` 4/4 like the stack; the rest judged on content against the vLLM answers | GPU session |
 | No regression | Text-only goldens byte-identical; decode matrix C1 and C6 at 4k within the noise band; prefix hit rate unchanged on the text benchmarks; `WW_VISION=0` renders today's placeholder | GPU session + CPU suite |
 
 ## 9. Phases
@@ -154,4 +172,5 @@ at the same time: they share only the `Preprocessed` type, fixed in V1's first c
 | Resident encoder weights on a rank | Costs expert-cache slots on both ranks; revisit if streaming shows in the step-time ledger |
 | Video, documents, files, image output | Not in the model's reference path |
 | Encoder on a third GPU | GPU 0 is the desktop card; the portability rule keeps two inference GPUs |
-| URL allow-lists | `WW_IMAGE_URL_FETCH` is a single switch; refine if a client needs it |
+| Formats beyond the `image` crate (AVIF, PSD, …) | Add a decoder when a client sends one |
+| vLLM's per-URL byte cache | Clients send base64; a fetch is already bounded by the timeout |
