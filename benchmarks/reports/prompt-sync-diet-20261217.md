@@ -178,7 +178,7 @@ Image `white-whale:9c20bcd`; order G, C3 (`BIG=1`), X2 (`PLAN=1`, `BIG=1`), C4, 
 - Each round's driver restored production at its end (`restore.log`: 19:19:56 and 20:13:09, `production running`,
   post-check up). At 20:13 the owner-chain-fusion session took the GPU lock and stopped production for its own
   harness engine (`white-whale-bench`, `white-whale:88a04fd`); its driver restored production at its end. At
-  20:35 `tools/ww status`: container `white-whale` on `white-whale:latest` (`c39f589`), healthy, `/health` 200; one
+  20:16 `tools/ww status`: container `white-whale` on `white-whale:latest` (`c39f589`), healthy, `/health` 200; one
   chat request answered `ok` (35 prompt tokens).
 - `white-whale:latest` not moved, no pin changed; images `white-whale:7dfbbc3` and `white-whale:9c20bcd` built with
   `LATEST` unset. Scratch prefix tiers deleted (`bracket/`, `round2/`, the warm bracket's tier in
