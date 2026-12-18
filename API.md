@@ -371,6 +371,7 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `prompt_sync_diet_staged_uploads`, `prompt_sync_diet_staged_waits`, `prompt_sync_diet_staged_slots` | u64 | C | Uploads through a pinned staging slot instead of a synchronous copy; of those, uploads that waited for a slot still in flight; slots allocated |
 | `prompt_sync_diet_peer_index_joins`, `prompt_sync_diet_peer_moves` | u64 | C | Peer-index joins and layer-20 hand-offs issued as stream waits instead of host waits |
 | `prompt_sync_diet_host_waits_kept` | u64 | C | Join or hand-off sites that kept the host wait (allocator lifetime fences off) |
+| `prompt_sync_diet_mirror_allocs` | u64 | C | Peer-index key mirrors allocated with headroom for the next chunks |
 | `prompt_sync_diet_avoided_per_chunk` | f64 | G | Staged uploads, joins and hand-offs per diet chunk (host synchronisations avoided); the allocator calls avoided show as fewer pool allocations |
 
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,

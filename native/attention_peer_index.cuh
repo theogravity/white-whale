@@ -29,6 +29,11 @@ struct PeerIndexCache {
     // The last ds4_index_peer_begin returned "unavailable" because a stage or
     // mirror cudaMalloc was refused (the caller may evict and begin again).
     bool malloc_oom=false;
+    // `WW_PROMPT_SYNC_DIET=1` (`ds4_index_peer_set_headroom`): a growing mirror
+    // gets room for the next chunks' keys (`mirror_target`), so it is not
+    // freed and allocated again (two device syncs on the peer, and a full
+    // re-copy of the keys) at almost every prompt chunk.
+    bool headroom=false;
 
     size_t bytes() const {
         size_t n=stage_capacity;
@@ -57,6 +62,23 @@ int optional_peer_status(cudaError_t status) {
         return peer_index_unavailable;
     }
     return int(status);
+}
+std::atomic<unsigned long long> peer_mirror_allocs{0};
+// The capacity a growing mirror is allocated with. Without headroom, or when
+// the budget needs an eviction anyway: exactly `mirror` (today's size). With
+// headroom: up to 1.5 x `mirror`, but never more than a third of the slack
+// left under the budget after the stage, the other mirrors and this one, so
+// the other mirrors keep room to grow. Same value in growth and begin (both
+// call it before any eviction).
+size_t mirror_target(const PeerIndexCache *p, const IndexMirror *selected, size_t mirror, size_t stage) {
+    if (!p->headroom || mirror <= selected->capacity) return mirror;
+    size_t others=0;
+    for (const auto &m:p->mirrors) if (&m!=selected) others+=m.capacity;
+    const size_t st=std::max(stage,p->stage_capacity);
+    if (others+st+mirror>peer_index_limit) return mirror;
+    const size_t slack=peer_index_limit-others-st-mirror;
+    const size_t extra=std::min(peer_index_round(mirror/2), slack/3/peer_index_granule*peer_index_granule);
+    return mirror+extra;
 }
 int discard_mirror(IndexMirror &m) {
     if (m.data) {
@@ -98,9 +120,15 @@ extern "C" size_t ds4_index_peer_growth(PeerIndexCache *p,uint64_t id,size_t key
     size_t stage=peer_stage_bytes(work,rows);
     size_t mirror=peer_index_round(keys);
     if (stage+mirror>peer_index_limit) return SIZE_MAX;
+    // A slot that `begin` would re-key starts empty there only in validity;
+    // its capacity is reused, as below.
+    const size_t target=mirror_target(p,slot,mirror,stage);
     return (stage>p->stage_capacity ? stage-p->stage_capacity:0) +
-           (mirror>slot->capacity ? mirror-slot->capacity:0);
+           (target>slot->capacity ? target-slot->capacity:0);
 }
+// `WW_PROMPT_SYNC_DIET=1`: set per scan by the Rust caller (src/attention_peer_index.rs).
+extern "C" void ds4_index_peer_set_headroom(PeerIndexCache *p,int on){ if (p) p->headroom=on!=0; }
+extern "C" unsigned long long ds4_index_peer_mirror_allocs(){ return peer_mirror_allocs.load(std::memory_order_relaxed); }
 
 extern "C" int ds4_index_peer_finish(PeerIndexCache *p) {
     if (!p || !p->active) return 0;
@@ -169,6 +197,8 @@ extern "C" int ds4_index_peer_begin(PeerIndexCache *p,uint64_t id,const void *ow
         selected->identity=id;
         selected->valid=0;
     }
+    // Before any eviction, as `ds4_index_peer_growth` computes it.
+    const size_t target=mirror_target(p,selected,mirror,stage);
     // This limit covers all mirrors and staging on this GPU, across sessions.
     while (p->bytes()-p->stage_capacity-selected->capacity +
            std::max(stage,p->stage_capacity)+std::max(mirror,selected->capacity)>peer_index_limit) {
@@ -186,13 +216,18 @@ extern "C" int ds4_index_peer_begin(PeerIndexCache *p,uint64_t id,const void *ow
     }
     if (mirror>selected->capacity) {
         int rc=discard_mirror(*selected); if(rc) return rc;
-        auto status=cudaMalloc(&selected->data,mirror);
+        // With headroom the target can only be taken while the budget still
+        // holds it (an eviction above may have changed nothing for it).
+        size_t alloc=target;
+        if (p->bytes()-p->stage_capacity+std::max(stage,p->stage_capacity)+alloc>peer_index_limit) alloc=mirror;
+        auto status=cudaMalloc(&selected->data,alloc);
         if (status!=cudaSuccess) {
             selected->data=nullptr;
             p->malloc_oom=status==cudaErrorMemoryAllocation;
             return optional_peer_status(status);
         }
-        selected->capacity=mirror; selected->identity=id;
+        selected->capacity=alloc; selected->identity=id;
+        if (p->headroom) peer_mirror_allocs.fetch_add(1,std::memory_order_relaxed);
     }
     if (selected->valid>keys) selected->valid=0;
     p->query_offset=work;

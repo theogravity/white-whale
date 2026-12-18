@@ -22,7 +22,11 @@
 //!   the peer's stream;
 //! - the layer-20 hand-off (`ds_copy_peer_f32_async`): stream-ordered on the
 //!   destination's legacy stream instead of `cudaMemcpyPeer` plus a host
-//!   `cudaStreamSynchronize`.
+//!   `cudaStreamSynchronize`;
+//! - peer-index mirror headroom (round 2, `mirror_target` in
+//!   native/attention_peer_index.cuh): a growing key mirror on the peer is
+//!   allocated with room for the next chunks instead of being freed and
+//!   allocated again (two device syncs of the peer) at almost every chunk.
 //!
 //! The last two need the allocator's all-stream lifetime fences
 //! (`WW_FREE_ALL_DEVICES=1` or `WW_ASYNC_TRANSIENTS=1`, production has the
@@ -33,6 +37,7 @@ use std::sync::OnceLock;
 
 unsafe extern "C" {
     fn ds_staged_h2d_counters(out: *mut u64);
+    fn ds4_index_peer_mirror_allocs() -> u64;
 }
 
 /// The boot reader's parse: exactly `1` enables; unset, empty or `0` is off.
@@ -95,6 +100,9 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_peer_moves: u64,
     /// Join or hand-off sites that kept the host wait (lifetime fences off).
     pub prompt_sync_diet_host_waits_kept: u64,
+    /// Peer-index key mirrors allocated with headroom (each replaces a
+    /// free-and-allocate that would otherwise recur at the next chunks).
+    pub prompt_sync_diet_mirror_allocs: u64,
     /// Host synchronisations avoided per diet chunk: staged uploads, joins and
     /// hand-offs (each was a drain of a stream). Allocator syncs avoided by the
     /// pool fences are not counted here (compare `pool_allocations` per chunk
@@ -102,7 +110,7 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_avoided_per_chunk: f64,
 }
 
-pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 3]) -> Stats {
+pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 4]) -> Stats {
     let avoided = native[0] + rust[PEER_INDEX_JOINS] + rust[PEER_MOVES];
     let chunks = rust[CHUNKS];
     Stats {
@@ -115,6 +123,7 @@ pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 3]) -> Stats {
         prompt_sync_diet_peer_index_joins: rust[PEER_INDEX_JOINS],
         prompt_sync_diet_peer_moves: rust[PEER_MOVES],
         prompt_sync_diet_host_waits_kept: rust[HOST_WAITS_KEPT],
+        prompt_sync_diet_mirror_allocs: native[3],
         prompt_sync_diet_avoided_per_chunk: if chunks == 0 {
             0.0
         } else {
@@ -123,15 +132,22 @@ pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 3]) -> Stats {
     }
 }
 
+fn native() -> [u64; 4] {
+    let mut out = [0u64; 4];
+    unsafe {
+        ds_staged_h2d_counters(out.as_mut_ptr());
+        out[3] = ds4_index_peer_mirror_allocs();
+    }
+    out
+}
+
 /// `/metrics` block: present while the flag is on or once a chunk ran with it.
 pub(crate) fn stats() -> Option<Stats> {
     if !enabled() && !USED.load(Relaxed) {
         return None;
     }
     let rust = std::array::from_fn(|i| COUNTERS[i].load(Relaxed));
-    let mut native = [0u64; 3];
-    unsafe { ds_staged_h2d_counters(native.as_mut_ptr()) };
-    Some(stats_from(rust, native))
+    Some(stats_from(rust, native()))
 }
 
 /// Tests only: the counters whatever the flag reads now (the GPU identity
@@ -139,9 +155,7 @@ pub(crate) fn stats() -> Option<Stats> {
 #[cfg(test)]
 pub(crate) fn raw_stats() -> Stats {
     let rust = std::array::from_fn(|i| COUNTERS[i].load(Relaxed));
-    let mut native = [0u64; 3];
-    unsafe { ds_staged_h2d_counters(native.as_mut_ptr()) };
-    stats_from(rust, native)
+    stats_from(rust, native())
 }
 
 #[cfg(test)]
@@ -171,10 +185,11 @@ mod tests {
         rust[PEER_INDEX_JOINS] = 12;
         rust[PEER_MOVES] = 8;
         rust[LAYER_FENCES] = 160;
-        let s = stats_from(rust, [20, 1, 6]);
+        let s = stats_from(rust, [20, 1, 6, 2]);
         assert_eq!(s.prompt_sync_diet_avoided_per_chunk, 10.0);
         assert_eq!(s.prompt_sync_diet_staged_waits, 1);
         assert_eq!(s.prompt_sync_diet_layer_fences, 160);
-        assert_eq!(stats_from([0; 6], [0; 3]).prompt_sync_diet_avoided_per_chunk, 0.0);
+        assert_eq!(s.prompt_sync_diet_mirror_allocs, 2);
+        assert_eq!(stats_from([0; 6], [0; 4]).prompt_sync_diet_avoided_per_chunk, 0.0);
     }
 }

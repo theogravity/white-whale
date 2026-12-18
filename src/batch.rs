@@ -1495,10 +1495,11 @@ mod tests {
         let on = delta(&c1, &c2);
         eprintln!(
             "sync diet on arm: chunks {}, layer fences {}, staged uploads {}, peer-index joins {}, hand-offs {}, \
-             pool allocations {}, host waits kept {}; checkpoints {}",
+             pool allocations {}, host waits kept {}, mirror allocations {}; checkpoints {}",
             on[0], on[1], on[2], on[3], on[4],
             c2.prompt_sync_diet_pool_allocations - c1.prompt_sync_diet_pool_allocations,
             c2.prompt_sync_diet_host_waits_kept - c1.prompt_sync_diet_host_waits_kept,
+            c2.prompt_sync_diet_mirror_allocs - c1.prompt_sync_diet_mirror_allocs,
             b.1.len()
         );
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every diet site: {on:?} (production flags set?)");

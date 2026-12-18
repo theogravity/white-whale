@@ -59,7 +59,7 @@ def vram_floor(label, timed=False):
 
 ref = {d["seed"]: (d.get("content_sha256"), d.get("reasoning_sha256")) for d in rows(labels[0])}
 print(f"{'arm':5} {'60k s1':>7} {'60k s2':>7} {'60k mean':>8} {'196k s1':>8} {'196k s2':>8} {'196k mean':>9} "
-      f"{'tok/s 196k':>10} {'505k':>6} ident plan         diet: chunks fences allocs staged waits joins moves kept  vram_min_MiB")
+      f"{'tok/s 196k':>10} {'505k':>6} ident plan         diet: chunks fences allocs staged waits joins moves kept mirrors  vram_min_MiB")
 for lab in labels:
     rs = rows(lab)
     by = {}
@@ -83,7 +83,7 @@ for lab in labels:
                 plan = d["sha256"][:12]
     a, b = metrics(lab, "before"), metrics(lab, "prompts")
     keys = ("chunks", "layer_fences", "pool_allocations", "staged_uploads", "staged_waits", "peer_index_joins",
-            "peer_moves", "host_waits_kept")
+            "peer_moves", "host_waits_kept", "mirror_allocs")
     cp = " ".join(str(b.get("prompt_sync_diet_" + k, 0) - a.get("prompt_sync_diet_" + k, 0))
                   if "prompt_sync_diet_chunks" in b else "-" for k in keys)
     f = lambda xs, i: f"{xs[i]:.2f}" if len(xs) > i else "-"

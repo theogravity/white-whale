@@ -21,6 +21,7 @@ unsafe extern "C" {
         rows: i32,
     ) -> usize;
     fn ds4_index_peer_malloc_oom(cache: *const c_void) -> i32;
+    fn ds4_index_peer_set_headroom(cache: *mut c_void, on: i32);
     fn ds4_index_peer_begin(
         cache: *mut c_void,
         id: u64,
@@ -124,6 +125,9 @@ impl Scan {
         };
         let key_bytes = positions * INDEX_BYTES;
         let rows = rows.try_into()?;
+        // `WW_PROMPT_SYNC_DIET=1`: a growing key mirror gets room for the next
+        // chunks (native `mirror_target`); capacity only, the same keys are copied.
+        unsafe { ds4_index_peer_set_headroom(scan.raw(), rt.sync_diet.into()) };
         let growth = unsafe { ds4_index_peer_growth(scan.raw(), id, key_bytes, work, rows) };
         if growth == usize::MAX {
             return Ok(None);
