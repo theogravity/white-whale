@@ -6,7 +6,7 @@
 D=$(cd "$(dirname "$0")" && pwd)
 source "$D/../../../harness/lib.sh"
 log() { echo "$(date -Is) $*" | tee -a "$OUT/session.log"; }
-gpu_lock_take || exit 75
+gpu_lock_take "${LOCK_WAIT:-0}" || exit 75
 install_restore_trap
 stop_production
 log "session start: image $WW_IMAGE xid $(xid_count) power_cap $(cat /sys/class/hwmon/hwmon5/power1_cap)"

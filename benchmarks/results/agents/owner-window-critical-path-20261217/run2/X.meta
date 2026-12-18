@@ -1,0 +1,10 @@
+label=X mode=t image=white-whale:88a04fd env=[WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1] plan=1 big=1 start=2026-12-17T19:41:09-08:00
+power_cap=225000000 xid_before=0
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2070 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T19:42:29-08:00 xid=0
+prompts_start 2026-12-17T19:42:30-08:00
+{"applied":{"WW_ROUTE_READ_SM":"verify"},"generation":1,"quiesced":true}
+plan_start 2026-12-17T19:43:48-08:00
+plan_end 2026-12-17T19:50:04-08:00
+done 2026-12-17T19:50:11-08:00 xid_after=0

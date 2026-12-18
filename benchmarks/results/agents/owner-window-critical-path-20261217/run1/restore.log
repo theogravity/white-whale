@@ -1,0 +1,13 @@
+2026-12-17T18:13:44-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-owner-window/benchmarks/results/agents/owner-window-critical-path-20261217/run1/production-stopped
+2026-12-17T18:18:07-08:00 held.sh 431685: end of run (exit 0): nested under 430013, which applies the restore rule at its end
+2026-12-17T18:18:07-08:00 session.sh 430013: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-17T18:18:07-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T18:19:24-08:00 session.sh 430013: restore outcome: production running
+2026-12-17T18:19:24-08:00 session.sh 430013: post-check production: up
