@@ -1,5 +1,6 @@
 #!/bin/bash
-# One arm of plans/owner-chain-fusion.md: arm.sh LABEL t|n [ENV=VAL...]; PLAN=1 planning, BIG=1 505k; t = timed
+# One arm of plans/owner-chain-fusion.md: arm.sh LABEL t|n [ENV=VAL...]; PLAN=1 planning, BIG=1 505k (ONLY505=1:
+# without the four 60k / 196k prompts); t = timed
 # prompts, n = nsys 196k capture. Nested under session.sh. Adapted from session cold-prefetch-copy-hide's arm.sh.
 D=$(cd "$(dirname "$0")" && pwd)
 # No arm inherits another's value of the candidate flag (session prompt-mirror-h, "Things that went wrong"):
@@ -31,7 +32,8 @@ ww_curl -s "$BASE/metrics" > "$OUT/$label.metrics-before.json" 2>/dev/null
 echo "prompts_start $(date -Is)" >> "$M"
 if [ "$mode" = t ]; then
     measure_begin "$label"
-    for c in 19000,602041 62000,602042 19000,5817 62000,5818; do
+    small=(19000,602041 62000,602042 19000,5817 62000,5818); [ "${ONLY505:-0}" = 1 ] && small=()   # ONLY505=1: the 505k prompt alone
+    for c in "${small[@]}"; do
         python3 "$REPO/tools/cold_prefill.py" --base "$BASE" --timing-only $c >> "$OUT/$label.jsonl" 2>> "$OUT/$label.err" || echo "prompt_failed $c" >> "$M"
     done
     [ "${BIG:-0}" = 1 ] && { python3 "$REPO/tools/cold_prefill.py" --base "$BASE" --timing-only 160000,602043 >> "$OUT/$label-505k.jsonl" 2>> "$OUT/$label.err" || echo "prompt_failed 505k" >> "$M"; }

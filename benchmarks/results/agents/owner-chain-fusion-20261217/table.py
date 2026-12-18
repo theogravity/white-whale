@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Arm table of the owner-chain-fusion bracket. usage: table.py <session out dir> LABEL...
 TTFT per prompt, mean per size (60k, 196k: two seeds; 505k: one), prefill rate = prompt tokens / TTFT, content and
-reasoning hashes (12 hex), /metrics prompt_fuse_chain deltas over the arm, minimum free VRAM per GPU over the arm."""
+reasoning hashes (12 hex), /metrics prompt_fuse_chain deltas over the arm, minimum free VRAM per GPU in the timed prompts."""
 import json, os, sys
 
 out, labels = sys.argv[1], sys.argv[2:]
@@ -26,12 +26,24 @@ def metrics(label, which):
 
 
 def vram(label):
+    """Minimum free VRAM per GPU (host index) inside the timed prompts (meta prompts_start .. prompts_end)."""
+    import datetime, re
     p = os.path.join(out, f"{label}.vram")
     low = {}
+    try:
+        meta = open(os.path.join(out, f"{label}.meta")).read()
+        t0 = datetime.datetime.fromisoformat(re.search(r"prompts_start (\S+)", meta).group(1)).replace(tzinfo=None)
+        m = re.search(r"prompts_end (\S+)", meta)
+        t1 = datetime.datetime.fromisoformat(m.group(1)).replace(tzinfo=None) if m else None
+    except Exception:
+        return low
     if os.path.exists(p):
         for line in open(p):
             f = [x.strip() for x in line.split(",")]
-            if len(f) == 3 and f[2].isdigit():
+            if len(f) != 3 or not f[2].isdigit():
+                continue
+            ts = datetime.datetime.strptime(f[0][:19], "%Y/%m/%d %H:%M:%S")
+            if ts >= t0 and (t1 is None or ts <= t1):
                 low[f[1]] = min(low.get(f[1], 1 << 30), int(f[2]))
     return low
 
@@ -66,7 +78,7 @@ print()
 for label in labels:
     a, b = metrics(label, "before").get("prompt_fuse_chain") or {}, metrics(label, "after").get("prompt_fuse_chain") or {}
     d = {k: b.get(k, 0) - a.get(k, 0) for k in b} if b else {}
-    print(f"  {label}: prompt_fuse_chain delta {d or 'absent'}; min free VRAM MiB {vram(label)}")
+    print(f"  {label}: prompt_fuse_chain delta {d or 'absent'}; min free VRAM MiB in the timed prompts {vram(label)}")
 print()
 cs = [l for l in labels if l.startswith("C")]
 xs = [l for l in labels if l.startswith("X")]

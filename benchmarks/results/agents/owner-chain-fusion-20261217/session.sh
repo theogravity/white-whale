@@ -25,13 +25,13 @@ for step in "$@"; do
         continue
     fi
     IFS=: read -r label mode envs <<< "$step"
-    args=(); plan=0; big=0
+    args=(); plan=0; big=0; only=0
     IFS=, read -ra items <<< "$envs"
     for kv in "${items[@]}"; do
-        case $kv in PLAN=1) plan=1 ;; BIG=1) big=1 ;; "") ;; *) args+=("$kv") ;; esac
+        case $kv in PLAN=1) plan=1 ;; BIG=1) big=1 ;; ONLY505=1) only=1 ;; "") ;; *) args+=("$kv") ;; esac
     done
     log "begin $label mode=$mode plan=$plan big=$big env=[${args[*]}]"
-    PLAN=$plan BIG=$big env -u SHELLOPTS bash "$D/arm.sh" "$label" "$mode" "${args[@]}"
+    ONLY505=$only PLAN=$plan BIG=$big env -u SHELLOPTS bash "$D/arm.sh" "$label" "$mode" "${args[@]}"
     rc=$?
     summ=$(python3 - "$OUT/$label.jsonl" "$OUT/$label-plan.jsonl" <<'PY'
 import json, sys

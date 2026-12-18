@@ -49,3 +49,15 @@ Per timed arm (`arm.sh`, after the cold-prefetch session's driver):
 ~10 min G (model load + four arms), ~2.5 min per timed control, ~10 min X1 (505k + planning), ~4 min N1: ~35 min
 with one boot per arm. Production is restored by the restore trap at the end; then `tools/ww status` and one chat
 request. Every foreground command under 10 minutes; the session runs in the background with polls.
+
+## Addendum (2026-12-17 19:45, after run 3)
+
+Run 3 (C3 / X2 / C4, flag reaching the engine) put X2's one 505k prompt at 40.80 s against C4's 38.85 s (+5.0 %),
+outside the flag-off 505k range of the day (38.70–39.16 s here). The allowed second sample:
+
+| # | Label | Settings | Measures |
+|---|---|---|---|
+| 5 | X3 | `WW_PROMPT_FUSE_CHAIN=1`, `BIG=1`, `ONLY505=1` (the 505k prompt alone after the 5k warm-up) | 505k TTFT, hash |
+| 6 | C5 | `WW_PROMPT_FUSE_CHAIN=0`, `BIG=1`, `ONLY505=1` | 505k TTFT, hash |
+
+Same image `white-whale:b3cad39`, one cold boot each, ~3 min per arm.
