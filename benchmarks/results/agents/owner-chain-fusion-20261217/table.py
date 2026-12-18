@@ -37,8 +37,10 @@ def vram(label):
         t1 = datetime.datetime.fromisoformat(m.group(1)).replace(tzinfo=None) if m else None
     except Exception:
         return low
-    if os.path.exists(p):
-        for line in open(p):
+    import gzip
+    src = open(p) if os.path.exists(p) else gzip.open(p + ".gz", "rt") if os.path.exists(p + ".gz") else None
+    if src:
+        for line in src:
             f = [x.strip() for x in line.split(",")]
             if len(f) != 3 or not f[2].isdigit():
                 continue

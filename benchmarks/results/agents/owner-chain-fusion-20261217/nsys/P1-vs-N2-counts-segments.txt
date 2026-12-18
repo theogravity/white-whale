@@ -1,0 +1,32 @@
+== P1
+chunks 8: GPU-0 kernels per chunk 8506
+  interleave                 20.0 per chunk     5.71 ms
+  expand_prepare_v2          37.0 per chunk    36.43 ms
+  expand_prepare_halves       0.0 per chunk     0.00 ms
+  f32_to_half_kernel         20.0 per chunk     4.96 ms
+  finish_peer                80.0 per chunk    17.10 ms
+  prepare                    37.0 per chunk     8.04 ms
+  hc_proj_parts              40.0 per chunk    21.46 ms
+  quantize_input            245.0 per chunk    36.74 ms
+R->E host+readback     n= 88 median   4.131 ms  mean   4.603
+E->F experts           n= 88 median  13.972 ms  mean  13.922
+F->Q owner tail        n= 88 median   4.517 ms  mean   6.149
+Q->W attention         n= 88 median  13.524 ms  mean  16.251
+W->R ffn window        n= 88 median   2.310 ms  mean   2.739
+cycle                  n= 88 median  40.097 ms  mean  43.663
+== N2
+chunks 8: GPU-0 kernels per chunk 8823
+  interleave                  0.0 per chunk     0.00 ms
+  expand_prepare_v2          68.0 per chunk    13.23 ms
+  expand_prepare_halves      80.0 per chunk    22.16 ms
+  f32_to_half_kernel          0.0 per chunk     0.00 ms
+  finish_peer                80.0 per chunk    18.96 ms
+  prepare                    42.0 per chunk     7.39 ms
+  hc_proj_parts              40.0 per chunk    20.28 ms
+  quantize_input            245.0 per chunk    36.79 ms
+R->E host+readback     n= 88 median   4.266 ms  mean   4.997
+E->F experts           n= 88 median  13.947 ms  mean  14.061
+F->Q owner tail        n= 88 median   3.861 ms  mean   5.854
+Q->W attention         n= 88 median  12.758 ms  mean  15.751
+W->R ffn window        n= 88 median   1.917 ms  mean   1.926
+cycle                  n= 88 median  38.379 ms  mean  42.590

@@ -1,7 +1,12 @@
-<!-- status: open
-conclusion: Design and build of WW_PROMPT_FUSE_CHAIN (runtime, default off): the FFN boundary's fused expand reads the wo_b halves per landed slice and writes the FP16 staging copy; the attention boundary runs the deferred BF16 finish slice by slice with the expand. Expected -31 to -35 ms per 900 ms chunk (~3.5 %); GPU bracket pending.
-link: ../../benchmarks/harness/plans/owner-chain-fusion.md
+<!-- status: measured
+conclusion: Measured 2026-12-17 (session owner-chain-fusion), kept as a candidate for promotion. WW_PROMPT_FUSE_CHAIN (built, runtime, default off) is bit-identical (GPU test, cold hashes, planning) and shortens the owner's two boundary chains by ~1.25 and ~0.9 ms per layer (median layer cycle 40.10 -> 38.38 ms): cold TTFT -2.7 / -1.9 % at 60k / 196k, faster than both neighbouring controls. One 505k sample +5.0 % (40.80 vs 38.85 s), second sample not run (session paused): unresolved.
+link: ../../benchmarks/reports/owner-chain-fusion-20261217.md
 -->
+
+> **GPU result (2026-12-17, [session report](../../benchmarks/reports/owner-chain-fusion-20261217.md)):** kept as a
+> candidate for promotion. Identity holds; −2.7 / −1.9 % TTFT at 60k / 196k; the one 505k sample (+5.0 %) is
+> unresolved. Section 6.
+
 # Owner chain fusion: fewer passes on the owner GPU's prompt-path chain (2026-12-17)
 
 Design study for the prompt-path lever "shrink the owner GPU's serial elementwise chain", for whoever works on cold
@@ -199,6 +204,19 @@ so deterministic; equal digests at ~220 points per arm stand for bit equality.
 - The deferred interleave relies on no other `wo_b` halves call on the link between the attention and the FFN
   expand (true in `src/batch.rs`; the guard is disarmed right after the attention).
 
-## 6. Results
+## 6. Results (2026-12-17, [session report](../../benchmarks/reports/owner-chain-fusion-20261217.md))
 
-Pending (GPU bracket, [plan](../../benchmarks/harness/plans/owner-chain-fusion.md)).
+| Item | Result |
+|---|---|
+| Identity | GPU test: 1,216 h / x digests per arm, tokens, KV + DSpark snapshots identical (off / on / off); cold prompts hash-identical to the controls and session cmp-1214; planning `61da3309f2d4` with the flag on |
+| TTFT, X2 against C3 / C4 | 60k −2.7 %, 196k −1.9 %: faster than both controls (and all five flag-off boots) at both sizes |
+| 505k | One sample: 40.80 s against C4's 38.85 s (+5.0 %); the second sample was not run (session paused); unresolved |
+| Owner chain on GPU 0 (N2 capture) | FFN boundary 2.37 → 1.12 ms after the last `wo_b` GEMM; attention boundary 2.77 → 1.83 ms; median layer cycle 40.10 → 38.38 ms, mean 43.66 → 42.59 ms |
+| Kernels per chunk | `interleave` and `f32_to_half` gone (40 launches, 10.7 ms); total launches 8,506 → 8,823 (sliced expands) |
+
+- The design's per-layer estimate holds for the median layer (−1.72 ms against −1.55 to −1.75 ms estimated), but the
+  long cycles do not move: the router read-back behind the x push and the host's descriptor build (4.1–5.0 ms per
+  layer), prefix stores and the Engram layers bound them. The chunk gains ~16–21 ms, not the estimated 31–35.
+- Planning ran 469 scratch recoveries against 58 with the flag off (equal wall time and outputs); cause not isolated.
+- Not built: F4, F5 (section 2). F5 (the `wq_b` BF16 scatter, 15 ms per chunk on both GPUs) is the largest exact
+  candidate left on this chain, gated on a model-free cuBLASLt identity probe.
