@@ -147,10 +147,13 @@ impl Drop for InterleaveGuard {
 static PROBE_ON: AtomicBool = AtomicBool::new(false);
 static PROBE: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
-/// Tests only: start (`true`, cleared) or stop recording layer-end digests.
+/// Tests only: start (`true`: the record is cleared first) or stop (`false`: kept for `probe_take`) recording
+/// layer-end digests.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn probe_record(on: bool) {
-    PROBE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    if on {
+        PROBE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
     PROBE_ON.store(on, Relaxed);
 }
 
@@ -218,6 +221,21 @@ mod tests {
         assert_eq!(plan(Layer { fuse_next: false, ..layer() }), Plan { ffn: true, attn: false });
         assert_eq!(plan(Layer { y_bf16: false, ..layer() }), Plan { ffn: true, attn: false });
         assert_eq!(plan(Layer { defer_finish: true, ..layer() }), Plan { ffn: true, attn: false });
+    }
+
+    /// Stopping keeps the record for `probe_take`; starting clears it (session owner-chain-fusion's first GPU run
+    /// failed with "too few probe points: 0" because stopping cleared it).
+    #[test]
+    fn probe_record_keeps_the_digests_until_taken() {
+        probe_record(true);
+        PROBE.lock().unwrap().push(("x".into(), 1));
+        probe_record(false);
+        assert_eq!(probe_take(), vec![("x".to_string(), 1)]);
+        assert!(probe_take().is_empty());
+        PROBE.lock().unwrap().push(("y".into(), 2));
+        probe_record(true);
+        assert!(probe_take().is_empty());
+        probe_record(false);
     }
 
     #[test]
