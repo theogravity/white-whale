@@ -3386,6 +3386,15 @@ source = "src/prompt_release.rs"
 doc = "Consecutive scheduler steps with no prompt in flight before a WW_PROMPT_BUFFER_RELEASE pass runs."
 note = "Range 1..=1000000; an invalid value disables the whole release feature with a log line."
 
+[flags.WW_PROMPT_FUSE_CHAIN]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "experimental"
+source = "src/prompt_fuse.rs"
+doc = "Prompt chunks: fewer passes over memory on the owner GPU's elementwise chain, same arithmetic. FFN boundary: the sliced wo_b halves call (WW_WOB_SLICES) leaves its interleave to the fused residual expand, which reads the two halves directly per landed token slice and also writes the FP16 copy of the FFN input that the peer staging pushes (no interleave, no f32_to_half pass). Attention boundary: the BF16 MoE output's finish slices (WW_Y_BF16, WW_COLLECT_SLICES) are deferred and run with the expand per landed slice, as WW_DEFER_FINISH does for the fp32 output."
+note = "Runtime-switchable at any time: read once at each prompt layer's start (src/prompt_fuse.rs@@pub(crate) fn plan(l: Layer) -> Plan {@@); the deferrals it arms are consumed in the same layer and it sizes no memory. Same operations in the same order on every value, only the passes, row slicing of row-local kernels and launch order change: bit-identical by construction, so not a prompt-numerics flag (GPU test cuda_prompt_fuse_chain_matches compares h and x at every layer end). Inert on decode, FP32 streams, WW_PROMPT_LANES=2, decode graphs and with WW_ACT_TRACE or WW_DEBUG_SYNC; the attention boundary yields to WW_DEFER_FINISH=1. /metrics prompt_fuse_chain: ffn_layers, ffn_slices, ffn_declined, half_reused, attn_layers, attn_declined. Design: docs/notes/owner-chain-fusion-2026-12-17.md."
+
 [flags.WW_PROMPT_GROUPS]
 group = "prefill"
 kind = "int"

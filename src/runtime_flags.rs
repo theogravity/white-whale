@@ -686,6 +686,8 @@ pub(crate) static EXTEND_REPETITION: Override = Override::new();
 /// (src/prompt_order.rs; 0 off, 1 on, 2 unset = the order's default).
 pub(crate) static HEAD_PARALLEL_PREFILL: Override = Override::new();
 pub(crate) static HEAD_PARALLEL_MIXED: Override = Override::new();
+/// `WW_PROMPT_FUSE_CHAIN`: 0 off, 1 on (src/prompt_fuse.rs; read once per prompt layer).
+pub(crate) static PROMPT_FUSE_CHAIN: Override = Override::new();
 /// `WW_PREFIX_SHARE` (idle-only), `_WINDOW_MS`, `_MIN_TOKENS` (0 = one
 /// chunk) (src/prefix_share.rs `effective`).
 pub(crate) static PREFIX_SHARE: Override = Override::new();
@@ -902,7 +904,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 103] = [
+pub(crate) static FLAGS: [Flag; 104] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1152,6 +1154,11 @@ pub(crate) static FLAGS: [Flag; 103] = [
     // write the same KV layout (production already alternates between them).
     Flag { name: "WW_HEAD_PARALLEL_PREFILL", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&HEAD_PARALLEL_PREFILL), idle_only: false },
+    // Owner chain fusion (docs/notes/owner-chain-fusion-2026-12-17.md): read once at each prompt layer's start
+    // (src/batch.rs), so a chunk's layer sees one value; the deferrals it arms are consumed within that layer.
+    // Same kernels' arithmetic, fewer passes: bit-identical by construction, sizes no memory.
+    Flag { name: "WW_PROMPT_FUSE_CHAIN", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&PROMPT_FUSE_CHAIN), idle_only: false },
     Flag { name: "WW_HEAD_PARALLEL_MIXED", accepts: "0 or 1 (empty = the prompt order's default)", valid: bool01,
            encode: |v| v.map_or(2, |s| one(Some(s)).into()),
            target: Target::Cell(&HEAD_PARALLEL_MIXED), idle_only: false },

@@ -8,6 +8,7 @@
 #include "pdl.cuh"
 #include "decode_fuse.cuh"
 #include <cuda_bf16.h>
+#include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <math_constants.h>
 
@@ -15,6 +16,11 @@
 extern "C" int ds_moe_deferred_take(int dev, const float *out, int *ns, int *per);
 extern "C" int ds_moe_deferred_slice(int dev, int k);
 extern "C" int ds_moe_deferred_flush(int dev);
+extern "C" int ds_moe_deferred_take_y16(int dev, const void *y16, int *ns, int *per);
+// Deferred `wo_b` interleave (native/parallel_dense.cu, `WW_PROMPT_FUSE_CHAIN`).
+extern "C" int ds_tp_deferred_take(int dev, const float *out, const float **parts, const void **landing,
+                                   int *half, int *batch, int *ns, int *per);
+extern "C" int ds_tp_deferred_wait(int dev, int k);
 
 namespace {
 constexpr int width = 5120;
@@ -392,6 +398,159 @@ expand_prepare_v2(H *__restrict__ h, const Y *__restrict__ x, const float *__res
   ww_pdl_wait<Pdl>();  // PDL: before x (the branch output) and the streams h are read and rewritten
   expand_prepare_body<ParallelRms, true>(h, x, mix, norm, out, h_inv_out, remote);
   ww_pdl_trigger<Pdl>();
+}
+
+// `WW_PROMPT_FUSE_CHAIN=1` (docs/notes/owner-chain-fusion-2026-12-17.md §3.1): the FFN boundary's fused expand
+// with the attention output read straight from the two `wo_b` halves (no `interleave` pass) and, `HalfOut`, the
+// FP16 copy of the FFN input that the peer staging pushes (no `f32_to_half` pass). Row t's branch output is
+// y[d] = d < width/2 ? home[t][d] : bf16->fp32(peer[t][d - width/2]), the exact floats `interleave` writes into the
+// buffer `expand_prepare_v2` reads (packed wire). Everything after the loads is `expand_prepare_body<.., V2>` with
+// BF16 streams, statement for statement (same operations, same order, same stores); the half store is
+// `__float2half_rn` of the stored value, as `f32_to_half_kernel`. A separate copy, so the production kernels are
+// untouched. Launched per landed token slice (one block per row; pointers offset to the slice's first row).
+template <bool ParallelRms, bool HalfOut>
+__global__ void __launch_bounds__(threads)
+expand_prepare_halves(__nv_bfloat16 *__restrict__ h, const float *__restrict__ home,
+                      const __nv_bfloat16 *__restrict__ peer, const float *__restrict__ mix,
+                      const float *__restrict__ norm, float *__restrict__ out,
+                      float *__restrict__ h_inv_out, __half *__restrict__ half_out) {
+  constexpr int half_width = width / 2, half_j = half_width / threads;
+  static_assert(half_width % threads == 0, "the halves split falls on a register boundary");
+  const int t = blockIdx.x;
+  const int tid = threadIdx.x;
+  h += t * channels * width;
+  home += size_t(t) * half_width;
+  peer += size_t(t) * half_width;
+  mix += t * controls;
+  out += t * width;
+  __shared__ float m[controls];
+  __shared__ float squares[ParallelRms ? 1 : width];
+  __shared__ float warp_h[threads / 32], warp_collapsed[threads / 32];
+  __shared__ float h_inv, collapsed_inv;
+  constexpr int n = width / threads;
+  float early_y[n], early_old[channels][n], weight[n];
+#pragma unroll
+  for (int j = 0; j < n; ++j) {
+    const int d = tid + j * threads;
+    early_y[j] = j < half_j ? home[d] : __bfloat162float(peer[d - half_width]);
+#pragma unroll
+    for (int c = 0; c < channels; ++c)
+      early_old[c][j] = ldh(&h[c * width + d]);
+  }
+#pragma unroll
+  for (int j = 0; j < n; ++j)
+    weight[j] = norm[tid + j * threads];
+  if (tid < controls)
+    m[tid] = mix[tid];
+  __syncthreads();
+  float fresh[channels][n];
+#pragma unroll
+  for (int j = 0; j < n; ++j) {
+    const int d = tid + j * threads;
+    const float y = early_y[j];
+    float old[channels];
+#pragma unroll
+    for (int c = 0; c < channels; ++c)
+      old[c] = early_old[c][j];
+#pragma unroll
+    for (int c = 0; c < channels; ++c) {
+      float sum = 0.f;
+#pragma unroll
+      for (int k = 0; k < channels; ++k)
+        sum = __fadd_rn(sum, __fmul_rn(old[k], m[8 + channels * k + c]));
+      const float v = bf(__fadd_rn(__fmul_rn(y, m[4 + c]), sum));
+      fresh[c][j] = v;
+      sth(&h[c * width + d], v);
+    }
+  }
+  float values[n] = {};
+  float energy = 0.f;
+#pragma unroll
+  for (int c = 0; c < channels; ++c) {
+    const float p = m[c];
+#pragma unroll
+    for (int j = 0; j < n; ++j) {
+      const float v = fresh[c][j];
+      values[j] = __fadd_rn(values[j], __fmul_rn(p, v));
+      const float square = __fmul_rn(v, v);
+      if constexpr (ParallelRms)
+        energy += square;
+      else
+        squares[tid + j * threads] = square;
+    }
+    if constexpr (!ParallelRms) {
+      __syncthreads();
+      if (tid == 0)
+        energy = add_squares(energy, squares);
+      __syncthreads();
+    }
+  }
+  float collapsed_energy = 0.f;
+#pragma unroll
+  for (int j = 0; j < n; ++j) {
+    float v = bf(values[j]);
+    values[j] = v;
+    const float square = __fmul_rn(v, v);
+    if constexpr (ParallelRms)
+      collapsed_energy += square;
+    else
+      squares[tid + j * threads] = square;
+  }
+  if constexpr (ParallelRms) {
+    energy = warp_sum(energy);
+    collapsed_energy = warp_sum(collapsed_energy);
+    if (tid % 32 == 0) {
+      warp_h[tid / 32] = energy;
+      warp_collapsed[tid / 32] = collapsed_energy;
+    }
+    __syncthreads();
+    if (tid == 0) {
+      energy = collapsed_energy = 0.f;
+#pragma unroll
+      for (int w = 0; w < threads / 32; ++w) {
+        energy += warp_h[w];
+        collapsed_energy += warp_collapsed[w];
+      }
+      h_inv = inverse_rms(energy, channels * width);
+      collapsed_inv = inverse_rms(collapsed_energy, width);
+    }
+  } else {
+    __syncthreads();
+    if (tid == 0) {
+      h_inv = inverse_rms(energy, channels * width);
+      collapsed_inv = inverse_rms(add_squares(0.f, squares), width);
+    }
+  }
+  __syncthreads();
+  if (tid == 0)
+    h_inv_out[t] = h_inv;
+#pragma unroll
+  for (int j = 0; j < n; ++j) {
+    const int d = tid + j * threads;
+    const float v = bf(__fmul_rn(__fmul_rn(values[j], collapsed_inv), weight[j]));
+    out[d] = v;
+    if constexpr (HalfOut)
+      half_out[size_t(t) * width + d] = __float2half_rn(v);
+  }
+}
+
+// Test-only (src/prompt_fuse.rs probe): an order-independent 64-bit digest of `bytes` bytes (a multiple of 8):
+// the wrapping sum over 8-byte words of splitmix64(index * golden ^ word). Integer sums commute, so the digest is
+// deterministic whatever the block schedule.
+__device__ __forceinline__ unsigned long long mix64(unsigned long long z) {
+  z += 0x9e3779b97f4a7c15ull;
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31);
+}
+__global__ void digest64(const unsigned long long *words, size_t count, unsigned long long *sum) {
+  unsigned long long acc = 0;
+  for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += size_t(gridDim.x) * blockDim.x)
+    acc += mix64((i * 0x9e3779b97f4a7c15ull) ^ words[i]);
+  for (int o = 16; o > 0; o /= 2)
+    acc += __shfl_down_sync(0xffffffff, acc, o);
+  if (threadIdx.x % 32 == 0)
+    atomicAdd(sum, acc);
 }
 
 // The deferred mix update of expand_prepare, once the projection exists.
@@ -989,8 +1148,25 @@ extern "C" int ds_hc_expand_prepare_b_to(int device, void *h, const float *x, co
   auto *hb = static_cast<__nv_bfloat16 *>(h);
   const bool v2 = ds_hc_expand_prepare_v2_enabled();
   if (y16) {
-    if (int rc = ds_moe_deferred_flush(device)) return rc;
     auto *xb = reinterpret_cast<const __nv_bfloat16 *>(x);
+    int ns = 0, per = 0;
+    if (ds_moe_deferred_take_y16(device, x, &ns, &per)) {
+      // `WW_PROMPT_FUSE_CHAIN=1` (docs/notes/owner-chain-fusion-2026-12-17.md §3.2): the BF16 MoE output's finish
+      // is pending in token slices: finish slice k, then expand/prepare slice k, as each peer-sum slice lands.
+      for (int k = 0; k < ns; ++k) {
+        if (int rc = ds_moe_deferred_slice(device, k)) return rc;
+        const int a = k * per < batch ? k * per : batch, b = a + per < batch ? a + per : batch;
+        if (b <= a) continue;
+        if (auto status = launch_expand_prepare(v2, parallel_rms, b - a, hb + size_t(a) * channels * width,
+                                                xb + size_t(a) * width, mix + size_t(a) * controls, norm,
+                                                out + size_t(a) * width, h_inv + a,
+                                                remote ? remote + size_t(a) * width : nullptr);
+            status != cudaSuccess)
+          return status;
+      }
+      return cudaGetLastError();
+    }
+    if (int rc = ds_moe_deferred_flush(device)) return rc;
     return launch_expand_prepare(v2, parallel_rms, batch, hb, xb, mix, norm, out, h_inv, remote);
   }
   int ns = 0, per = 0;
@@ -1012,6 +1188,59 @@ extern "C" int ds_hc_expand_prepare_b_to(int device, void *h, const float *x, co
     return cudaGetLastError();
   }
   return launch_expand_prepare(v2, parallel_rms, batch, hb, x, mix, norm, out, h_inv, remote);
+}
+// `WW_PROMPT_FUSE_CHAIN=1`, FFN boundary (BF16 streams, fp32 branch output `x`; docs/notes/owner-chain-fusion-
+// 2026-12-17.md §3.1): when the `wo_b` interleave into `x` is pending (native/parallel_dense.cu), run
+// `expand_prepare_halves` once per token slice right after that slice's peer result landed, and set *used to the
+// slice count;
+// `half_out` (may be null) receives the FP16 copy of `out`. Otherwise nothing is enqueued and *used = 0: the caller
+// runs today's fused expand. `remote` (decode only) is never set on this path.
+extern "C" int ds_hc_expand_prepare_chain(int device, void *h, const float *x, const float *mix,
+                                          const float *norm, float *out, float *h_inv, int batch,
+                                          int parallel_rms, void *half_out, int *used) {
+  if (!used) return cudaErrorInvalidValue;
+  *used = 0;
+  if (auto status = cudaSetDevice(device); status != cudaSuccess) return status;
+  const float *parts = nullptr;
+  const void *landing = nullptr;
+  int half = 0, rows = 0, ns = 0, per = 0;
+  if (!ds_tp_deferred_take(device, x, &parts, &landing, &half, &rows, &ns, &per)) return 0;
+  if (half != width / 2 || rows != batch) return cudaErrorInvalidValue;
+  auto *hb = static_cast<__nv_bfloat16 *>(h);
+  auto *peer = static_cast<const __nv_bfloat16 *>(landing);
+  auto *ho = static_cast<__half *>(half_out);
+  using Fn = void (*)(__nv_bfloat16 *, const float *, const __nv_bfloat16 *, const float *, const float *, float *,
+                      float *, __half *);
+  const Fn kernel = parallel_rms ? (ho ? expand_prepare_halves<true, true> : expand_prepare_halves<true, false>)
+                                 : (ho ? expand_prepare_halves<false, true> : expand_prepare_halves<false, false>);
+  for (int k = 0; k < ns; ++k) {
+    if (int rc = ds_tp_deferred_wait(device, k)) return rc;
+    const int a = k * per < batch ? k * per : batch, b = a + per < batch ? a + per : batch;
+    if (b <= a) continue;
+    kernel<<<b - a, threads, 0, ds_stream()>>>(hb + size_t(a) * channels * width, parts + size_t(a) * half,
+                                              peer + size_t(a) * half, mix + size_t(a) * controls, norm,
+                                              out + size_t(a) * width, h_inv + a,
+                                              ho ? ho + size_t(a) * width : nullptr);
+    if (auto status = cudaGetLastError(); status != cudaSuccess) return status;
+  }
+  *used = ns;  // the slices launched (>= 1)
+  return 0;
+}
+// Test-only digest (src/prompt_fuse.rs): host-synchronous, on this device's legacy stream after everything queued.
+extern "C" int ds_debug_digest64(int device, const void *ptr, size_t bytes, unsigned long long *host) {
+  static unsigned long long *slot[16] = {};
+  if (device < 0 || device >= 16 || !ptr || !host || bytes % 8) return cudaErrorInvalidValue;
+  if (auto status = cudaSetDevice(device); status != cudaSuccess) return status;
+  if (!slot[device])
+    if (auto status = cudaMalloc(&slot[device], sizeof(unsigned long long)); status != cudaSuccess) return status;
+  if (auto status = cudaMemsetAsync(slot[device], 0, sizeof(unsigned long long), ds_stream()); status != cudaSuccess)
+    return status;
+  digest64<<<1184, 256, 0, ds_stream()>>>(static_cast<const unsigned long long *>(ptr), bytes / 8, slot[device]);
+  if (auto status = cudaGetLastError(); status != cudaSuccess) return status;
+  if (auto status = cudaMemcpyAsync(host, slot[device], sizeof(unsigned long long), cudaMemcpyDeviceToHost, ds_stream());
+      status != cudaSuccess)
+    return status;
+  return cudaStreamSynchronize(ds_stream());
 }
 extern "C" int ds_hc_expand_prepare_b(int device, void *h, const float *x, const float *mix,
                                       const float *norm, float *out, float *h_inv, int batch,

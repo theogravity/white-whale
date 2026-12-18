@@ -1,0 +1,73 @@
+cycles 88, most common signature in 27
+  0 quantize_input               span  0.238 busy  0.238 gap_after  0.000 peer_idle  100%
+  1 GEMM                         span  0.406 busy  0.406 gap_after  0.000 peer_idle  100%
+  2 scatter_result               span  0.130 busy  0.130 gap_after  0.022 peer_idle  100%
+  3 GEMM                         span  0.409 busy  0.409 gap_after  0.000 peer_idle  100%
+  4 scatter_result               span  0.136 busy  0.136 gap_after  0.000 peer_idle  100%
+  5 shared_swiglu                span  0.562 busy  0.562 gap_after  0.016 peer_idle  100%
+  6 quantize_input               span  0.115 busy  0.115 gap_after  0.000 peer_idle  100%
+  7 GEMM                         span  0.407 busy  0.407 gap_after  0.000 peer_idle   81%
+  8 scatter_result               span  0.318 busy  0.318 gap_after  0.008 peer_idle   33%
+  9 experts (EXL3 groups)*       span  0.086 busy  0.079 gap_after  0.015 peer_idle    5%
+ 10 experts (EXL3 groups)        span  2.440 busy  2.321 gap_after  0.013 peer_idle    6%
+ 11 experts (EXL3 groups)*       span  0.110 busy  0.102 gap_after  0.016 peer_idle    0%
+ 12 experts (EXL3 groups)        span  2.645 busy  2.536 gap_after  0.013 peer_idle    5%
+ 13 experts (EXL3 groups)*       span  0.117 busy  0.109 gap_after  0.015 peer_idle    0%
+ 14 experts (EXL3 groups)        span  2.599 busy  2.487 gap_after  0.007 peer_idle    6%
+ 15 experts (EXL3 groups)*       span  0.100 busy  0.094 gap_after  0.015 peer_idle   15%
+ 16 experts (EXL3 groups)        span  1.665 busy  1.610 gap_after  0.119 peer_idle   26%
+ 17 finish_peer                  span  1.856 busy  0.893 gap_after  0.000 peer_idle  100%
+ 18 expand_prepare_v2            span  0.915 busy  0.915 gap_after  0.011 peer_idle  100%
+ 19 hc_proj_parts*               span  0.502 busy  0.502 gap_after -0.259 peer_idle  100%
+ 20 quantize_input               span  0.318 busy  0.318 gap_after -0.002 peer_idle  100%
+ 21 hc_proj_sum*                 span  0.004 busy  0.004 gap_after  0.000 peer_idle  100%
+ 22 mix_update*                  span  0.020 busy  0.020 gap_after -0.001 peer_idle  100%
+ 23 GEMM                         span  0.223 busy  0.223 gap_after  0.000 peer_idle  100%
+ 24 scatter_result               span  0.034 busy  0.034 gap_after  0.010 peer_idle  100%
+ 25 GEMM                         span  0.104 busy  0.104 gap_after  0.000 peer_idle  100%
+ 26 scatter_result               span  0.014 busy  0.014 gap_after  0.000 peer_idle  100%
+ 27 normalize_rows               span  0.027 busy  0.027 gap_after  0.000 peer_idle  100%
+ 28 normalize_rows_v2            span  0.057 busy  0.057 gap_after  0.000 peer_idle  100%
+ 29 pack_bf16                    span  0.029 busy  0.029 gap_after  0.033 peer_idle  100%
+ 30 quantize_input               span  0.047 busy  0.047 gap_after  0.000 peer_idle  100%
+ 31 GEMM                         span  0.783 busy  0.783 gap_after  0.000 peer_idle   64%
+ 32 scatter_result_b16           span  0.771 busy  0.771 gap_after  0.677 peer_idle    0%
+ 33 attention core               span  7.033 busy  6.375 gap_after  0.008 peer_idle   11%
+ 34 quantize_input               span  0.175 busy  0.175 gap_after  0.003 peer_idle    0%
+ 35 GEMM                         span  0.141 busy  0.141 gap_after  0.000 peer_idle    2%
+ 36 scatter_result               span  0.028 busy  0.028 gap_after  0.007 peer_idle    0%
+ 37 quantize_input               span  0.178 busy  0.178 gap_after  0.003 peer_idle    0%
+ 38 GEMM                         span  0.140 busy  0.140 gap_after  0.000 peer_idle    2%
+ 39 scatter_result               span  0.026 busy  0.026 gap_after  0.007 peer_idle    0%
+ 40 quantize_input               span  0.178 busy  0.178 gap_after  0.003 peer_idle    0%
+ 41 GEMM                         span  0.140 busy  0.140 gap_after  0.000 peer_idle    2%
+ 42 scatter_result               span  0.026 busy  0.026 gap_after  0.007 peer_idle    0%
+ 43 quantize_input               span  0.179 busy  0.179 gap_after  0.003 peer_idle    0%
+ 44 GEMM                         span  0.140 busy  0.140 gap_after  0.000 peer_idle    2%
+ 45 scatter_result               span  0.026 busy  0.026 gap_after  0.255 peer_idle    0%
+ 46 pack_bf16                    span  0.198 busy  0.198 gap_after  0.558 peer_idle   25%
+ 47 unpack_cols                  span  0.043 busy  0.043 gap_after  0.031 peer_idle    0%
+ 48 quantize_input               span  0.097 busy  0.097 gap_after  0.000 peer_idle    0%
+ 49 GEMM                         span  0.188 busy  0.188 gap_after  0.000 peer_idle   24%
+ 50 scatter_result               span  0.016 busy  0.016 gap_after  0.106 peer_idle  100%
+ 51 unpack_cols                  span  0.042 busy  0.042 gap_after  0.030 peer_idle    0%
+ 52 quantize_input               span  0.095 busy  0.095 gap_after -0.000 peer_idle    0%
+ 53 GEMM                         span  0.187 busy  0.187 gap_after  0.000 peer_idle   24%
+ 54 scatter_result               span  0.016 busy  0.016 gap_after  0.108 peer_idle  100%
+ 55 unpack_cols                  span  0.043 busy  0.043 gap_after  0.031 peer_idle    0%
+ 56 quantize_input               span  0.096 busy  0.096 gap_after -0.000 peer_idle    0%
+ 57 GEMM                         span  0.186 busy  0.186 gap_after  0.000 peer_idle   29%
+ 58 scatter_result               span  0.016 busy  0.016 gap_after  0.099 peer_idle   88%
+ 59 unpack_cols                  span  0.042 busy  0.042 gap_after  0.031 peer_idle    0%
+ 60 quantize_input               span  0.093 busy  0.093 gap_after  0.000 peer_idle    0%
+ 61 GEMM                         span  0.187 busy  0.187 gap_after  0.000 peer_idle   30%
+ 62 scatter_result               span  0.016 busy  0.016 gap_after  0.796 peer_idle  100%
+ 63 interleave                   span  0.286 busy  0.286 gap_after  0.002 peer_idle  100%
+ 64 expand_prepare_v2            span  1.040 busy  1.040 gap_after  0.000 peer_idle  100%
+ 65 f32_to_half_kernel           span  0.252 busy  0.252 gap_after -0.004 peer_idle  100%
+ 66 hc_proj_parts*               span  0.601 busy  0.601 gap_after -0.320 peer_idle  100%
+ 67 prepare                      span  0.303 busy  0.303 gap_after -0.000 peer_idle  100%
+ 68 GEMM                         span  0.127 busy  0.127 gap_after -0.113 peer_idle  100%
+ 69 hc_proj_sum*                 span  0.029 busy  0.029 gap_after  0.000 peer_idle  100%
+ 70 mix_update*                  span  0.097 busy  0.097 gap_after -0.007 peer_idle  100%
+ 71 route_topk_kernel            span  0.016 busy  0.016 gap_after  0.000 peer_idle  100%

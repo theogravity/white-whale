@@ -3402,24 +3402,30 @@ __global__ void finish_peer(const float *routed, const void *peer, const unsigne
 // `WW_DEFER_FINISH`: armed once per call by the caller; a sliced collect then
 // leaves its finish slices pending and the fused residual expand that reads
 // `out` runs them interleaved with its own slices (ds_moe_deferred_*).
+// `armed_y16` (`WW_PROMPT_FUSE_CHAIN=1`, docs/notes/owner-chain-fusion-2026-12-17.md §3.2): the same deferral for
+// the BF16 output (`WW_Y_BF16`); `y16` is then the slices' output and the key the consumer looks for.
 struct DeferredFinish {
-    bool armed = false, pending = false;
+    bool armed = false, armed_y16 = false, pending = false;
     const float *weighted = nullptr;
     const void *compact = nullptr;
     const unsigned char *dcode = nullptr;
     float *out = nullptr;
+    __nv_bfloat16 *y16 = nullptr;
     int tokens = 0, top_k = 0, ns = 0, per = 0, next = 0;
     cudaEvent_t landed[8] = {};
 };
 static DeferredFinish deferred[16];
 extern "C" void ds_moe_defer_finish_once(int dev) { if (dev >= 0 && dev < 16) deferred[dev].armed = true; }
-extern "C" void ds_moe_defer_disarm(int dev) { if (dev >= 0 && dev < 16) deferred[dev].armed = false; }
+extern "C" void ds_moe_defer_finish_y16_once(int dev) { if (dev >= 0 && dev < 16) deferred[dev].armed_y16 = true; }
+extern "C" void ds_moe_defer_disarm(int dev) {
+    if (dev >= 0 && dev < 16) deferred[dev].armed = deferred[dev].armed_y16 = false;
+}
 // Error unwind: no future kernel may target the abandoned output. Remaining
 // compact-buffer DMAs are on one transfer stream, ordered by the last event.
 extern "C" void ds_moe_deferred_cancel(int dev) {
     if (dev < 0 || dev >= 16) return;
     auto &d = deferred[dev];
-    d.armed = false;
+    d.armed = d.armed_y16 = false;
     if (!d.pending) return;
     auto landed = d.landed[d.ns - 1];
     d = {};
@@ -3436,13 +3442,22 @@ static int launch_finish_slice(const DeferredFinish &d, int k) {
     if (b <= a) return 0;
     const size_t i0 = size_t(a) * H, end = size_t(b) * H;
     const unsigned blocks = unsigned((end - i0 + 255) / 256);
-    if (d.top_k == 6) finish_peer<6, true><<<blocks, 256, 0, ds_stream()>>>(d.weighted, d.compact, d.dcode, d.out, end, i0);
-    else finish_peer<3, true><<<blocks, 256, 0, ds_stream()>>>(d.weighted, d.compact, d.dcode, d.out, end, i0);
+    if (d.top_k == 6) finish_peer<6, true><<<blocks, 256, 0, ds_stream()>>>(d.weighted, d.compact, d.dcode, d.out, end, i0, d.y16);
+    else finish_peer<3, true><<<blocks, 256, 0, ds_stream()>>>(d.weighted, d.compact, d.dcode, d.out, end, i0, d.y16);
     return int(cudaGetLastError());
 }
 // 1 when `out`'s finish is pending on `dev`: slices *ns of *per tokens.
 extern "C" int ds_moe_deferred_take(int dev, const float *out, int *ns, int *per) {
-    if (dev < 0 || dev >= 16 || !deferred[dev].pending || deferred[dev].out != out) return 0;
+    if (dev < 0 || dev >= 16 || !deferred[dev].pending || deferred[dev].y16 || deferred[dev].out != out) return 0;
+    *ns = deferred[dev].ns;
+    *per = deferred[dev].per;
+    return 1;
+}
+// 1 when the BF16 output `y16`'s finish is pending on `dev` (`armed_y16`): slices *ns of *per tokens.
+extern "C" int ds_moe_deferred_take_y16(int dev, const void *y16, int *ns, int *per) {
+    if (dev < 0 || dev >= 16 || !deferred[dev].pending || !deferred[dev].y16 || deferred[dev].y16 != y16 ||
+        deferred[dev].next != 0)
+        return 0;
     *ns = deferred[dev].ns;
     *per = deferred[dev].per;
     return 1;
@@ -3495,11 +3510,12 @@ extern "C" int ds_moe_peer_collect_finish(PeerEvents *p, const float *peer_sum, 
             CHECK(cudaEventRecord(p->landed[k], p->xfer));
         }
         CHECK(cudaMemcpyAsync(dcode, codes, ncode, cudaMemcpyHostToDevice, ds_stream()));
-        if (p->primary >= 0 && p->primary < 16 && deferred[p->primary].armed && !y16) {
+        if (p->primary >= 0 && p->primary < 16 &&
+            ((deferred[p->primary].armed && !y16) || (deferred[p->primary].armed_y16 && y16))) {
             auto &d = deferred[p->primary];
-            d.armed = false;
+            d.armed = d.armed_y16 = false;
             if (int rc = ds_moe_deferred_flush(p->primary)) return rc;
-            d.weighted = weighted; d.compact = compact; d.dcode = dcode; d.out = shared_out;
+            d.weighted = weighted; d.compact = compact; d.dcode = dcode; d.out = shared_out; d.y16 = y16;
             d.tokens = tokens; d.top_k = top_k; d.ns = n; d.per = per; d.next = 0;
             for (int k = 0; k < n; ++k) d.landed[k] = p->landed[k];
             d.pending = true;

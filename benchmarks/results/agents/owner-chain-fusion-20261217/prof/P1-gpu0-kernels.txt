@@ -1,0 +1,73 @@
+chunks 8
+FAM expert_ep         188.4 ms/chunk, GPU1-idle   44.9
+FAM attn_core         118.2 ms/chunk, GPU1-idle    1.0
+FAM dense_gemm         82.4 ms/chunk, GPU1-idle   53.3
+FAM residual_hc        75.5 ms/chunk, GPU1-idle   75.5
+FAM tp_peer_reduce     59.8 ms/chunk, GPU1-idle   37.9
+FAM quant_pack         50.2 ms/chunk, GPU1-idle   22.5
+FAM indexer            28.3 ms/chunk, GPU1-idle    0.4
+FAM shared_expert      11.3 ms/chunk, GPU1-idle   10.0
+FAM other               4.8 ms/chunk, GPU1-idle    4.6
+FAM embed_engram        4.3 ms/chunk, GPU1-idle    4.3
+FAM compress            1.0 ms/chunk, GPU1-idle    1.0
+FAM router              0.3 ms/chunk, GPU1-idle    0.3
+ 113.30 ms/chunk  alone  25.41  n/chunk  420.0  expert_ep      dof_gemm_kernel
+  93.07 ms/chunk  alone   0.59  n/chunk  864.0  attn_core      sparse_mla_prefill_mg_dual_kernel
+  40.72 ms/chunk  alone  33.05  n/chunk   83.0  dense_gemm     cutlass3x_sm120_bstensorop_s16_2...
+  36.74 ms/chunk  alone  15.17  n/chunk  245.0  quant_pack     quantize_input
+  36.43 ms/chunk  alone  36.43  n/chunk   37.0  residual_hc    expand_prepare_v2
+  21.85 ms/chunk  alone   0.33  n/chunk  202.5  indexer        score_fp8_rows
+  21.46 ms/chunk  alone  21.46  n/chunk   40.0  residual_hc    hc_proj_parts
+  19.83 ms/chunk  alone   5.24  n/chunk  210.0  expert_ep      k_d_out
+  19.23 ms/chunk  alone   4.95  n/chunk  210.0  expert_ep      recipe_scatter
+  18.57 ms/chunk  alone  12.05  n/chunk  265.0  tp_peer_reduce scatter_result
+  17.73 ms/chunk  alone   6.98  n/chunk  120.0  dense_gemm     cutlass3x_sm120_bstensorop_s16_1...
+  17.10 ms/chunk  alone  17.10  n/chunk   80.0  tp_peer_reduce finish_peer
+  15.68 ms/chunk  alone   3.66  n/chunk  210.0  expert_ep      recipe_rows
+  15.44 ms/chunk  alone   0.01  n/chunk   20.0  tp_peer_reduce scatter_result_b16
+  14.96 ms/chunk  alone   4.55  n/chunk   80.0  dense_gemm     nvjet_sm120_qqsss_mma_128x128x_3...
+  11.25 ms/chunk  alone   9.99  n/chunk   20.0  shared_expert  shared_swiglu
+  10.01 ms/chunk  alone   1.96  n/chunk  210.0  expert_ep      k_gather_blk
+   8.09 ms/chunk  alone   0.15  n/chunk  960.0  attn_core      rot_cast_q
+   8.04 ms/chunk  alone   8.04  n/chunk   37.0  residual_hc    prepare
+   7.84 ms/chunk  alone   0.03  n/chunk  960.0  attn_core      cast_rot_out
+   6.04 ms/chunk  alone   0.13  n/chunk  960.0  attn_core      flash_indices
+   5.71 ms/chunk  alone   5.71  n/chunk   20.0  tp_peer_reduce interleave
+   5.33 ms/chunk  alone   2.41  n/chunk  285.0  expert_ep      unpack_weight
+   5.13 ms/chunk  alone   2.25  n/chunk   42.0  quant_pack     pack_bf16
+   4.98 ms/chunk  alone   1.27  n/chunk  210.0  expert_ep      k_guad_blk
+   4.96 ms/chunk  alone   4.96  n/chunk   20.0  quant_pack     f32_to_half_kernel
+   4.95 ms/chunk  alone   4.80  n/chunk    2.0  dense_gemm     nvjet_sm120_qqsss_mma_256x128x_7...
+   4.32 ms/chunk  alone   4.32  n/chunk    1.0  embed_engram   gather_embed
+   3.72 ms/chunk  alone   3.72  n/chunk    8.0  residual_hc    apply
+   3.41 ms/chunk  alone   0.13  n/chunk   80.0  quant_pack     unpack_cols
+   3.38 ms/chunk  alone   0.06  n/chunk  202.5  indexer        ib_rcollect
+   3.13 ms/chunk  alone   0.05  n/chunk   96.0  attn_core      sparse_mla_prefill_mg_kernel
+   3.01 ms/chunk  alone   3.01  n/chunk    8.0  tp_peer_reduce interleave_range
+   2.53 ms/chunk  alone   2.53  n/chunk   20.0  dense_gemm     nvjet_sm120_tss_mma_128x208x64_4...
+   2.39 ms/chunk  alone   2.39  n/chunk    3.0  other          expand
+   2.24 ms/chunk  alone   2.24  n/chunk   37.0  residual_hc    mix_update
+   1.54 ms/chunk  alone   1.54  n/chunk   29.0  other          transform_heads
+   1.36 ms/chunk  alone   0.02  n/chunk  202.5  indexer        ib_rfinish
+   1.31 ms/chunk  alone   1.31  n/chunk    3.0  residual_hc    prepare_v2
+   1.15 ms/chunk  alone   1.15  n/chunk   20.0  residual_hc    normalize_rows_v2
+   1.11 ms/chunk  alone   1.11  n/chunk    6.0  dense_gemm     nvjet_sm120_tss_mma_128x144x64_5...
+   1.06 ms/chunk  alone   0.02  n/chunk  202.5  indexer        ib_hist
+   0.76 ms/chunk  alone   0.76  n/chunk   18.0  compress       flash_compressed_pages
+   0.59 ms/chunk  alone   0.59  n/chunk   26.0  residual_hc    normalize_rows
+   0.54 ms/chunk  alone   0.54  n/chunk   40.0  residual_hc    hc_proj_sum
+   0.46 ms/chunk  alone   0.46  n/chunk    2.0  other          unpack
+   0.42 ms/chunk  alone   0.01  n/chunk  202.5  indexer        prepare_index_fp8
+   0.31 ms/chunk  alone   0.31  n/chunk   20.0  router         route_topk_kernel
+   0.26 ms/chunk  alone   0.26  n/chunk    3.0  compress       pool_pair_rows
+   0.25 ms/chunk  alone   0.00  n/chunk  202.5  indexer        score_bf16_rows_fallback
+   0.25 ms/chunk  alone   0.13  n/chunk    5.0  dense_gemm     mx_project
+   0.18 ms/chunk  alone   0.18  n/chunk   20.0  other          flash_window_pages
+   0.16 ms/chunk  alone   0.04  n/chunk  210.0  other          recipe_jobs
+   0.14 ms/chunk  alone   0.14  n/chunk    3.0  dense_gemm     nvjet_sm120_tss_mma_64x136x64__9...
+   0.02 ms/chunk  alone   0.02  n/chunk    3.0  compress       pack_compressor
+   0.02 ms/chunk  alone   0.01  n/chunk    5.0  other          mx_sum
+   0.02 ms/chunk  alone   0.02  n/chunk    3.0  dense_gemm     nvjet_sm120_tss_mma_64x72x64_5_8...
+   0.01 ms/chunk  alone   0.01  n/chunk    2.5  tp_peer_reduce reduce_rows_h
+   0.01 ms/chunk  alone   0.01  n/chunk    6.0  other          round_bf16
+   0.01 ms/chunk  alone   0.01  n/chunk    3.0  other          splitKreduce_kernel

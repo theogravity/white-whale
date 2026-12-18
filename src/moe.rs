@@ -608,6 +608,8 @@ unsafe extern "C" {
     fn ds_moe_shared_swiglu(gate: *mut f32, up: *const f32, count: usize) -> i32;
     fn ds_moe_finish(routed: *const f32, shared_out: *mut f32, count: usize, top_k: i32) -> i32;
     fn ds_moe_defer_finish_once(dev: i32);
+    fn ds_moe_defer_finish_y16_once(dev: i32);
+    fn ds_moe_deferred_take_y16(dev: i32, y16: *const c_void, ns: *mut i32, per: *mut i32) -> i32;
     fn ds_moe_defer_disarm(dev: i32);
     fn ds_moe_deferred_cancel(dev: i32);
     fn ds_moe_deferred_flush(dev: i32) -> i32;
@@ -1756,6 +1758,9 @@ struct DeviceCache {
     meminfo: meminfo::Model,
     /// The routed rows a deferred finish (`WW_DEFER_FINISH`) still reads.
     retired_weighted: Option<Dev>,
+    /// `WW_PROMPT_FUSE_CHAIN`: the shared-expert output a deferred BF16 finish still reads (dropped with
+    /// `retired_weighted`, after the next router read-back waited for this device's stream).
+    retired_shared: Option<Dev>,
     clock: u64,
     scratch: usize,
     scratch_bytes: usize,
@@ -1938,6 +1943,7 @@ impl DeviceCache {
             peer_ring: peer_ring::config().map(peer_ring::PeerRing::new),
             meminfo: meminfo::Model::default(),
             retired_weighted: None,
+            retired_shared: None,
             decoding: false,
             clock: 0,
             scratch: 0,
@@ -9396,11 +9402,23 @@ fn forward<const E: usize, const K: usize>(
         && cache.recipe_prefill
         && stage_copy
         && !tp2;
+    // `WW_PROMPT_FUSE_CHAIN`: the FFN boundary's fused expand already wrote this exact copy of `x`
+    // (`__float2half_rn` of every stored value, as `f32_to_half_kernel`); taken on every call so none outlives
+    // its layer.
+    let fused_half = rt.fuse_x_half.take().filter(|(ptr, half)| {
+        *ptr == x.as_ptr() as usize && half.len() == x.len().div_ceil(2) && half.device() == rt.device
+    });
     let x_half_dev = if half_stage {
-        let mut buffer = rt.buffer(x.len().div_ceil(2))?;
-        cuda(unsafe { ds_f32_to_half(x.as_ptr(), buffer.as_mut_ptr().cast(), x.len()) })?;
-        Some(buffer)
+        if let Some((_, buffer)) = fused_half {
+            crate::prompt_fuse::HALF_REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Some(buffer)
+        } else {
+            let mut buffer = rt.buffer(x.len().div_ceil(2))?;
+            cuda(unsafe { ds_f32_to_half(x.as_ptr(), buffer.as_mut_ptr().cast(), x.len()) })?;
+            Some(buffer)
+        }
     } else {
+        drop(fused_half);
         None
     };
     // `WW_HOP_FUSION=staging` (R4-9 stage 1): decided here, before the link
@@ -9694,6 +9712,7 @@ fn forward<const E: usize, const K: usize>(
     // the previous staged collect, so its destination can be released now.
     drop(rt.moe_cache.device(rt.device)?.retired_collect.take());
     drop(rt.moe_cache.device(rt.device)?.retired_weighted.take());
+    drop(rt.moe_cache.device(rt.device)?.retired_shared.take());
     ensure!(
         shared_out.len() == x.len(),
         "shared expert output shape mismatch"
@@ -9925,6 +9944,7 @@ fn forward<const E: usize, const K: usize>(
     // `WW_Y_BF16`: the caller's fused residual expand reads a BF16 output.
     let want_y16 = std::mem::take(&mut rt.moe_y_b16);
     let mut y16: Option<Dev> = None;
+    let mut y16_deferred = false;
     if let Some(work) = peer_work {
         let link = work.0;
         let staged_buffers = peer.as_ref().and_then(|p| p.staged);
@@ -10012,6 +10032,13 @@ fn forward<const E: usize, const K: usize>(
                         )
                     })?;
                     finished = true;
+                    // `WW_PROMPT_FUSE_CHAIN`: a deferred BF16 finish reads `shared_out` after this call returns.
+                    if let Some(y) = &y16 {
+                        let (mut ns, mut per) = (0, 0);
+                        y16_deferred = unsafe {
+                            ds_moe_deferred_take_y16(primary.device, y.as_ptr().cast(), &mut ns, &mut per)
+                        } == 1;
+                    }
                 } else {
                 cuda(unsafe {
                     ds_moe_peer_collect_reduced(
@@ -10076,6 +10103,9 @@ fn forward<const E: usize, const K: usize>(
         rt.moe_cache.device(primary.device)?.retired_weighted = Some(weighted);
     }
     if let Some(y) = y16 {
+        if y16_deferred {
+            rt.moe_cache.device(primary.device)?.retired_shared = Some(shared_out);
+        }
         return Ok(y);
     }
     Ok(shared_out)
@@ -10093,6 +10123,12 @@ impl DeferredFinishGuard {
         unsafe { ds_moe_defer_finish_once(device) };
         Self(device)
     }
+    /// `WW_PROMPT_FUSE_CHAIN`: the same deferral for the BF16 output (`WW_Y_BF16`); the attention-boundary
+    /// expand (`ds_hc_expand_prepare_b_to`) runs finish k + expand k per landed slice.
+    pub(crate) fn arm_y16(device: i32) -> Self {
+        unsafe { ds_moe_defer_finish_y16_once(device) };
+        Self(device)
+    }
     pub(crate) fn disarm(&self) {
         unsafe { ds_moe_defer_disarm(self.0) };
     }
@@ -10101,6 +10137,11 @@ impl Drop for DeferredFinishGuard {
     fn drop(&mut self) {
         unsafe { ds_moe_deferred_cancel(self.0) };
     }
+}
+/// `WW_PROMPT_FUSE_CHAIN`: whether the BF16 output `y`'s finish is pending in slices on this device.
+pub(crate) fn deferred_y16_pending(rt: &Runtime, y: &Dev) -> bool {
+    let (mut ns, mut per) = (0, 0);
+    unsafe { ds_moe_deferred_take_y16(rt.device, y.as_ptr().cast(), &mut ns, &mut per) == 1 }
 }
 /// Queue any pending deferred finish (before another reader of the output).
 pub(crate) fn flush_deferred_finish(rt: &Runtime) -> Result<()> {
