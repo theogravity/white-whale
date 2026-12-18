@@ -1,0 +1,23 @@
+== boot P
+P: pair / two singles mean 1.024 (min 1.005, max 1.059, n 7)
+T: pair / two singles mean 1.044 (min 1.012, max 1.098, n 14)
+P: single chunk / S chunk at the same position, mean 1.007 (n 5)
+S2: single chunk / S chunk at the same position, mean 1.007 (n 20)
+T: single chunk / S chunk at the same position, mean 1.014 (n 10)
+U2: single chunk / S chunk at the same position, mean 1.002 (n 20)
+== boot Q2
+PL: pair / two singles mean 1.010 (min 0.993, max 1.056, n 7)
+T: pair / two singles mean 1.059 (min 1.035, max 1.094, n 14)
+L: single chunk / S chunk at the same position, mean 1.009 (n 38)
+PL: single chunk / S chunk at the same position, mean 1.009 (n 5)
+T: single chunk / S chunk at the same position, mean 1.012 (n 10)
+== boot Q8
+T: pair / two singles mean 1.047 (min 1.008, max 1.074, n 14)
+L: single chunk / S chunk at the same position, mean 1.026 (n 38)
+T: single chunk / S chunk at the same position, mean 1.017 (n 10)
+== boot Q72
+PL: pair / two singles mean 1.015 (min 0.982, max 1.054, n 7)
+T: pair / two singles mean 1.051 (min 1.013, max 1.090, n 14)
+L: single chunk / S chunk at the same position, mean 1.031 (n 38)
+PL: single chunk / S chunk at the same position, mean 1.018 (n 5)
+T: single chunk / S chunk at the same position, mean 1.028 (n 10)

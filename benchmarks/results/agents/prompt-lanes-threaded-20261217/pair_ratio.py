@@ -55,3 +55,18 @@ for arm, by in sorted(pairs.items()):
             print(f"{arm:4} {pk:>6}k {pos:>7} {ms:8.1f} {ref:12.1f} {ms / ref:6.3f}")
 for arm, r in summary.items():
     print(f"{arm}: pair / two singles mean {statistics.mean(r):.3f} (min {min(r):.3f}, max {max(r):.3f}, n {len(r)})")
+# Single-chunk arms other than S (e.g. L = WW_ROUTER_DRAIN_LAZY): chunk time relative to S at the same positions.
+other = collections.defaultdict(list)
+for name, block in arms:
+    arm = name.split("-")[0]
+    if arm == "S":
+        continue
+    for d in steps(block):
+        pos, rows, ms = int(d["pos"]), int(d["rows"]), float(d["total_ms"])
+        if d.get("same") == "1" or rows != chunk:
+            continue
+        ref = single.get((int(d.get("prompt", 0)) // 1000, pos))
+        if ref:
+            other[arm].append(ms / statistics.mean(ref))
+for arm, r in sorted(other.items()):
+    print(f"{arm}: single chunk / S chunk at the same position, mean {statistics.mean(r):.3f} (n {len(r)})")

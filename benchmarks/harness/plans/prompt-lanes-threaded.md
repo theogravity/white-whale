@@ -80,3 +80,8 @@ the two samples), plus `160000,20261221` (~505k) in X and C2 if time allows.
 - Production restored by the drivers' exit trap at the end of every run; checked with `tools/ww status` and one chat
   request at the end.
 - Budget: GPU ~1.5 h (step 1 30 min, step 2 30 min, step 3 25 min), plus waiting for the GPU lock (two other agents).
+
+## Outcome (2026-12-17)
+
+Ran as planned plus three extra boots (Q8, Q72, a second capture); verdict rejected. Numbers:
+[report](../../reports/prompt-lanes-threaded-20261217.md).

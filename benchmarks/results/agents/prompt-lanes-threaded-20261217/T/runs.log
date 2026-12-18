@@ -10,3 +10,5 @@
 2026-12-17T15:14:00-08:00 same rc=0 in 185 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 154.40s :: same-session lanes identity: 8 same-session pairs (0 serial fallbacks), 8 threaded pairs, 1002 baton takes; outputs identical|
 2026-12-17T15:16:14-08:00 cross rc=0 in 134 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 104.37s :: prompt lanes identity: 4 pairs, outputs identical|
 2026-12-17T15:16:14-08:00 gpu tests done rc=0; Xid 0
+2026-12-17T16:21:47-08:00 same rc=0 in 226 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1171 filtered out; finished in 157.96s :: same-session lanes identity: 8 same-session pairs (0 serial fallbacks), 8 threaded pairs, 984 baton takes; outputs identical|
+2026-12-17T16:21:47-08:00 gpu tests done rc=0; Xid 0

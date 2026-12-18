@@ -1,0 +1,46 @@
+kernels per (device, stream): count, busy ms
+  dev 0 stream    7:  51762    4043.5
+  dev 0 stream   22:    753     158.0
+  dev 0 stream   44:   5248      62.8
+  dev 1 stream   15:  50274    3292.5
+  dev 1 stream   23:    117       7.9
+  dev 1 stream   46:   4776      55.1
+lane streams (two busiest non-legacy streams) per device: {0: [22, 44], 1: [15, 46]}
+lane windows on device 0: 36
+window    124.9 ms: legacy-stream kernels 967; dev0 lanes 18/136 kernels, both-busy 0.0 ms of either-busy 5.4 ms; dev1 lanes 881/120 kernels, both-busy 0.0 ms of either-busy 78.3 ms
+window     15.1 ms: legacy-stream kernels 55; dev0 lanes 3/24 kernels, both-busy 0.0 ms of either-busy 0.9 ms; dev1 lanes 36/24 kernels, both-busy 0.0 ms of either-busy 9.2 ms
+window     24.9 ms: legacy-stream kernels 70; dev0 lanes 6/24 kernels, both-busy 0.0 ms of either-busy 1.4 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    208.9 ms: legacy-stream kernels 1607; dev0 lanes 36/216 kernels, both-busy 0.0 ms of either-busy 10.3 ms; dev1 lanes 1462/200 kernels, both-busy 0.0 ms of either-busy 125.2 ms
+window    208.2 ms: legacy-stream kernels 1592; dev0 lanes 33/216 kernels, both-busy 0.0 ms of either-busy 9.9 ms; dev1 lanes 1457/168 kernels, both-busy 0.0 ms of either-busy 111.6 ms
+window    214.4 ms: legacy-stream kernels 1600; dev0 lanes 33/192 kernels, both-busy 0.0 ms of either-busy 9.2 ms; dev1 lanes 1473/192 kernels, both-busy 0.0 ms of either-busy 128.0 ms
+window     84.0 ms: legacy-stream kernels 917; dev0 lanes 0/528 kernels, both-busy 0.0 ms of either-busy 4.4 ms; dev1 lanes 1718/424 kernels, both-busy 0.0 ms of either-busy 26.1 ms
+window     15.7 ms: legacy-stream kernels 55; dev0 lanes 3/32 kernels, both-busy 0.0 ms of either-busy 1.0 ms; dev1 lanes 40/24 kernels, both-busy 0.0 ms of either-busy 9.9 ms
+window     33.2 ms: legacy-stream kernels 72; dev0 lanes 6/24 kernels, both-busy 0.0 ms of either-busy 1.2 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    212.0 ms: legacy-stream kernels 1615; dev0 lanes 36/216 kernels, both-busy 0.0 ms of either-busy 10.3 ms; dev1 lanes 1470/192 kernels, both-busy 0.0 ms of either-busy 124.9 ms
+window    213.8 ms: legacy-stream kernels 1592; dev0 lanes 33/216 kernels, both-busy 0.0 ms of either-busy 10.0 ms; dev1 lanes 1448/168 kernels, both-busy 0.0 ms of either-busy 111.2 ms
+window    218.8 ms: legacy-stream kernels 1592; dev0 lanes 33/216 kernels, both-busy 0.0 ms of either-busy 9.3 ms; dev1 lanes 1457/200 kernels, both-busy 0.0 ms of either-busy 128.8 ms
+window     15.7 ms: legacy-stream kernels 55; dev0 lanes 3/24 kernels, both-busy 0.0 ms of either-busy 0.9 ms; dev1 lanes 41/24 kernels, both-busy 0.0 ms of either-busy 10.0 ms
+window     27.2 ms: legacy-stream kernels 71; dev0 lanes 6/32 kernels, both-busy 0.0 ms of either-busy 1.6 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    220.6 ms: legacy-stream kernels 1608; dev0 lanes 36/232 kernels, both-busy 0.0 ms of either-busy 10.2 ms; dev1 lanes 1470/184 kernels, both-busy 0.0 ms of either-busy 124.8 ms
+window    210.8 ms: legacy-stream kernels 1592; dev0 lanes 33/224 kernels, both-busy 0.0 ms of either-busy 10.1 ms; dev1 lanes 1483/176 kernels, both-busy 0.0 ms of either-busy 110.8 ms
+window    227.4 ms: legacy-stream kernels 1593; dev0 lanes 33/200 kernels, both-busy 0.0 ms of either-busy 9.1 ms; dev1 lanes 1447/192 kernels, both-busy 0.0 ms of either-busy 127.9 ms
+window     15.8 ms: legacy-stream kernels 55; dev0 lanes 3/32 kernels, both-busy 0.0 ms of either-busy 1.0 ms; dev1 lanes 42/24 kernels, both-busy 0.0 ms of either-busy 10.2 ms
+window     24.9 ms: legacy-stream kernels 70; dev0 lanes 6/24 kernels, both-busy 0.0 ms of either-busy 1.5 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    221.0 ms: legacy-stream kernels 1607; dev0 lanes 36/224 kernels, both-busy 0.0 ms of either-busy 10.4 ms; dev1 lanes 1496/192 kernels, both-busy 0.0 ms of either-busy 124.6 ms
+window    211.1 ms: legacy-stream kernels 1592; dev0 lanes 33/216 kernels, both-busy 0.0 ms of either-busy 9.9 ms; dev1 lanes 1456/176 kernels, both-busy 0.0 ms of either-busy 110.9 ms
+window    224.2 ms: legacy-stream kernels 1592; dev0 lanes 33/200 kernels, both-busy 0.0 ms of either-busy 9.3 ms; dev1 lanes 1455/192 kernels, both-busy 0.0 ms of either-busy 128.1 ms
+window     15.8 ms: legacy-stream kernels 55; dev0 lanes 3/32 kernels, both-busy 0.0 ms of either-busy 1.0 ms; dev1 lanes 42/24 kernels, both-busy 0.0 ms of either-busy 10.2 ms
+window     24.4 ms: legacy-stream kernels 71; dev0 lanes 6/16 kernels, both-busy 0.0 ms of either-busy 1.4 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    212.7 ms: legacy-stream kernels 1608; dev0 lanes 36/224 kernels, both-busy 0.0 ms of either-busy 10.3 ms; dev1 lanes 1470/200 kernels, both-busy 0.0 ms of either-busy 124.5 ms
+window    215.2 ms: legacy-stream kernels 1592; dev0 lanes 33/208 kernels, both-busy 0.0 ms of either-busy 9.8 ms; dev1 lanes 1456/176 kernels, both-busy 0.0 ms of either-busy 111.3 ms
+window    225.0 ms: legacy-stream kernels 1592; dev0 lanes 33/200 kernels, both-busy 0.0 ms of either-busy 9.3 ms; dev1 lanes 1537/208 kernels, both-busy 0.0 ms of either-busy 129.6 ms
+window     15.8 ms: legacy-stream kernels 55; dev0 lanes 3/16 kernels, both-busy 0.0 ms of either-busy 0.8 ms; dev1 lanes 41/32 kernels, both-busy 0.0 ms of either-busy 10.0 ms
+window     24.2 ms: legacy-stream kernels 70; dev0 lanes 6/24 kernels, both-busy 0.0 ms of either-busy 1.5 ms; dev1 lanes 44/32 kernels, both-busy 0.0 ms of either-busy 15.5 ms
+window    212.5 ms: legacy-stream kernels 1607; dev0 lanes 36/224 kernels, both-busy 0.0 ms of either-busy 10.3 ms; dev1 lanes 1470/184 kernels, both-busy 0.0 ms of either-busy 124.3 ms
+window    214.1 ms: legacy-stream kernels 1592; dev0 lanes 33/216 kernels, both-busy 0.0 ms of either-busy 9.9 ms; dev1 lanes 1456/176 kernels, both-busy 0.0 ms of either-busy 111.2 ms
+window    229.5 ms: legacy-stream kernels 1593; dev0 lanes 33/208 kernels, both-busy 0.0 ms of either-busy 9.2 ms; dev1 lanes 1448/192 kernels, both-busy 0.0 ms of either-busy 128.8 ms
+window     15.3 ms: legacy-stream kernels 55; dev0 lanes 3/32 kernels, both-busy 0.0 ms of either-busy 0.9 ms; dev1 lanes 37/24 kernels, both-busy 0.0 ms of either-busy 9.2 ms
+window     24.8 ms: legacy-stream kernels 71; dev0 lanes 6/24 kernels, both-busy 0.0 ms of either-busy 1.5 ms; dev1 lanes 44/40 kernels, both-busy 0.0 ms of either-busy 15.6 ms
+window    212.0 ms: legacy-stream kernels 1607; dev0 lanes 36/216 kernels, both-busy 0.0 ms of either-busy 10.4 ms; dev1 lanes 1478/208 kernels, both-busy 0.0 ms of either-busy 124.8 ms
+window    144.4 ms: legacy-stream kernels 989; dev0 lanes 24/160 kernels, both-busy 0.0 ms of either-busy 7.3 ms; dev1 lanes 906/128 kernels, both-busy 0.0 ms of either-busy 64.6 ms
+legacy-stream kernels inside lane windows: 34126

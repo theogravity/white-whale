@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Prompt overlap after prompt lanes stage 2 (added 2026-12-17, [session prompt-lanes-threaded](reports/prompt-lanes-threaded-20261217.md)).** Threaded issue and same-session pairs are exact but not faster (pair / serial 1.01–1.06): the lanes serialise on device-wide syncs (allocator churn, scratch-preflight slot-pool releases) and per-layer cross-lane fences. Reopen only with a boot-sized per-lane transient pool and fence-free fills; also open: lane-B admission against its measured working set (planning task 2 failed out of memory twice with lanes on).
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
 - **Re-measure arrival prompt order on the current prefix tier (added 2026-12-15, [session cmp-1214](reports/final-native-vs-vllm-20261215.md)).** On the six-client 404k prime the first client waits 180.0 s on White Whale (round robin) against 37.7 s on vLLM, with the last first token at 180.2 against 186.3 s: prompt order, not prefill speed. `WW_PROMPT_ORDER=arrival:short=32768` (runtime-switchable) gave 30.9 / 107.0 s first / mean with identical outputs but cost the first warm C6 wave 3.9 % ([session W](reports/session-w-20261213.md)) / 1.9 % and the closed-loop user-turn median +0.6 / +0.7 s ([session X](reports/session-x-20261213.md)). Eviction changed since (`chain`, queue pins): a runtime bracket rr / arrival on one primed 1214 engine (prime, first warm wave, closed-loop agent turns) decides it.
@@ -1977,6 +1978,29 @@ cap 225 W and stock GPU clocks (reviewer-reported); a build ran beside the decod
   time (instrument invalid), 128k / 400k decode, two image sessions at once, the LiteLLM routes.
 
 [Report](reports/vision-20261217.md) · [Raw](results/vision-20261217/) · [Note](../docs/notes/vision-design-2026-12-16.md) · [Checklist](../docs/notes/vision-ship-checklist-2026-12-17.md)
+
+**Session prompt-lanes-threaded: lane B on its own host thread and same-session prompt pairs, bit identical, not faster; rejected (2026-12-17 14:47 – 16:52 PST).**
+Branch `experiment/prompt-lanes-threaded` from `main` `11c29c75`; images `white-whale:1d7f7b1` and `c1b3cdf`,
+`LATEST=0`; CPU cap 225 W, stock GPU clocks; Xid 0 → 0; production down 14:47 – 16:52, restored by the session's exit.
+
+- **2026-11-30 `WW_PIPELINE_PREFILL` divergence located and fixed:** both chunks shared the indexer picks that
+  `select` writes at layer 2 for layers 3–7. Shared: lane A's attention differs from layer 3 (17 / 20 layers); per-lane
+  set: 20 / 20 identical, KV snapshots identical (`cuda_pipeline_prefill_selection`).
+- **Identity:** same-session pairs (one thread and threaded, drafter-observed pairs included) and threaded
+  cross-session pairs bit identical in the GPU tests; cold 60k / 196k / 505k hashes = cmp-1214's production outputs;
+  planning task 1 = reference (flags off: `61da3309f2d4`).
+- **Speed:** pair / serial 1.010–1.059 on four boots (gate 0.85); cold TTFT X2 against C2 (same image) 60k +5.1 %,
+  196k +0.3 %, 505k +3.1 %; two concurrent 196k prompts threaded +4.3 % against stage 1.
+- **Why:** the lanes' kernels share GPU 0 for 1–2 % of the time; device-wide syncs grow with lanes (`cudaFree`
+  231 → 803, `cudaDeviceSynchronize` 16 → 147 per 6 s window) and each pair carries 80 cross-lane publish fences
+  beyond the attention ones.
+- **Also measured:** `WW_ROUTER_DRAIN_LAZY=1` (the eager router-read wait, 48 % of the engine thread's time, removed)
+  +0.9 to +3.1 % slower; `WW_RECIPE_DESC_STAGES=8` no gain; `WW_MOE_CACHE_GIB=72` no change in the pair ratio. All
+  default off.
+- **Memory:** lane B 5.32 / 3.34 GiB; with lanes on, planning task 2 failed out of memory on both candidate boots
+  (flags off: 4 / 4).
+
+[Report](reports/prompt-lanes-threaded-20261217.md) · [Raw](results/agents/prompt-lanes-threaded-20261217/) · [Note](../docs/notes/prompt-lanes-threaded-2026-12-17.md) · [Plan](harness/plans/prompt-lanes-threaded.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

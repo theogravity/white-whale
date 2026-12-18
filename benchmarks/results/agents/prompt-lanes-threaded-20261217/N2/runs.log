@@ -1,0 +1,5 @@
+2026-12-17T16:50:05-08:00 N2: booted under nsys
+2026-12-17T16:50:23-08:00 N2: arm T: {"seed": 20261400, "words": 62000, "prompt_tokens": 195696, "prompt_sha256": "f075c0fac6ae7b2b5005de908d3f1877ddb6888353c4486839eb7cc0724d5827", "output": 24, "
+2026-12-17T16:50:39-08:00 N2: arm P: {"seed": 20261410, "words": 62000, "prompt_tokens": 195794, "prompt_sha256": "4c084cf1f6bc1f67202ec76a3a25400cef8c308a39bfb81eb5b9da7561c969b1", "output": 25, "
+2026-12-17T16:50:54-08:00 N2: arm S: {"seed": 20261420, "words": 62000, "prompt_tokens": 195772, "prompt_sha256": "2c14446d288e88e052c4ddd23378ea71f8e5bc6b908597b3610c3c23adb0a0b3", "output": 23, "
+2026-12-17T16:51:05-08:00 N2: done (Xid 0)

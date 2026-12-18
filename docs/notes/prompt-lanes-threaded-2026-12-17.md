@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Prompt lanes stage 2 design: lane B issued from its own host thread under an issue baton, and pairs of two consecutive chunks of one session (per-lane indexer picks, alternating attention fences). The 2026-11-30 same-prompt divergence is located by code reading: the indexer picks cached in AttentionState are overwritten by the other chunk between layers 2 and 3. GPU verification pending.
-link: ../../benchmarks/harness/plans/prompt-lanes-threaded.md
+<!-- status: rejected
+conclusion: Prompt lanes stage 2 (lane B on its own host thread; two consecutive chunks of one session) is bit identical but not faster: pair / serial 1.010-1.059 (gate 0.85), cold TTFT +0.3 to +5.1 %. The lanes' kernels share a GPU 1-2 % of the time: allocator churn with device-wide syncs and per-layer cross-lane fences serialise them. The 2026-11-30 WW_PIPELINE_PREFILL divergence is located and fixed (shared indexer picks). Default-off code kept.
+link: ../../benchmarks/reports/prompt-lanes-threaded-20261217.md
 -->
 # Prompt lanes stage 2: threaded issue and same-session pairs (2026-12-17)
+
+> **GPU result (2026-12-17, [report](../../benchmarks/reports/prompt-lanes-threaded-20261217.md)):** identity holds
+> (GPU tests, cold prompts up to 505k, planning task hashes); pair / serial 1.010–1.059 against the 0.85 gate; cold
+> TTFT +0.3 to +5.1 % against the same image with the flags off; rejected. Sections 8–9 below.
 
 Design of the `prompt-lanes-threaded` experiment (branch `experiment/prompt-lanes-threaded`), for whoever reviews
 or runs it. Written before the GPU session; results go into a dated section at the end and the session report
@@ -244,3 +248,43 @@ Gates, in order (plan: [prompt-lanes-threaded](../../benchmarks/harness/plans/pr
 2. Identity of the new paths: same-session pairs (threaded and not) bit identical to serial (GPU test).
 3. Pair / serial ≤ 0.85 (same boot, `WW_PREFILL_TIMING` pair lines against single chunks at equal positions).
 4. Cold single prompts, control / candidate / control: ≥ 10 % lower TTFT at 196k with identical outputs; 60k reported.
+
+## 8. Two host-side settings added during the session (2026-12-17)
+
+The first captures showed where the engine thread blocks; two settings came out of it, both default-off and
+outputs-neutral (same kernels, same order):
+
+| Setting | What | Measured |
+|---|---|---|
+| `WW_ROUTER_DRAIN_LAZY` (runtime) | `RouterDrain::arm` builds its guard with `bool::then_some`, which evaluates the guard eagerly and drops it at once when the read is not on the copy stream, so the host waits for the router read-back before it issues the shared expert. `=1` (and every threaded lane) skips that wait; the wait then happens in `scores` | the eager wait is 48 % of the engine thread's time on a cold 196k prompt (capture N S), but `=1` makes single chunks 0.9–3.1 % slower; default kept |
+| `WW_RECIPE_DESC_STAGES` (boot, 2..16) | pinned descriptor buffers per lane and GPU for the S8B prompt groups (was a fixed pair) | 8: no gain (cross-boot S arms +3 %, threaded pairs 1.047) |
+
+Without the lazy drain a threaded lane never released the baton in the router wait (the eager drop waited first);
+the §4.4 prediction that this wait "rarely fires" was wrong for that reason. With it, each lane spends ~2 s per 7 pairs
+in released waits, and the pairs are still not faster.
+
+## 9. Results and what remains (2026-12-17)
+
+Full numbers: [report](../../benchmarks/reports/prompt-lanes-threaded-20261217.md).
+
+| Gate | Result |
+|---|---|
+| Divergence located and fixed | yes: shared picks make lane A's attention differ from layer 3; per-lane picks give 20 / 20 identical layers and identical KV |
+| Identity of the new paths | yes: same-session (one thread, threaded, drafter-observed pairs), cross-session threaded, cold prompts 60k–505k, planning task 1 |
+| Pair / serial ≤ 0.85 | no: 1.010–1.059 on four boots |
+| ≥ 10 % lower cold TTFT at 196k | no: +0.3 % (60k +5.1 %, 505k +3.1 %) |
+
+Why (captures with backtraces):
+
+- The lanes' kernels share GPU 0 for 1–2 % of their busy time; GPU utilisation is the single-lane one.
+- Device-wide syncs: `cudaFree` 231 → 803, `cudaDeviceSynchronize` 16 → 147 in a 6 s window (serial → threaded),
+  from allocator churn and the scratch preflight's slot-pool release under the extra lane-B memory.
+- Cross-lane publish fences: 160 per pair, 80 beyond the attention fences, so each lane's MoE half also waits for
+  the other lane.
+- Lane B on the 1214 pack: 5.32 / 3.34 GiB; with lanes on, planning task 2 failed out of memory twice (flags off:
+  4 / 4 tasks).
+
+Reopen only with: a per-lane transient pool sized at boot (no `cudaFree` / `cudaMalloc` churn, no preflight releases
+inside a pair); fills and table clears that do not publish every layer; lane-indexed resources so host waits inside
+the expert dispatch can be released; lane-B admission against its measured working set.
+

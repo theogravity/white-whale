@@ -1,0 +1,12 @@
+window 6091 ms; ms per second
+  GPU 0 busy 698.6
+  GPU 1 busy 559.9
+  both 434.0; GPU 0 alone 264.6; GPU 1 alone 125.9; neither 175.5
+  copy D2D dev 0      link     5.8  exposed     4.8
+  copy D2D dev 1      link     5.7  exposed     3.6
+  copy D2H dev 0      link     0.8  exposed     0.8
+  copy D2H dev 1      link     0.4  exposed     0.4
+  copy H2D dev 0      link   103.7  exposed    18.5
+  copy H2D dev 1      link     1.6  exposed     0.7
+  copy P2P 0->1       link   228.9  exposed    75.1
+  copy P2P 1->0       link   136.5  exposed    45.7

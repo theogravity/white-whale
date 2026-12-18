@@ -1,0 +1,6 @@
+cuda_pipeline_prefill_selection, WW_ACT_TRACE=1: the double step's attention traces (lane A = chunk at pos, lane B = next chunk)
+against the warm serial arm's chunks at the same positions (label 'attention layer N', n / sum / hash).
+pipeline-shared      lane A (chunk 49152): 20 attention layers; 17 differ, first 'attention layer 3' sum 4.034152e5 vs serial 3.734431e5
+pipeline-shared      lane B (chunk 61440): 20 attention layers; 16 differ, first 'attention layer 4' sum 4.742372e5 vs serial 4.742153e5
+pipeline-lane-local  lane A (chunk 49152): 20 attention layers; all identical
+pipeline-lane-local  lane B (chunk 61440): 20 attention layers; all identical

@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/home/theo/src/ww-lanes-threaded/benchmarks/results/agents/prompt-lanes-threaded-20261217/nsys_lanes.py", line 10, in <module>
-    k = db.execute("select deviceId, streamId, start, end from CUPTI_ACTIVITY_KIND_KERNEL order by start").fetchall()
-        ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-sqlite3.OperationalError: no such table: CUPTI_ACTIVITY_KIND_KERNEL

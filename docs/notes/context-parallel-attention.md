@@ -137,3 +137,8 @@ reads it, the pair straddling the A/B boundary and the pending-row state differ 
 order, so A's later layers in that group see different compressed rows. Any interleaving of two
 chunks would need per-chunk compressor state or group-boundary synchronisation.
 
+Correction (2026-12-17, [prompt lanes stage 2](prompt-lanes-threaded-2026-12-17.md#2-the-same-prompt-divergence-of-2026-11-30)):
+the cause is not the compressor (8,192- and 12,288-row chunks never leave a pending row) but the indexer picks the
+session caches at layer 2 for layers 3–7: chunk B's layer-2 selection replaced chunk A's. With a per-chunk set the
+pipelined step is bit identical to serial (GPU test `cuda_pipeline_prefill_selection`).
+

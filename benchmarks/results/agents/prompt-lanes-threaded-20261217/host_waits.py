@@ -24,7 +24,10 @@ per = collections.defaultdict(lambda: collections.Counter())
 sites = collections.defaultdict(lambda: collections.Counter())
 for tid, nid, a, b, cid in rows:
     n = names.get(nid, "?")
-    base = n.split("_v")[0]
+    # CUPTI lists each runtime call twice (the plain name and the versioned `_vNNNN` entry); keep the plain one.
+    if "_v" in n:
+        continue
+    base = n
     if not any(base.startswith(x) for x in ("cudaEventSynchronize", "cudaStreamSynchronize", "cudaDeviceSynchronize")) \
             and base not in ("cudaMemcpy",):
         continue

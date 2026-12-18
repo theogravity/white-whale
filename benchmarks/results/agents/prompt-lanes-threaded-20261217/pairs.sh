@@ -7,7 +7,10 @@ S=$(cd "$(dirname "$0")" && pwd)
 WT=/home/theo/src/ww-lanes-threaded
 # The worktree has no deploy/.env: take the production checkout's env file (API key, machine setup), as tools/ww does.
 export WW_ENV_FILE=${WW_ENV_FILE:-$(sed -n 's/^WW_ENV_FILE=//p' /home/theo/llm/white-whale/deploy/.env | sed "s|^~|$HOME|")} WW_PROD_REPO=/home/theo/llm/white-whale
-label=${1:-P}
+label=${1:-P}; shift
+# Remaining args: ARMS=<space list> and boot ENV=VAL extras.
+BOOT=()
+for a in "$@"; do case $a in ARMS=*) ARMS=${a#ARMS=}; ARMS=${ARMS//,/ } ;; *) BOOT+=("$a") ;; esac; done
 export WW_BENCH_OUT=$S/$label WW_IMAGE=${WW_IMAGE:-$(cat "$S/image")}
 mkdir -p "$WW_BENCH_OUT"
 source "$WT/benchmarks/harness/lib.sh"
@@ -15,7 +18,7 @@ install_restore_trap
 log() { echo "$(date -Is) $label: $*" | tee -a "$OUT/runs.log" >> "$S/run.log"; }
 x0=$(xid_count)
 # shellcheck disable=SC2086
-server_up WW_PROMPT_LANES=2 WW_PREFILL_TIMING=1 WW_STEP_TIMING=1 ${EXTRA:-} || { log "boot failed"; exit 1; }
+server_up WW_PROMPT_LANES=2 WW_PREFILL_TIMING=1 WW_STEP_TIMING=1 "${BOOT[@]}" || { log "boot failed"; exit 1; }
 log "booted $WW_IMAGE (Xid $x0 -> $(xid_count))"
 auth_header_file
 harness_bg vram_sampler "$OUT/vram.txt"
@@ -31,6 +34,8 @@ for arm in ${ARMS:-S P T S T S2 U2 S2 U2}; do
         T) flags "" '{"set":{"WW_PROMPT_LANES_SAME_SESSION":"1","WW_PROMPT_LANES_THREADED":"1"}}' ;;
         U|U2) flags "" '{"set":{"WW_PROMPT_LANES_SAME_SESSION":"0","WW_PROMPT_LANES_THREADED":"1"}}' ;;
         S2) flags /reset ;;
+        L) flags "" '{"set":{"WW_ROUTER_DRAIN_LAZY":"1"}}' ;;
+        PL) flags "" '{"set":{"WW_PROMPT_LANES_SAME_SESSION":"1","WW_PROMPT_LANES_THREADED":"0","WW_ROUTER_DRAIN_LAZY":"1"}}' ;;
     esac >> "$OUT/flags.log" 2>&1
     ww_curl -s -m 30 "$BASE/admin/flags" > "$OUT/flags-$arm-$seed.json"
     echo "$(date -Is) arm $arm seed $seed" >> "$OUT/arms.log"

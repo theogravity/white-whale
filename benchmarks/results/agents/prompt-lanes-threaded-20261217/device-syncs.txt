@@ -1,0 +1,6 @@
+N S {'cudaFree': (189, 126), 'cudaMalloc': (201, 80), 'cudaDeviceSynchronize': (16, 90), 'cudaMemcpy': (149, 363)}
+N P {'cudaFree': (481, 887), 'cudaMalloc': (492, 161), 'cudaDeviceSynchronize': (38, 139), 'cudaMemcpy': (131, 319)}
+N T {'cudaFree': (629, 710), 'cudaMalloc': (634, 222), 'cudaDeviceSynchronize': (75, 381), 'cudaMemcpy': (131, 319)}
+N2 S {'cudaFree': (231, 145), 'cudaMalloc': (253, 100), 'cudaDeviceSynchronize': (16, 57), 'cudaMemcpy': (149, 371)}
+N2 P {'cudaFree': (457, 759), 'cudaMalloc': (467, 185), 'cudaDeviceSynchronize': (52, 236), 'cudaMemcpy': (132, 342)}
+N2 T {'cudaFree': (803, 687), 'cudaMalloc': (840, 325), 'cudaDeviceSynchronize': (147, 871), 'cudaMemcpy': (130, 274)}
