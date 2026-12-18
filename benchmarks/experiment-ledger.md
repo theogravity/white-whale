@@ -14,6 +14,8 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Prompt residual replica on the peer: rejected 2026-12-17 ([session prompt-mirror-h](reports/prompt-mirror-h-20261217.md)).** Identical outputs but +0.7 to +3.4 % cold TTFT. Open only as harness fixes: clear arm settings between boots in one driver shell (`apply_env` exports persist), stop `harness_bg` children with their subshell, and a larger default build scope for model-loading GPU tests.
+
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
 - **Re-measure arrival prompt order on the current prefix tier (added 2026-12-15, [session cmp-1214](reports/final-native-vs-vllm-20261215.md)).** On the six-client 404k prime the first client waits 180.0 s on White Whale (round robin) against 37.7 s on vLLM, with the last first token at 180.2 against 186.3 s: prompt order, not prefill speed. `WW_PROMPT_ORDER=arrival:short=32768` (runtime-switchable) gave 30.9 / 107.0 s first / mean with identical outputs but cost the first warm C6 wave 3.9 % ([session W](reports/session-w-20261213.md)) / 1.9 % and the closed-loop user-turn median +0.6 / +0.7 s ([session X](reports/session-x-20261213.md)). Eviction changed since (`chain`, queue pins): a runtime bracket rr / arrival on one primed 1214 engine (prime, first warm wave, closed-loop agent turns) decides it.
@@ -1977,6 +1979,30 @@ cap 225 W and stock GPU clocks (reviewer-reported); a build ran beside the decod
   time (instrument invalid), 128k / 400k decode, two image sessions at once, the LiteLLM routes.
 
 [Report](reports/vision-20261217.md) · [Raw](results/vision-20261217/) · [Note](../docs/notes/vision-design-2026-12-16.md) · [Checklist](../docs/notes/vision-ship-checklist-2026-12-17.md)
+
+**Session prompt-mirror-h: a residual replica on the peer for prompt chunks, identical but slower (rejected, 2026-12-17 16:51 – 17:34 PST).**
+Branch `experiment/prompt-mirror-h` from `origin/main` `11c29c75`; image `white-whale:b6bc372` (`LATEST` not set) for
+every arm. CPU socket cap 225 W and stock GPU clocks, recorded at each run's start. Xid 0 → 0.
+
+- **Lever:** `WW_PROMPT_MIRROR_H=1` (boot-only, default off): the peer keeps `h` / `mix` for layers 0–19, computes its
+  own FFN input (no 125.8 MB x push) and owns the streams at layer 20 (no 503 MB hand-off); it receives the owner's
+  `wo_b` output half, the finished MoE output and, at the Engram layers, `h` and `mix`. +1.6 GB per chunk on 0→1.
+- **Identity:** all five cold prompts hash-identical across five arms; planning greedy `61da3309f2d4` with the
+  mirror on; `WW_PROMPT_MIRROR_VERIFY=1` 0 mismatches in 2,914 + 186 comparisons; `cuda_prompt_mirror_matches`
+  passes (tokens, KV and DSpark snapshots).
+- **Speed (C3 / M3 / C4):** M3 60k / 196k / 505k 4.70 / 15.02 / 39.93 s against 4.62–4.60 / 14.91–14.59 /
+  38.29–40.13 s: +2.0 / +1.8 / +1.8 %; the looser C1 / M2 / C3 bracket +3.4 / +0.7 / +3.4 %. Gate ≥ 8 % lower TTFT:
+  **rejected**. Not profiled; likely the extra P2P traffic sharing host PCIe with the cold-expert uploads, and the
+  peer's extra residual work.
+- **VRAM:** cold-prompt minima of the mirror arms inside the controls' range; the verify + planning arm reached 4 MiB
+  on the peer (no control for that fixture in the session).
+- **Harness lessons:** `apply_env` exports persist across arms in one driver shell (a planned control ran with the
+  flag); a foreign request on port 8001 fails `cold_prefill.py`'s check; `harness_bg` kill leaves `nvidia-smi -lms`
+  running; model-loading GPU tests need a larger `WW_BUILD_MEM_MAX` than the 32 GiB default.
+- **Reopen if:** the link has headroom (NVLink, or the cold uploads off the P2P paths), or the replica needs less
+  inbound traffic (the Engram re-syncs and the `y` pulls dominate).
+
+[Report](reports/prompt-mirror-h-20261217.md) · [Raw](results/agents/prompt-mirror-h-20261217/) · [Plan](harness/plans/prompt-mirror-h.md) · [Note](../docs/notes/prompt-mirror-h-2026-12-17.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

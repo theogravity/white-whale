@@ -86,6 +86,8 @@ for stage in "$@"; do
                 unset WW_PREFIX_DIR WW_SWAP_DIR
                 export WW_COLD_PLAN=$ROOT/plans/cold-planning-1214.json
                 export WW_FLASHINFER_DIR=${WW_FLASHINFER_DIR:-$HOME/.cache/flashinfer-946200de-handoff}
+                # The model's host memory (production ~64 GiB) does not fit the default 32 GiB build scope.
+                export WW_BUILD_MEM_HIGH=90G WW_BUILD_MEM_MAX=100G
                 cd "$ROOT" && env -u SHELLOPTS bash tools/test_gpu.sh cuda_prompt_mirror_matches -- --nocapture
             ) > "$OUT/T.log" 2>&1
             log "stage T rc=$?: $(grep -E 'test result|^(C|M|M verify|C again):|Error|panicked' "$OUT/T.log" | tail -8 | tr '\n' ' ')"

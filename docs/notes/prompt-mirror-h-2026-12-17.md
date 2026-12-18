@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Design of WW_PROMPT_MIRROR_H (prompt chunks keep a replica of the residual streams on the peer for layers 0-19, so the peer computes its own FFN input and the 125.8 MB x push and the layer-20 hand-off disappear). Expected -2 to -5 % cold TTFT (estimate), below the 8 % gate; measured in session prompt-mirror-h.
-link: ../../benchmarks/harness/plans/prompt-mirror-h.md
+<!-- status: rejected
+conclusion: WW_PROMPT_MIRROR_H (a replica of the residual streams on the peer for layers 0-19 of a prompt chunk: no x push, no layer-20 hand-off, +1.6 GB per chunk of other 0->1 traffic) is bit-identical (cold prompts, planning greedy 61da3309f2d4, verify 0 mismatches, GPU test) but +0.7 to +3.4 % slower in cold TTFT (session prompt-mirror-h, 2026-12-17); rejected against the -8 % gate. Default off on the branch, not merged.
+link: ../../benchmarks/reports/prompt-mirror-h-20261217.md
 -->
 # Prompt path: mirror the residual streams on the peer (`WW_PROMPT_MIRROR_H`, 2026-12-17)
+
+> **Measured 2026-12-17 ([session prompt-mirror-h](../../benchmarks/reports/prompt-mirror-h-20261217.md)): rejected.**
+> Identical outputs everywhere; cold TTFT +2.0 / +1.8 / +1.8 % at 60k / 196k / 505k against the neighbouring
+> controls (C3 / M3 / C4), instead of the −2 to −5 % estimated in §3. The text below is the pre-measurement design.
 
 Design of the "prompt-mirror-h" experiment: a symmetric prompt path for layers 0–19, built by keeping a full replica
 of the residual state on the peer GPU. For whoever reviews the branch or reads its session report. Branch

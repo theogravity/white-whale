@@ -1,0 +1,39 @@
+2026-12-17T17:12:48-08:00 session start: image white-whale:b6bc372 stages T C3 M3 C4; Xid 0; cpu cap 225000000; /home free  926G
+index, name, clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 405 MHz, 3090 MHz, 15001 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2026-12-17T17:12:48-08:00 stage T: GPU identity test
+2026-12-17T17:14:08-08:00 stage T rc=101: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test model::batch::tests::cuda_prompt_mirror_matches ... Error: unset WW_PREFIX_DIR: a disk prefix would let the later arms restore test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1164 filtered out; finished in 0.00s 
+2026-12-17T17:14:08-08:00 arm C3 boot: 
+2026-12-17T17:16:48-08:00 arm C3 prompts rc done: 20261217:60140t 4.65s 12930t/s c=0003605d r=c0b73995; 20261218:195754t 14.89s 13145t/s c=a0c6f259 r=70d495bd; 20261317:59960t 4.59s 13050t/s c=4c5d1605 r=57a898f2; 20261318:195809t 14.93s 13112t/s c=3bca5a60 r=e23fa7ec; 20261417:505194t 38.29s 13196t/s c=e5d0460c r=13e1b733
+2026-12-17T17:16:48-08:00 arm C3 mirror counters: {}
+2026-12-17T17:16:56-08:00 C3 log: OOM retries 1, scratch recoveries 1, out-of-memory 0, CUDA errors 0, mirror lines 0
+2026-12-17T17:16:56-08:00 arm C3 VRAM min free MiB (GPU1/GPU2): 1:516 / 2:1148
+2026-12-17T17:16:56-08:00 arm M3 boot: WW_PROMPT_MIRROR_H=1
+2026-12-17T17:19:38-08:00 arm M3 prompts rc done: 20261217:60140t 4.72s 12740t/s c=0003605d r=c0b73995; 20261218:195754t 15.12s 12948t/s c=a0c6f259 r=70d495bd; 20261317:59960t 4.69s 12794t/s c=4c5d1605 r=57a898f2; 20261318:195809t 14.92s 13128t/s c=3bca5a60 r=e23fa7ec; 20261417:505194t 39.93s 12651t/s c=e5d0460c r=13e1b733
+2026-12-17T17:19:38-08:00 arm M3 mirror counters: {'prompt_mirror_chunks': 93, 'prompt_mirror_layers': 1840, 'prompt_mirror_adoptions': 92, 'prompt_mirror_aborts': 1, 'prompt_mirror_stage_fallbacks': 0, 'prompt_mirror_y_pulls': 1656, 'prompt_mirror_h_syncs': 184, 'prompt_mirror_verify_checks': 0, 'prompt_mirror_verify_mismatches': 0}
+2026-12-17T17:19:45-08:00 M3 log: OOM retries 1, scratch recoveries 5, out-of-memory 0, CUDA errors 0, mirror lines 1
+2026-12-17T17:19:45-08:00 arm M3 VRAM min free MiB (GPU1/GPU2): 1:834 / 2:796
+2026-12-17T17:19:45-08:00 arm C4 boot: 
+2026-12-17T17:22:26-08:00 arm C4 prompts rc done: 20261217:60140t 4.66s 12896t/s c=0003605d r=c0b73995; 20261218:195754t 14.67s 13343t/s c=a0c6f259 r=70d495bd; 20261317:59960t 4.54s 13196t/s c=4c5d1605 r=57a898f2; 20261318:195809t 14.52s 13490t/s c=3bca5a60 r=e23fa7ec; 20261417:505194t 40.13s 12587t/s c=e5d0460c r=13e1b733
+2026-12-17T17:22:26-08:00 arm C4 mirror counters: {}
+2026-12-17T17:22:34-08:00 C4 log: OOM retries 2, scratch recoveries 3, out-of-memory 0, CUDA errors 0, mirror lines 0
+2026-12-17T17:22:34-08:00 arm C4 VRAM min free MiB (GPU1/GPU2): 1:852 / 2:140
+2026-12-17T17:22:34-08:00 session end; Xid 0
+2026-12-17T17:25:49-08:00 session start: image white-whale:b6bc372 stages T; Xid 0; cpu cap 225000000; /home free  926G
+index, name, clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 405 MHz, 3090 MHz, 15001 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2026-12-17T17:25:49-08:00 stage T: GPU identity test
+2026-12-17T17:27:52-08:00 stage T rc=137: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s 
+2026-12-17T17:27:52-08:00 session end; Xid 0
+2026-12-17T17:30:29-08:00 session start: image white-whale:b6bc372 stages T; Xid 0; cpu cap 225000000; /home free  926G
+index, name, clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+0, NVIDIA GeForce RTX 5080, 240 MHz, 405 MHz, 3090 MHz, 15001 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2026-12-17T17:30:29-08:00 stage T: GPU identity test
+2026-12-17T17:32:38-08:00 stage T rc=0: C: Stats { prompt_mirror_chunks: 0, prompt_mirror_layers: 0, prompt_mirror_adoptions: 0, prompt_mirror_aborts: 0, prompt_mirror_stage_fallbacks: 0, prompt_mirror_y_pulls: 0, prompt_mirror_h_syncs: 0, prompt_mirror_verify_checks: 0, prompt_mirror_verify_mismatches: 0 }; checkpoints 4 M: Stats { prompt_mirror_chunks: 3, prompt_mirror_layers: 60, prompt_mirror_adoptions: 3, prompt_mirror_aborts: 0, prompt_mirror_stage_fallbacks: 0, prompt_mirror_y_pulls: 54, prompt_mirror_h_syncs: 6, prompt_mirror_verify_checks: 0, prompt_mirror_verify_mismatches: 0 }; checkpoints 4 M verify: Stats { prompt_mirror_chunks: 3, prompt_mirror_layers: 60, prompt_mirror_adoptions: 3, prompt_mirror_aborts: 0, prompt_mirror_stage_fallbacks: 0, prompt_mirror_y_pulls: 54, prompt_mirror_h_syncs: 6, prompt_mirror_verify_checks: 186, prompt_mirror_verify_mismatches: 0 }; checkpoints 4 C again: Stats { prompt_mirror_chunks: 0, prompt_mirror_layers: 0, prompt_mirror_adoptions: 0, prompt_mirror_aborts: 0, prompt_mirror_stage_fallbacks: 0, prompt_mirror_y_pulls: 0, prompt_mirror_h_syncs: 0, prompt_mirror_verify_checks: 0, prompt_mirror_verify_mismatches: 0 }; checkpoints 4 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1164 filtered out; finished in 87.24s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s 
+2026-12-17T17:32:38-08:00 session end; Xid 0

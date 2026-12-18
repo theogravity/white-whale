@@ -1,0 +1,5 @@
+2026-12-17T17:25:49-08:00 session start: image white-whale:b6bc372 stages T; Xid 0; cpu cap 225000000; /home free  926G
+2026-12-17T17:25:49-08:00 stage T: GPU identity test
+2026-12-17T17:27:52-08:00 stage T rc=137: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s 
+2026-12-17T17:27:52-08:00 session end; Xid 0
+production: up

@@ -1,0 +1,36 @@
+2026-12-17T17:12:48-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-mirror-h/benchmarks/results/agents/prompt-mirror-h-20261217/out2/production-stopped
+2026-12-17T17:22:34-08:00 session2.sh 3979084: end of run: production DOWN, restoring: production host (/home/theo/src/ww-mirror-h/deploy/.env)
+2026-12-17T17:22:34-08:00 restore_production: /home/theo/src/ww-mirror-h/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T17:23:51-08:00 session2.sh 3979084: restore outcome: production running
+2026-12-17T17:23:51-08:00 session2.sh 3979084: post-check production: up
+2026-12-17T17:25:49-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-mirror-h/benchmarks/results/agents/prompt-mirror-h-20261217/out2/production-stopped
+2026-12-17T17:27:52-08:00 session2.sh 4086253: end of run: production DOWN, restoring: production host (/home/theo/src/ww-mirror-h/deploy/.env)
+2026-12-17T17:27:52-08:00 restore_production: /home/theo/src/ww-mirror-h/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T17:29:09-08:00 session2.sh 4086253: restore outcome: production running
+2026-12-17T17:29:09-08:00 session2.sh 4086253: post-check production: up
+2026-12-17T17:30:29-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-mirror-h/benchmarks/results/agents/prompt-mirror-h-20261217/out2/production-stopped
+2026-12-17T17:32:38-08:00 session2.sh 4123214: end of run: production DOWN, restoring: production host (/home/theo/src/ww-mirror-h/deploy/.env)
+2026-12-17T17:32:38-08:00 restore_production: /home/theo/src/ww-mirror-h/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T17:33:55-08:00 session2.sh 4123214: restore outcome: production running
+2026-12-17T17:33:55-08:00 session2.sh 4123214: post-check production: up
