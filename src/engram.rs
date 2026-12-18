@@ -160,20 +160,24 @@ impl EngramRows {
         let rows = batch * HEADS;
         let mut packed = rt.buffer(rows * ROW_BYTES / 4)?;
         let mut embeddings = rt.buffer(rows * EMBED_DIM)?;
-        // A synchronous pageable copy of the gathered rows inside.
-        crate::decode_graph::host_sync(crate::decode_graph::HostSync::EngramUnpack)?;
         // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): the records go through
         // a pinned staging slot on the legacy stream, read only by the unpack
-        // kernel that follows there.
-        let unpack = if rt.sync_diet { ds_engram_unpack_staged } else { ds_engram_unpack };
+        // kernel that follows there (`ds_engram_unpack_staged`).
+        // A synchronous pageable copy of the gathered rows inside.
+        crate::decode_graph::host_sync(crate::decode_graph::HostSync::EngramUnpack)?;
+        let rows_i32: i32 = rows.try_into()?;
         let status = unsafe {
-            unpack(
-                rt.device,
-                self.records.as_ptr().cast(),
-                packed.as_mut_ptr().cast(),
-                embeddings.as_mut_ptr(),
-                rows.try_into()?,
-            )
+            if !rt.sync_diet {
+                ds_engram_unpack(rt.device, self.records.as_ptr().cast(), packed.as_mut_ptr().cast(), embeddings.as_mut_ptr(), rows_i32)
+            } else {
+                ds_engram_unpack_staged(
+                    rt.device,
+                    self.records.as_ptr().cast(),
+                    packed.as_mut_ptr().cast(),
+                    embeddings.as_mut_ptr(),
+                    rows_i32,
+                )
+            }
         };
         if status == -2 {
             let text = unsafe { std::ffi::CStr::from_ptr(crate::runtime::dense_error()) }.to_string_lossy().into_owned();
