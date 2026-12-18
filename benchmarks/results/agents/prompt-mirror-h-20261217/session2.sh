@@ -7,8 +7,8 @@ set -u
 S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../../.." && pwd)
 IMAGE=$1; shift
-export WW_BENCH_OUT=$S/out WW_SESSION_DIR=$S/out STOP_PRODUCTION=1 WW_IMAGE=$IMAGE
-mkdir -p "$S/out"
+export WW_BENCH_OUT=$S/out2 WW_SESSION_DIR=$S/out2 STOP_PRODUCTION=1 WW_IMAGE=$IMAGE
+mkdir -p "$S/out2"
 source "$ROOT/benchmarks/harness/lib.sh"
 install_restore_trap
 gpu_lock_take || exit 75
