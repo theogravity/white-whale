@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Owner-window levers: per-lever cold bracket pending (added 2026-12-17, [session owner-window-critical-path](reports/owner-window-critical-path-20261217.md)).** `WW_ROUTE_READ_SM=1` and `WW_HOT_BEFORE_COLD=1` together: layer end −2.0 ms, one cold 196k −3.3 %. Run on `white-whale:88a04fd` from the branch worktree: `WW_ENV_FILE=$HOME/llm/models/.env WW_PROD_REPO=/home/theo/llm/white-whale WW_IMAGE=white-whale:88a04fd WW_BENCH_OUT=$R/run4 LOCK_WAIT=10800 env -u SHELLOPTS bash $R/session.sh C3:t XA:t:WW_ROUTE_READ_SM=1 C4:t XB:t:WW_HOT_BEFORE_COLD=1 C5:t XAB:t:WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,BIG=1,PLAN=1,VERIFY=1 C6:t:BIG=1` (`R=benchmarks/results/agents/owner-window-critical-path-20261217`). Also open: what holds the peer's hot group 1.8 ms after its issue under the levers.
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
 - **Re-measure arrival prompt order on the current prefix tier (added 2026-12-15, [session cmp-1214](reports/final-native-vs-vllm-20261215.md)).** On the six-client 404k prime the first client waits 180.0 s on White Whale (round robin) against 37.7 s on vLLM, with the last first token at 180.2 against 186.3 s: prompt order, not prefill speed. `WW_PROMPT_ORDER=arrival:short=32768` (runtime-switchable) gave 30.9 / 107.0 s first / mean with identical outputs but cost the first warm C6 wave 3.9 % ([session W](reports/session-w-20261213.md)) / 1.9 % and the closed-loop user-turn median +0.6 / +0.7 s ([session X](reports/session-x-20261213.md)). Eviction changed since (`chain`, queue pins): a runtime bracket rr / arrival on one primed 1214 engine (prime, first warm wave, closed-loop agent turns) decides it.
@@ -1977,6 +1978,24 @@ cap 225 W and stock GPU clocks (reviewer-reported); a build ran beside the decod
   time (instrument invalid), 128k / 400k decode, two image sessions at once, the LiteLLM routes.
 
 [Report](reports/vision-20261217.md) · [Raw](results/vision-20261217/) · [Note](../docs/notes/vision-design-2026-12-16.md) · [Checklist](../docs/notes/vision-ship-checklist-2026-12-17.md)
+
+**Session owner-window-critical-path: route read-back by SM stores, hot-before-cold, slice counts (open, measurement pending, 2026-12-17 18:09 – 20:16 PST).**
+Branch `experiment/owner-window-critical-path` from `main` `11c29c75`; image `white-whale:88a04fd` (`LATEST` not set).
+CPU cap 225 W, stock GPU clocks; Xid 0 → 0.
+
+- **Critical path (capture P1, production, per layer):** the route read-back waits 1.6 ms behind the x push on the
+  copy engine; the hot expert groups wait for the cold uploads (cold-first join); the peer starts its experts 4.7 ms
+  after the top-k and GPU 0 then waits 4.6 ms for its collect. Bounds: H1 ≤ 2.2 %, H2 ≤ 3.3 %, H2 + join ≤ 6.7 %, H4
+  ≤ 0.1 % per chunk.
+- **Built (runtime, default off):** `WW_ROUTE_READ_SM=1|verify`, `WW_HOT_BEFORE_COLD=1`; `WW_WOB_SLICES`,
+  `WW_COLLECT_SLICES`, `WW_ENGRAM_RETURN_SLICES` now runtime.
+- **Slice counts:** flat on a held engine (control spread 3.3 %); production 4 / 4 / 4 stays.
+- **Both levers:** layer end −2.0 ms (capture NAB2 against the control NAB), one cold 196k prompt 14.89 → 14.39 s
+  (−3.3 %); held engine −0.6 / −5.4 % against its controls.
+- **Identity so far:** `verify` on planning 1,520 / 1,520 byte-identical, planning `61da3309f2d4`; NAB2 text = NAB.
+- **Pending:** the per-lever cold bracket (paused by the user before it ran).
+
+[Report](reports/owner-window-critical-path-20261217.md) · [Raw](results/agents/owner-window-critical-path-20261217/) · [Plan](harness/plans/owner-window-critical-path.md) · [Note](../docs/notes/owner-window-critical-path-2026-12-17.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

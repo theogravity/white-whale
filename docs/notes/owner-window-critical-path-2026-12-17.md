@@ -1,8 +1,13 @@
 <!-- status: open
-conclusion: Per-layer critical path of cold prompt chunks from the production capture P1 (c39f589, 196k): the router read-back waits 1.6 ms behind the x push on the copy engine, the hot expert groups wait for the cold uploads (cold-first join), and the peer starts its experts 4.7 ms after the top-k; GPU 0 then idles 4.6 ms per layer for the peer's collect. Built (runtime, default off): WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD, runtime slice knobs. GPU bracket pending.
-link: ../../benchmarks/harness/plans/owner-window-critical-path.md
+conclusion: Per-layer critical path of cold prompt chunks (capture P1, c39f589, 196k): the route read-back waits 1.6 ms behind the x push on the copy engine and the hot expert groups wait for the cold uploads; the peer starts its experts 4.7 ms after the top-k. Built (runtime, default off): WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD, runtime slice knobs. Measured so far: slices flat; both levers together -2.0 ms per layer and -3.3 % on one cold 196k prompt (capture NAB2); WW_ROUTE_READ_SM verify 0 mismatches, planning 61da3309f2d4. Per-lever cold bracket pending (session paused).
+link: ../../benchmarks/reports/owner-window-critical-path-20261217.md
 -->
 # Owner window: the router round trip and the exchange pattern of prompt layers (2026-12-17)
+
+> **GPU status (2026-12-17, [session report](../../benchmarks/reports/owner-window-critical-path-20261217.md)):**
+> measurement pending. Slice counts flat (held sweep); `WW_ROUTE_READ_SM=1` + `WW_HOT_BEFORE_COLD=1` moved the peer's
+> experts 0.9 ms earlier and the layer end 2.0 ms earlier (capture NAB2 against NAB / P1), one cold 196k prompt
+> −3.3 %; the per-lever cold bracket was stopped by a usage pause before it ran.
 
 Design study for whoever works on cold-prefill TTFT against vLLM (cmp-1214 at 225 W: 60k / 196k / 505k
 4.57 / 14.71 / 39.59 s vs 3.88 / 12.89 / 36.06 s). Scope: the router round trip, the read-back and copy ordering

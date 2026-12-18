@@ -1,0 +1,9 @@
+label=NAB2 mode=n image=white-whale:88a04fd env=[WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1] plan=0 big=0 start=2026-12-17T20:13:16-08:00
+power_cap=225000000 xid_before=0
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T20:14:40-08:00 xid=0
+prompts_start 2026-12-17T20:14:41-08:00
+nsys_start 2026-12-17T20:14:46-08:00
+nsys_stop 2026-12-17T20:14:58-08:00
+done 2026-12-17T20:15:06-08:00 xid_after=0

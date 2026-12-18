@@ -1,0 +1,8 @@
+device 0: span 8090 ms, idle gaps >20us total 2372 ms
+   541.7 ms   111x  avg 4.880  after recipe_scatter                 before finish_peer
+   185.0 ms   146x  avg 1.267  after scatter_result                 before recipe_rows
+   167.3 ms   183x  avg 0.914  after scatter_result_b16             before transform_heads
+   149.3 ms   184x  avg 0.811  after scatter_result                 before interleave
+   131.3 ms   359x  avg 0.366  after finish_peer                    before finish_peer
+   124.4 ms   237x  avg 0.525  after recipe_scatter                 before recipe_rows
+   107.7 ms     7x  avg 15.393  after expand                         before gather_embed
