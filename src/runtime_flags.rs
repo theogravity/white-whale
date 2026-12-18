@@ -622,6 +622,8 @@ pub(crate) static STEP_TIMING: Override = Override::new();
 /// (src/prompt_lanes.rs `same_session`, `threaded`).
 pub(crate) static PROMPT_LANES_SAME_SESSION: Override = Override::new();
 pub(crate) static PROMPT_LANES_THREADED: Override = Override::new();
+/// `WW_ROUTER_DRAIN_LAZY` (src/moe.rs `router_drain_lazy`).
+pub(crate) static ROUTER_DRAIN_LAZY: Override = Override::new();
 /// `WW_TREE_LOWCONF*` (src/spec_tree.rs): on/off, width, depth, and the
 /// score bound (`f32::to_bits`, or `spec_tree::MAX_CONF_UNSET`).
 pub(crate) static TREE_LOWCONF: Override = Override::new();
@@ -911,7 +913,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 105] = [
+pub(crate) static FLAGS: [Flag; 106] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1131,6 +1133,9 @@ pub(crate) static FLAGS: [Flag; 105] = [
            target: Target::Cell(&PROMPT_LANES_SAME_SESSION), idle_only: false },
     Flag { name: "WW_PROMPT_LANES_THREADED", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&PROMPT_LANES_THREADED), idle_only: false },
+    // Host timing only (where the router read-back wait sits): read per MoE call.
+    Flag { name: "WW_ROUTER_DRAIN_LAZY", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&ROUTER_DRAIN_LAZY), idle_only: false },
     // ---- docs/notes/runtime-flags-2026-12-11.md --------------------------
     // Confidence gate policy: the gate is rebuilt per draft call
     // (`Gate::configured`); the parsed policy is republished at adoption.

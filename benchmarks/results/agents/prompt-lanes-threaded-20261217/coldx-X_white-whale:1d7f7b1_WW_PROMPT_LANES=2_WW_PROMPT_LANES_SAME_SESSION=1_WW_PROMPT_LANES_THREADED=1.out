@@ -1,0 +1,7 @@
+prompt 60050 tokens: ttft 4.78 s, 12559 tok/s
+prompt 195738 tokens: ttft 14.98 s, 13066 tok/s
+prompt 60165 tokens: ttft 4.75 s, 12659 tok/s
+prompt 195668 tokens: ttft 15.04 s, 13009 tok/s
+prompt 504976 tokens: ttft 39.90 s, 12656 tok/s
+production: DOWN
+production: DOWN

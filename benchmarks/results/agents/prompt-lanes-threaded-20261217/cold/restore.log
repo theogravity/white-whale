@@ -1,0 +1,6 @@
+2026-12-17T16:04:29-08:00 prompts.sh 3369878: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-17T16:04:29-08:00 prompts.sh 3369878: post-check production: DOWN
+2026-12-17T16:07:11-08:00 prompts.sh 3388321: end of run (exit 0): KEEP=1 left white-whale-bench running; production not restored (docker compose -p white-whale-bench down, then /home/theo/llm/white-whale/tools/ww up)
+2026-12-17T16:07:11-08:00 prompts.sh 3388321: post-check production: DOWN
+2026-12-17T16:09:21-08:00 cold.sh 3388309: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-17T16:09:21-08:00 cold.sh 3388309: post-check production: DOWN

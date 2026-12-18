@@ -134,6 +134,7 @@ pub static INTS: &[Int] = &[
     int("WW_PREFIX_RAM_MIB", 0, MIB_MAX, "MiB"),
     int("WW_PROMPT_GROUPS", 1, 64, "groups"),
     int("WW_PROMPT_INDEX_V2_MIB", 0, MIB_MAX, "MiB, clamped to the tile bounds"),
+    int("WW_RECIPE_DESC_STAGES", 2, 16, "pinned descriptor buffers per lane and device"),
     int("WW_RECLAIM_MIN_MIB", 0, MIB_MAX, "MiB"),
     int("WW_SHARD_VERIFY", 0, U32, "experts, 0 = off"),
     int("WW_TEST_DEVICE", 0, I32, "CUDA device"),

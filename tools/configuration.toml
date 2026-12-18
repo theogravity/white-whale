@@ -3523,6 +3523,15 @@ source = "native/recipe_prefill.cu"
 doc = "Recipe prefill descriptor uploads use per-device pinned staging asynchronously; when off they use pageable copies and drain before returning."
 note = "\"0\" disables; other values fail the boot (before 2026-12-13 any value starting with \"0\" disabled it and every other value, \"\" included, kept it on). tests/moe_pressure.cu@@check_pageable_copies = !ww_env_bool01(\"WW_RECIPE_ASYNC_META\", true);@@ reads it with the same rule."
 
+[flags.WW_RECIPE_DESC_STAGES]
+group = "prefill"
+kind = "int"
+default = "2"
+status = "experimental"
+source = "native/recipe_prefill.cu"
+doc = "Pinned descriptor buffers per prompt lane and GPU for the S8B prompt expert groups: the host may queue this many groups ahead of the stream before it waits for a buffer's previous copy. Host timing only."
+note = "Accepted 2..=16 (src/env.rs INTS, checked by src/env_registry.rs check_boot). Boot-only: a native static read once (native/recipe_prefill.cu@@static const int n = ww_env_int(\"WW_RECIPE_DESC_STAGES\", 2, 2, MAX_DESC_STAGES);@@). The 2026-12-17 captures put about a tenth of a cold prompt's engine-thread time in this wait. Design: docs/notes/prompt-lanes-threaded-2026-12-17.md."
+
 [flags.WW_RECIPE_DIR]
 group = "build"
 kind = "path"
@@ -3647,6 +3656,15 @@ status = "active"
 source = "src/runtime.rs"
 doc = "Prefill MXFP8 dense projections whose input is unchanged from the previous projection reuse its quantized copy instead of quantizing again."
 note = "Two reads with the same rule (src/runtime.rs@@if !*ON.get_or_init(|| crate::env::var(\"WW_REUSE_QUANT\").as_deref() == Ok(\"1\")) {@@ and src/runtime.rs@@*ON.get_or_init(|| crate::env::var(\"WW_REUSE_QUANT\").as_deref() == Ok(\"1\"))@@). Set to 1 in deploy/profiles/tp2-prefill.yml."
+
+[flags.WW_ROUTER_DRAIN_LAZY]
+group = "experts"
+kind = "bool"
+default = "0 (off)"
+status = "experimental"
+source = "src/moe.rs"
+doc = "1: the MoE layer issues the shared expert before it waits for the router read-back. 0 (today): an unarmed read-back guard is built and dropped at once, so the host waits for the routes before the shared expert is issued. Host timing only; kernels and their order are unchanged."
+note = "The default keeps the pre-2026-12-17 behaviour (src/moe.rs@@drop(Self(read.ready));@@). Always on for a threaded prompt lane (WW_PROMPT_LANES_THREADED). Runtime-switchable; read per MoE call (src/moe.rs@@pub(crate) fn router_drain_lazy() -> bool {@@). Not a prompt-numerics flag. Design: docs/notes/prompt-lanes-threaded-2026-12-17.md."
 
 [flags.WW_ROUTER_VERIFY]
 group = "observability"

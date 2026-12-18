@@ -5,6 +5,8 @@
 #   $1 = label (default P); WW_IMAGE from the session env (image file X).
 S=$(cd "$(dirname "$0")" && pwd)
 WT=/home/theo/src/ww-lanes-threaded
+# The worktree has no deploy/.env: take the production checkout's env file (API key, machine setup), as tools/ww does.
+export WW_ENV_FILE=${WW_ENV_FILE:-$(sed -n 's/^WW_ENV_FILE=//p' /home/theo/llm/white-whale/deploy/.env | sed "s|^~|$HOME|")} WW_PROD_REPO=/home/theo/llm/white-whale
 label=${1:-P}
 export WW_BENCH_OUT=$S/$label WW_IMAGE=${WW_IMAGE:-$(cat "$S/image")}
 mkdir -p "$WW_BENCH_OUT"

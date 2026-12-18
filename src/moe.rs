@@ -1583,6 +1583,20 @@ impl RouterRead {
     }
 }
 
+/// `WW_ROUTER_DRAIN_LAZY=1` (runtime flag, default 0): an unarmed
+/// `RouterDrain` no longer waits for the router read-back at `arm`. Always on
+/// for a threaded prompt lane (its release point is the wait in `forward`).
+pub(crate) fn router_drain_lazy() -> bool {
+    if crate::runtime::lanes::on_threaded_lane() {
+        return true;
+    }
+    if let Some(on) = crate::runtime_flags::ROUTER_DRAIN_LAZY.flag() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::env::var("WW_ROUTER_DRAIN_LAZY").as_deref() == Ok("1"))
+}
+
 /// `WW_PROMPT_LANES_THREADED=1`: on a threaded prompt lane, wait for this
 /// device's router read-back with the issue baton released, so the other
 /// lane issues meanwhile (`runtime::lanes::wait_unlocked`); `scores` then
@@ -1610,7 +1624,19 @@ fn router_wait_released(rt: &mut Runtime) -> Result<()> {
 struct RouterDrain(*mut c_void);
 impl RouterDrain {
     fn arm(read: &RouterRead) -> Option<Self> {
-        (read.on_up != 0).then_some(Self(read.ready))
+        if read.on_up != 0 {
+            return Some(Self(read.ready));
+        }
+        // Not armed. Until 2026-12-17 this was `(on_up != 0).then_some(Self(..))`:
+        // `then_some` builds the guard eagerly and drops it at once, so the drop
+        // waited for the read right here, before the shared expert was issued
+        // (docs/notes/prompt-lanes-threaded-2026-12-17.md §8). Kept as the
+        // default; `WW_ROUTER_DRAIN_LAZY=1` and threaded prompt lanes skip it
+        // (the wait then happens in `scores`, after the shared expert is queued).
+        if !router_drain_lazy() {
+            drop(Self(read.ready));
+        }
+        None
     }
     fn disarm(drain: Option<Self>) {
         if let Some(d) = drain {

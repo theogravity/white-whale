@@ -135,13 +135,21 @@ struct PendingRecipeWork {
 // Group descriptors reach the device through two pinned buffers per device,
 // so the host keeps queueing groups instead of draining the stream with a
 // pageable cudaMemcpy. A buffer is rewritten only after its last copy ended.
+// `WW_RECIPE_DESC_STAGES` (2..16, default 2): how many such buffers, i.e. how
+// many groups the host may run ahead of the stream before it waits for a
+// buffer (docs/notes/prompt-lanes-threaded-2026-12-17.md §8). Host timing only.
+constexpr int MAX_DESC_STAGES = 16;
 struct DescriptorStage {
-    char *host[2] = {nullptr, nullptr};
-    size_t bytes[2] = {0, 0};
-    cudaEvent_t done[2] = {nullptr, nullptr};
+    char *host[MAX_DESC_STAGES] = {};
+    size_t bytes[MAX_DESC_STAGES] = {};
+    cudaEvent_t done[MAX_DESC_STAGES] = {};
     int next = 0;
     std::mutex mutex;
 };
+int desc_stages() {
+    static const int n = ww_env_int("WW_RECIPE_DESC_STAGES", 2, 2, MAX_DESC_STAGES);
+    return n;
+}
 // Indexed [ds_lane_slot()][device]: lane B (`WW_PROMPT_LANES=2`) has its own
 // pair, so its host never waits for lane A's descriptor copies.
 DescriptorStage descriptor_stages[2][16];
@@ -165,7 +173,7 @@ int upload_descriptors(Job *dst_jobs, const Job *jobs, size_t job_bytes,
     DescriptorStage &stage = descriptor_stages[ds_lane_slot()][device];
     std::lock_guard<std::mutex> lock(stage.mutex);
     int i = stage.next;
-    stage.next ^= 1;
+    stage.next = (i + 1) % desc_stages();
     if (!stage.done[i]) CHECK(cudaEventCreateWithFlags(&stage.done[i], cudaEventDisableTiming));
     else CHECK(cudaEventSynchronize(stage.done[i]));
     size_t need = job_bytes + route_bytes;

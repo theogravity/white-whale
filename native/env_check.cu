@@ -51,6 +51,7 @@ constexpr NativeEnv NATIVE_ENV[] = {
     {"WW_PREFILL_LT", 'b', 0, 0, nullptr},
     {"WW_PREFILL_SAMPLED_TOPK", 'b', 0, 0, nullptr},
     {"WW_RECIPE_ASYNC_META", 'b', 0, 0, nullptr},
+    {"WW_RECIPE_DESC_STAGES", 'i', 2, 16, nullptr},
     {"WW_RELEASE_TRACE", 'b', 0, 0, nullptr},
     {"WW_ROUTE_TOPK_V2", 'b', 0, 0, nullptr},
     {"WW_SLOT_ASYNC_ALLOC", 'b', 0, 0, nullptr},

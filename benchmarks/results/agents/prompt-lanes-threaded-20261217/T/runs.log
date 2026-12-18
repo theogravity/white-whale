@@ -6,3 +6,7 @@
 2026-12-17T14:57:07-08:00 same rc=101 in 152 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 140.05s :: 
 2026-12-17T14:59:08-08:00 cross rc=101 in 121 s: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 97.60s :: 
 2026-12-17T14:59:08-08:00 gpu tests done rc=1; Xid 0
+2026-12-17T15:10:55-08:00 divergence rc=0 in 527 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 440.43s :: pipeline selection: shared picks: tokens equal first differing checkpoint Some(98304); lane-local picks: tokens equal first differing checkpoint None|
+2026-12-17T15:14:00-08:00 same rc=0 in 185 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 154.40s :: same-session lanes identity: 8 same-session pairs (0 serial fallbacks), 8 threaded pairs, 1002 baton takes; outputs identical|
+2026-12-17T15:16:14-08:00 cross rc=0 in 134 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 104.37s :: prompt lanes identity: 4 pairs, outputs identical|
+2026-12-17T15:16:14-08:00 gpu tests done rc=0; Xid 0

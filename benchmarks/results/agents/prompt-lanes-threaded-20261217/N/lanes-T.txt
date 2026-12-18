@@ -1,0 +1,17 @@
+kernels per (device, stream): count, busy ms
+  dev 0 stream    7:    943      11.3
+  dev 0 stream   32:  25878    2053.6
+  dev 0 stream   33:  25372    2082.7
+  dev 0 stream   44:   5136      63.2
+  dev 1 stream   15:   2026      35.7
+  dev 1 stream   23:    117       7.3
+  dev 1 stream   34:  24120    1595.7
+  dev 1 stream   35:  23716    1604.7
+  dev 1 stream   46:   5056      60.8
+lane streams (two busiest non-legacy streams) per device: {0: [32, 33], 1: [34, 35]}
+lane windows on device 0: 4
+window   1080.5 ms: legacy-stream kernels 0; dev0 lanes 4513/4627 kernels, both-busy 13.6 ms of either-busy 737.0 ms; dev1 lanes 4196/4351 kernels, both-busy 3.5 ms of either-busy 582.8 ms
+window   1745.9 ms: legacy-stream kernels 0; dev0 lanes 7559/7613 kernels, both-busy 19.6 ms of either-busy 1208.3 ms; dev1 lanes 7008/7095 kernels, both-busy 2.3 ms of either-busy 955.8 ms
+window   1759.0 ms: legacy-stream kernels 0; dev0 lanes 7667/7713 kernels, both-busy 22.0 ms of either-busy 1218.6 ms; dev1 lanes 7134/7197 kernels, both-busy 2.7 ms of either-busy 963.4 ms
+window   1280.7 ms: legacy-stream kernels 0; dev0 lanes 6139/5419 kernels, both-busy 17.2 ms of either-busy 900.0 ms; dev1 lanes 5782/5073 kernels, both-busy 1.5 ms of either-busy 688.4 ms
+legacy-stream kernels inside lane windows: 0

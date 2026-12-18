@@ -19,3 +19,80 @@
 2026-12-17T14:59:08-08:00 SH:gpu_tests.sh all rc=1
 2026-12-17T14:59:08-08:00 ATTENTION: SH:gpu_tests.sh all rc=1 (queue moved to queue.held)
 2026-12-17T14:59:08-08:00 queue empty: waiting (up to 5400s)
+2026-12-17T15:02:08-08:00 stage SH:gpu_tests.sh all
+2026-12-17T15:10:55-08:00 divergence rc=0 in 527 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 440.43s :: pipeline selection: shared picks: tokens equal first differing checkpoint Some(98304); lane-local picks: tokens equal first differing checkpoint None|
+2026-12-17T15:14:00-08:00 same rc=0 in 185 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 154.40s :: same-session lanes identity: 8 same-session pairs (0 serial fallbacks), 8 threaded pairs, 1002 baton takes; outputs identical|
+2026-12-17T15:16:14-08:00 cross rc=0 in 134 s: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 104.37s :: prompt lanes identity: 4 pairs, outputs identical|
+2026-12-17T15:16:14-08:00 gpu tests done rc=0; Xid 0
+2026-12-17T15:16:14-08:00 SH:gpu_tests.sh all rc=0
+2026-12-17T15:16:14-08:00 stage SH:pairs.sh P
+2026-12-17T15:17:33-08:00 P: booted white-whale:1d7f7b1 (Xid 0 -> 0)
+2026-12-17T15:17:33-08:00 P: arm S seed 20261300: 
+2026-12-17T15:17:34-08:00 P: arm P seed 20261310: 
+2026-12-17T15:17:34-08:00 P: arm T seed 20261320: 
+2026-12-17T15:17:34-08:00 P: arm S seed 20261330: 
+2026-12-17T15:17:34-08:00 P: arm T seed 20261340: 
+2026-12-17T15:18:04-08:00 P: arm S2 seed 20261350: 391607 tok None s; 
+2026-12-17T15:18:32-08:00 P: arm U2 seed 20261360: 391339 tok None s; 
+2026-12-17T15:19:00-08:00 P: arm S2 seed 20261370: 391403 tok None s; 
+2026-12-17T15:19:28-08:00 P: arm U2 seed 20261380: 391518 tok None s; 
+2026-12-17T15:19:36-08:00 P: done (Xid 0)
+2026-12-17T15:19:36-08:00 SH:pairs.sh P rc=0
+2026-12-17T15:19:36-08:00 stage SH:nsys.sh
+2026-12-17T15:21:01-08:00 N: booted under nsys
+2026-12-17T15:21:14-08:00 N: arm T: 
+2026-12-17T15:21:28-08:00 N: arm P: 
+2026-12-17T15:21:41-08:00 N: arm S: 
+2026-12-17T15:21:41-08:00 N: arm S: 
+2026-12-17T15:21:48-08:00 SH:nsys.sh rc=2
+2026-12-17T15:21:48-08:00 ATTENTION: SH:nsys.sh rc=2 (queue moved to queue.held)
+2026-12-17T15:21:48-08:00 queue empty: waiting (up to 5400s)
+2026-12-17T15:22:58-08:00 stage SH:pairs.sh P
+2026-12-17T15:24:18-08:00 P: booted white-whale:1d7f7b1 (Xid 0 -> 0)
+2026-12-17T15:24:18-08:00 P: arm S seed 20261300: 
+2026-12-17T15:24:18-08:00 P: arm P seed 20261310: 
+2026-12-17T15:24:18-08:00 P: arm T seed 20261320: 
+2026-12-17T15:24:18-08:00 P: arm S seed 20261330: 
+2026-12-17T15:24:18-08:00 P: arm T seed 20261340: 
+2026-12-17T15:24:47-08:00 P: arm S2 seed 20261350: 391607 tok None s; 
+2026-12-17T15:25:17-08:00 P: arm U2 seed 20261360: 391339 tok None s; 
+2026-12-17T15:25:45-08:00 P: arm S2 seed 20261370: 391403 tok None s; 
+2026-12-17T15:26:14-08:00 P: arm U2 seed 20261380: 391518 tok None s; 
+2026-12-17T15:26:21-08:00 P: done (Xid 0)
+2026-12-17T15:26:21-08:00 SH:pairs.sh P rc=0
+2026-12-17T15:26:21-08:00 stage SH:nsys.sh
+2026-12-17T15:27:45-08:00 N: booted under nsys
+2026-12-17T15:27:59-08:00 N: arm T: 
+2026-12-17T15:28:12-08:00 N: arm P: 
+2026-12-17T15:28:26-08:00 N: arm S: 
+2026-12-17T15:28:33-08:00 N: done (Xid 0)
+2026-12-17T15:28:33-08:00 SH:nsys.sh rc=0
+2026-12-17T15:28:33-08:00 queue empty: waiting (up to 5400s)
+2026-12-17T15:54:54-08:00 stage SH:pairs.sh P
+2026-12-17T15:56:13-08:00 P: booted white-whale:1d7f7b1 (Xid 0 -> 0)
+2026-12-17T15:56:35-08:00 P: arm S seed 20261300: 60021 tok 4.64750140500837 s; 195800 tok 14.672722078001243 s; 
+2026-12-17T15:56:55-08:00 P: arm P seed 20261310: 60063 tok 4.759665113990195 s; 195812 tok 14.878488062007818 s; 
+2026-12-17T15:57:16-08:00 P: arm T seed 20261320: 60002 tok 4.773419262986863 s; 195684 tok 15.101475453004241 s; 
+2026-12-17T15:57:35-08:00 P: arm S seed 20261330: 60017 tok 4.568759034998948 s; 195652 tok 14.441284763990552 s; 
+2026-12-17T15:57:56-08:00 P: arm T seed 20261340: 60007 tok 4.8028600130055565 s; 195577 tok 15.078921648004325 s; 
+2026-12-17T15:58:25-08:00 P: arm S2 seed 20261350: 391607 tok None s; 
+2026-12-17T15:58:55-08:00 P: arm U2 seed 20261360: 391339 tok None s; 
+2026-12-17T15:59:23-08:00 P: arm S2 seed 20261370: 391403 tok None s; 
+2026-12-17T15:59:53-08:00 P: arm U2 seed 20261380: 391518 tok None s; 
+2026-12-17T16:00:00-08:00 P: done (Xid 0)
+2026-12-17T16:00:00-08:00 SH:pairs.sh P rc=0
+2026-12-17T16:00:00-08:00 stage SH:nsys.sh
+2026-12-17T16:01:19-08:00 N: booted under nsys
+2026-12-17T16:01:38-08:00 N: arm T: {"seed": 20261400, "words": 62000, "prompt_tokens": 195696, "prompt_sha256": "f075c0fac6ae7b2b5005de908d3f1877ddb6888353c4486839eb7cc0724d5827", "output": 24, "
+2026-12-17T16:01:53-08:00 N: arm P: {"seed": 20261410, "words": 62000, "prompt_tokens": 195794, "prompt_sha256": "4c084cf1f6bc1f67202ec76a3a25400cef8c308a39bfb81eb5b9da7561c969b1", "output": 25, "
+2026-12-17T16:02:09-08:00 N: arm S: {"seed": 20261420, "words": 62000, "prompt_tokens": 195772, "prompt_sha256": "2c14446d288e88e052c4ddd23378ea71f8e5bc6b908597b3610c3c23adb0a0b3", "output": 23, "
+2026-12-17T16:02:20-08:00 N: done (Xid 0)
+2026-12-17T16:02:20-08:00 SH:nsys.sh rc=0
+2026-12-17T16:02:20-08:00 stage SH:cold.sh C1 white-whale:latest
+2026-12-17T16:04:29-08:00 C1: prompts rc=0: prompt 60050 tokens: ttft 4.60 s, 13045 tok/s|prompt 195738 tokens: ttft 14.45 s, 13541 tok/s|prompt 60165 tokens: ttft 4.66 s, 12899 tok/s|prompt 195668 tokens: ttft 15.83 s, 12358 tok/s| Xid 0 -> 0
+2026-12-17T16:04:29-08:00 SH:cold.sh C1 white-whale:latest rc=0
+2026-12-17T16:04:29-08:00 stage SH:coldx.sh X white-whale:1d7f7b1 WW_PROMPT_LANES=2 WW_PROMPT_LANES_SAME_SESSION=1 WW_PROMPT_LANES_THREADED=1
+2026-12-17T16:07:11-08:00 X: prompts rc=0: prompt 60050 tokens: ttft 4.78 s, 12559 tok/s|prompt 195738 tokens: ttft 14.98 s, 13066 tok/s|prompt 60165 tokens: ttft 4.75 s, 12659 tok/s|prompt 195668 tokens: ttft 15.04 s, 13009 tok/s|prompt 504976 tokens: ttft 39.90 s, 12656 tok/s| Xid 0 -> 0
+2026-12-17T16:09:13-08:00 X: planning: dd2b3c97a903 {'plan-configurator-state': '621a01bf3ed2614962fc0d78ecef24a45c66031b61f555c961a03a643bfb7f9f'}
+2026-12-17T16:09:21-08:00 SH:coldx.sh X white-whale:1d7f7b1 WW_PROMPT_LANES=2 WW_PROMPT_LANES_SAME_SESSION=1 WW_PROMPT_LANES_THREADED=1 rc=0
+2026-12-17T16:09:21-08:00 queue empty: waiting (up to 5400s)

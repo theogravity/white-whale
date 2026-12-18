@@ -563,7 +563,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &PREFIX_RESTORE_ASYNC, &PREFIX_RESTORE_READERS, &PREFIX_CHECKSUM, &AGENT_TEXT_CACHE_MIB,
         &PREFIX_RESTORE_DIRECT, &PREFIX_RESTORE_CHUNK_MIB, &PREFIX_RESTORE_HASH_THREADS, &PREFIX_QUEUE_PIN,
         &PREFIX_PERSIST_THREADS, &PREFIX_PERSIST_QUEUE, &PREFIX_PERSIST_MIB, &PREFIX_DISK_TOUCH_S,
-        &PROMPT_LANES_SAME_SESSION, &PROMPT_LANES_THREADED,
+        &PROMPT_LANES_SAME_SESSION, &PROMPT_LANES_THREADED, &ROUTER_DRAIN_LAZY,
     ] {
         assert_eq!(cell.get(), None);
     }
@@ -1511,6 +1511,28 @@ fn prompt_lanes_stage2_flags_switch_at_runtime_on_a_two_lane_boot() {
     assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!((same_session(), threaded()), boot);
     assert_eq!((PROMPT_LANES_SAME_SESSION.get(), PROMPT_LANES_THREADED.get()), (None, None));
+}
+
+/// `WW_ROUTER_DRAIN_LAZY`: read per MoE call with the boot's parse; a reset
+/// returns to the boot value; bad values get the 400.
+#[test]
+fn router_drain_lazy_switches_at_runtime_and_resets() {
+    use crate::moe::router_drain_lazy as now;
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let boot = now();
+    assert!(matches!(adopt_global(&[("WW_ROUTER_DRAIN_LAZY", "1")], true), Outcome::Applied { .. }), "not idle-only");
+    assert!(now());
+    assert!(matches!(adopt_global(&[("WW_ROUTER_DRAIN_LAZY", "0")], false), Outcome::Applied { .. }));
+    assert!(!now());
+    assert!(matches!(adopt_global(&[("WW_ROUTER_DRAIN_LAZY", "")], false), Outcome::Applied { .. }));
+    assert!(!now(), "unset = off");
+    for bad in ["2", "true", "on"] {
+        let e = global().parse(&set(&[("WW_ROUTER_DRAIN_LAZY", bad)])).unwrap_err();
+        assert!(e.starts_with(&format!("WW_ROUTER_DRAIN_LAZY={bad:?} is invalid")), "{e}");
+    }
+    assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(now(), boot);
+    assert_eq!(ROUTER_DRAIN_LAZY.get(), None);
 }
 
 // ---- docs/notes/burst-ttft-and-share-extents-2026-12-13.md ----------------
