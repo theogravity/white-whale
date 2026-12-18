@@ -274,6 +274,13 @@ unsafe extern "C" {
         old: usize,
         len: usize,
     ) -> i32;
+    fn ds4_attn_upload_staged(
+        device: i32,
+        buf: *mut c_void,
+        src: *const u8,
+        old: usize,
+        len: usize,
+    ) -> i32;
     fn ds4_attn_data(buf: *mut c_void) -> *mut c_void;
     fn ds4_peer_copy(src_dev: i32, dst: *mut c_void, dst_dev: i32, src: *const c_void, bytes: usize) -> i32;
     fn ds4_peer_fork(src_dev: i32, dst_dev: i32) -> i32;
@@ -517,6 +524,23 @@ impl GpuBuffer {
             self.prepare(cache, capacity, 0, op)?;
         }
         Ok(())
+    }
+    /// `write` through a pinned staging slot on the legacy stream
+    /// (`WW_PROMPT_SYNC_DIET=1`, src/sync_diet.rs): same bytes, same stream
+    /// position, no drain of the stream first. Every reader of the buffer
+    /// must be ordered on this device's legacy stream.
+    fn write_staged<T: Copy>(&self, data: &[T]) -> Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let code = unsafe {
+            ds4_attn_upload_staged(self.device, self.ptr.as_ptr(), data.as_ptr().cast(), 0, std::mem::size_of_val(data))
+        };
+        if code == -2 {
+            let text = unsafe { std::ffi::CStr::from_ptr(crate::runtime::dense_error()) }.to_string_lossy().into_owned();
+            anyhow::bail!("staged attention upload: {text}");
+        }
+        state_allocation(code, "uploading attention buffer (staged)")
     }
     fn write<T: Copy>(&self, data: &[T]) -> Result<()> {
         if !data.is_empty() {
@@ -1736,7 +1760,14 @@ fn device_freqs(
             .map(|r| rotary_freqs(pos + levels.as_ref().map_or(r, |l| l[r]), compressed))
             .collect();
         freqs.writable(&mut rt.moe_cache, std::mem::size_of_val(host.as_slice()), "rotary-frequencies")?;
-        freqs.write(&host)?;
+        // `WW_PROMPT_SYNC_DIET=1`: the table's readers are this layer's
+        // rotations on the legacy stream (and, before the write, the previous
+        // chunk's, which the stream-ordered copy follows as the sync copy did).
+        if rt.sync_diet {
+            freqs.write_staged(&host)?;
+        } else {
+            freqs.write(&host)?;
+        }
         (*p, *len) = (mark, n);
     }
     Ok(freqs.data())
@@ -2113,7 +2144,9 @@ fn append_resident_at(
     let host: Vec<_> = (0..n)
         .map(|i| rotary_freqs(rotary.as_ref().map_or((pos / ratio + i) * ratio, |r| r[i]), true))
         .collect();
-    let freqs = rt.to_device(host.as_flattened().as_flattened())?;
+    // Read only by the two rotations below on the legacy stream (staged copy
+    // with `WW_PROMPT_SYNC_DIET=1`).
+    let freqs = rt.to_device_staged(host.as_flattened().as_flattened())?;
     for (x, width) in [(&mut keys, INDEX_DIM), (&mut latent, DIM)] {
         cuda_ok(
             unsafe {
@@ -3133,7 +3166,9 @@ fn device_select_ptr(
         )?;
     }
     if let Some(peer) = remote {
-        peer.finish()?;
+        // `WW_PROMPT_SYNC_DIET=1`: the owner's stream waits for the peer's
+        // tiles (the picks' readers and the inputs' next writers follow there).
+        peer.finish_with(rt.sync_diet)?;
     }
     Ok(())
 }

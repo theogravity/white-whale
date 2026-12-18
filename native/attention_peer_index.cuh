@@ -116,6 +116,42 @@ extern "C" int ds4_index_peer_finish(PeerIndexCache *p) {
     return rc;
 }
 
+// `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs), only with the allocator's
+// all-stream lifetime fences (`ds_track_streams()`): the join without the
+// host wait. An event recorded on the peer's stream after its tiles; the
+// owner's stream waits for it, so every later owner kernel (the readers of
+// the picks the peer wrote, and the writers of the keys, queries and weights
+// it read) runs after the peer's tiles, exactly as when the host waited. A
+// buffer the peer still reads is neither reissued nor freed early: the pool
+// reissue and the deferred frees fence the peer's legacy stream too. Without
+// the fences this falls back to `ds4_index_peer_finish` (returns 1).
+extern "C" int ds4_index_peer_finish_async(PeerIndexCache *p) {
+    if (!p || !p->active) return 0;
+    if (!ds_track_streams()) {
+        int rc = ds4_index_peer_finish(p);
+        return rc ? rc : 1;
+    }
+    IndexOwnerGuard guard{p->owner};
+    cudaEvent_t done = nullptr;
+    auto status = cudaSetDevice(p->peer);
+    if (status == cudaSuccess) status = cudaEventCreateWithFlags(&done, cudaEventDisableTiming);
+    if (status == cudaSuccess) status = cudaEventRecord(done, ds_lane_or_legacy());
+    if (status == cudaSuccess) status = cudaSetDevice(p->owner);
+    if (status == cudaSuccess) status = cudaStreamWaitEvent(ds_lane_or_legacy(), done, 0);
+    if (done) cudaEventDestroy(done);  // released once the recorded work completes
+    if (status != cudaSuccess) {
+        // Never leave the owner unordered behind the peer: take the host join.
+        cudaSetDevice(p->peer);
+        auto sync = cudaStreamSynchronize(ds_lane_or_legacy());
+        if (sync != cudaSuccess) status = sync;
+    }
+    int rc = int(status);
+    p->active = false;
+    if (rc && p->current) p->current->valid = 0;
+    p->current = nullptr;
+    return rc;
+}
+
 // 1 when the last ds4_index_peer_begin was refused a cudaMalloc (its stage
 // or the selected mirror is then empty, nothing was submitted).
 extern "C" int ds4_index_peer_malloc_oom(const PeerIndexCache *p) { return p && p->malloc_oom; }

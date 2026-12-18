@@ -24,6 +24,49 @@ capture with backtraces names their callers.
 
 Written after the implementation; see [Bracket](#bracket).
 
+## Bracket
+
+Written 2026-12-17 after step 1 and the implementation (design note §1–§5). One image for every arm, controls
+included: the branch build `white-whale:<sha>` (`LATEST` not set). Production settings + harness pins
+(`WW_PREFIX_TURN_STEPS=0`, `WW_THINK_STYLE=none`); a cold boot and a fresh prefix tier per arm. The flag is
+runtime-switchable, but the timed arms boot cold so each measures cold prompts on a fresh engine, as cmp-1214 did.
+
+### Order
+
+Driver `session.sh` in the results directory (one GPU job lock for all steps; nested arms with `NO_RESTORE=1`, one
+restore at the end):
+
+| # | Label | Settings | Measures |
+|---|---|---|---|
+| 0 | G | `tools/test_gpu.sh cuda_prompt_sync_diet_matches` (production.env exported, 336-expert subset plan `cold-test-plan.json` as in session cold-prefetch, no hot pin) | identity off / on / off, every diet site taken |
+| 1 | C1 | flag unset | TTFT |
+| 2 | X | `WW_PROMPT_SYNC_DIET=1`, `PLAN=1`, `BIG=1` | TTFT, 505k, planning greedy, counters |
+| 3 | C2 | flag unset, `PLAN=1` | TTFT, planning greedy (decode and VRAM comparison) |
+| 4 | N | X under `nsys launch -t cuda,nvtx` (light), one cold 196k (`62000,700001`), 8 s from +5 s | sync census against P1 |
+| 5 | W | `warm_bracket.sh C X:WW_PROMPT_SYNC_DIET=1 C`, `PHASES=c1` | decode sanity: C1 step ms, VRAM floor |
+
+Per timed arm (`arm.sh`, copied from session cold-prefetch):
+
+- 5k warm-up `5000,602047`, then the timed window: cold `19000,602041`, `62000,602042`, `19000,5817`, `62000,5818`
+  (the cmp-1214 seeds: two seeds per size; references from cmp-1214 and from session cold-prefetch);
+- `/metrics` before and after the prompts (`prompt_sync_diet_*`);
+- free VRAM sampled every 250 ms from boot to teardown;
+- power cap, clocks, Xid before and after the boot;
+- the candidate flag is unset before every boot (session prompt-mirror-h trap).
+
+### Gates
+
+| Gate | Rule |
+|---|---|
+| Identity | G passes; X's four cold-prompt content and reasoning hashes equal C1's (and cmp-1214's); planning `61da3309f2d4` on X and C2 |
+| Win | ≥ 4 % lower TTFT at 60k and at 196k than both controls (mean of the two seeds) |
+| Decode | W: X's C1 step ms not worse than both neighbouring controls beyond their spread; VRAM floor reported |
+| Faults | Xid count unchanged after every boot; a new Xid stops the session |
+
+### Budget
+
+G ~8 min, C1 ~5 min, X ~13 min, C2 ~11 min, N ~5 min, W ~15 min: ~60 min of GPU time, one session.
+
 ## Rules
 
 - One session script holds the GPU job lock (fd 9) for the whole run; exit 75 = another agent holds it: retry later.

@@ -1,0 +1,180 @@
+//! `WW_PROMPT_SYNC_DIET=1`: remove host-side synchronisations from the
+//! single-lane prompt path (docs/notes/prompt-sync-diet-2026-12-17.md).
+//! Default off; runtime-switchable through `/admin/flags`. With the flag off
+//! every call site takes its previous path unchanged.
+//!
+//! The flag is read once per prompt chunk (`Model::forward_layers`, single
+//! item, `target_prefill`) into `Runtime::sync_diet`; decode, batched steps
+//! and the prompt lanes never see it. Four call-site changes, none of which
+//! changes a byte or a kernel:
+//! - pool fences per layer (`Runtime::prompt_layer_fence`): the transient
+//!   pool fences its returns at every prompt layer instead of after 16
+//!   returns or 8 misses, so a layer reuses the buffers of the layer before
+//!   last instead of allocating (each `cudaMalloc` can bring a reservation,
+//!   a large-scratch preflight with a device sync, and later a
+//!   device-synchronising `cudaFree` of the reclaimed buffers);
+//! - staged uploads (`ds_staged_h2d`): the compressed-row rotary table, the
+//!   chunk's rotary table, the initial mix and the Engram rows go through a
+//!   pinned staging slot and a stream-ordered copy instead of a synchronous
+//!   pageable `cudaMemcpy`, which drains the legacy stream first;
+//! - the peer-index join (`ds4_index_peer_finish_async`): the owner's legacy
+//!   stream waits for an event on the peer instead of the host waiting for
+//!   the peer's stream;
+//! - the layer-20 hand-off (`ds_copy_peer_f32_async`): stream-ordered on the
+//!   destination's legacy stream instead of `cudaMemcpyPeer` plus a host
+//!   `cudaStreamSynchronize`.
+//!
+//! The last two need the allocator's all-stream lifetime fences
+//! (`WW_FREE_ALL_DEVICES=1` or `WW_ASYNC_TRANSIENTS=1`, production has the
+//! first): a buffer the peer still reads is then neither reissued nor freed
+//! before the peer's work. Without them those two sites keep the host wait.
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::OnceLock;
+
+unsafe extern "C" {
+    fn ds_staged_h2d_counters(out: *mut u64);
+}
+
+/// The boot reader's parse: exactly `1` enables; unset, empty or `0` is off.
+pub(crate) fn parse(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+/// `WW_PROMPT_SYNC_DIET` now: the runtime value when `/admin/flags` set one,
+/// else the boot environment.
+pub(crate) fn enabled() -> bool {
+    if let Some(on) = crate::runtime_flags::PROMPT_SYNC_DIET.flag() {
+        return on;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| parse(crate::env::var("WW_PROMPT_SYNC_DIET").ok().as_deref()))
+}
+
+/// Whether a prompt chunk with these properties runs with the diet: the
+/// flag, a prompt chunk (`target_prefill`), one item (the single-lane path).
+pub(crate) fn for_chunk(flag: bool, target_prefill: bool, items: usize) -> bool {
+    flag && target_prefill && items == 1
+}
+
+/// Counter indices (Rust side).
+pub(crate) const CHUNKS: usize = 0;
+pub(crate) const LAYER_FENCES: usize = 1;
+pub(crate) const PEER_INDEX_JOINS: usize = 2;
+pub(crate) const PEER_MOVES: usize = 3;
+pub(crate) const POOL_ALLOCATIONS: usize = 4;
+pub(crate) const HOST_WAITS_KEPT: usize = 5;
+static COUNTERS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static USED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn count(index: usize, n: u64) {
+    COUNTERS[index].fetch_add(n, Relaxed);
+}
+
+pub(crate) fn mark_used() {
+    USED.store(true, Relaxed);
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub(crate) struct Stats {
+    /// Prompt chunks that ran with the diet.
+    pub prompt_sync_diet_chunks: u64,
+    /// Pool fences taken at prompt layer boundaries.
+    pub prompt_sync_diet_layer_fences: u64,
+    /// New transient allocations (pool misses) inside diet chunks.
+    pub prompt_sync_diet_pool_allocations: u64,
+    /// Uploads that went through a staging slot instead of a synchronous copy.
+    pub prompt_sync_diet_staged_uploads: u64,
+    /// Of those, uploads whose slot was still in flight (a host wait on an
+    /// earlier copy; 0 when the ring is deep enough).
+    pub prompt_sync_diet_staged_waits: u64,
+    /// Staging slots allocated (pinned, grow-only).
+    pub prompt_sync_diet_staged_slots: u64,
+    /// Peer-index joins made stream-ordered (no host stream sync).
+    pub prompt_sync_diet_peer_index_joins: u64,
+    /// Layer-20 hand-offs made stream-ordered (no host stream sync).
+    pub prompt_sync_diet_peer_moves: u64,
+    /// Join or hand-off sites that kept the host wait (lifetime fences off).
+    pub prompt_sync_diet_host_waits_kept: u64,
+    /// Host synchronisations avoided per diet chunk: staged uploads, joins and
+    /// hand-offs (each was a drain of a stream). Allocator syncs avoided by the
+    /// pool fences are not counted here (compare `pool_allocations` per chunk
+    /// with a control, or the nsys census).
+    pub prompt_sync_diet_avoided_per_chunk: f64,
+}
+
+pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 3]) -> Stats {
+    let avoided = native[0] + rust[PEER_INDEX_JOINS] + rust[PEER_MOVES];
+    let chunks = rust[CHUNKS];
+    Stats {
+        prompt_sync_diet_chunks: chunks,
+        prompt_sync_diet_layer_fences: rust[LAYER_FENCES],
+        prompt_sync_diet_pool_allocations: rust[POOL_ALLOCATIONS],
+        prompt_sync_diet_staged_uploads: native[0],
+        prompt_sync_diet_staged_waits: native[1],
+        prompt_sync_diet_staged_slots: native[2],
+        prompt_sync_diet_peer_index_joins: rust[PEER_INDEX_JOINS],
+        prompt_sync_diet_peer_moves: rust[PEER_MOVES],
+        prompt_sync_diet_host_waits_kept: rust[HOST_WAITS_KEPT],
+        prompt_sync_diet_avoided_per_chunk: if chunks == 0 {
+            0.0
+        } else {
+            (avoided as f64 / chunks as f64 * 100.0).round() / 100.0
+        },
+    }
+}
+
+/// `/metrics` block: present while the flag is on or once a chunk ran with it.
+pub(crate) fn stats() -> Option<Stats> {
+    if !enabled() && !USED.load(Relaxed) {
+        return None;
+    }
+    let rust = std::array::from_fn(|i| COUNTERS[i].load(Relaxed));
+    let mut native = [0u64; 3];
+    unsafe { ds_staged_h2d_counters(native.as_mut_ptr()) };
+    Some(stats_from(rust, native))
+}
+
+/// Tests only: the counters whatever the flag reads now (the GPU identity
+/// test compares them across arms).
+#[cfg(test)]
+pub(crate) fn raw_stats() -> Stats {
+    let rust = std::array::from_fn(|i| COUNTERS[i].load(Relaxed));
+    let mut native = [0u64; 3];
+    unsafe { ds_staged_h2d_counters(native.as_mut_ptr()) };
+    stats_from(rust, native)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_is_exactly_one() {
+        assert!(parse(Some("1")));
+        for v in [None, Some(""), Some("0"), Some("true"), Some(" 1"), Some("2")] {
+            assert!(!parse(v), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn only_single_item_prompt_chunks_diet() {
+        assert!(for_chunk(true, true, 1));
+        assert!(!for_chunk(false, true, 1));
+        assert!(!for_chunk(true, false, 1), "decode steps keep today's path");
+        assert!(!for_chunk(true, true, 2), "batched and lane steps keep today's path");
+    }
+
+    #[test]
+    fn avoided_per_chunk_counts_uploads_joins_and_moves() {
+        let mut rust = [0u64; 6];
+        rust[CHUNKS] = 4;
+        rust[PEER_INDEX_JOINS] = 12;
+        rust[PEER_MOVES] = 8;
+        rust[LAYER_FENCES] = 160;
+        let s = stats_from(rust, [20, 1, 6]);
+        assert_eq!(s.prompt_sync_diet_avoided_per_chunk, 10.0);
+        assert_eq!(s.prompt_sync_diet_staged_waits, 1);
+        assert_eq!(s.prompt_sync_diet_layer_fences, 160);
+        assert_eq!(stats_from([0; 6], [0; 3]).prompt_sync_diet_avoided_per_chunk, 0.0);
+    }
+}

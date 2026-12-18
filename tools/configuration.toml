@@ -3452,6 +3452,15 @@ source = "src/prompt_rebalance.rs"
 doc = "On prompt chunks, the hyper-connection projection and mix update of each fused residual boundary run on the owner's side stream."
 note = "Read via prompt_rebalance::enabled (src/prompt_rebalance.rs@@match FORCED[flag as usize].load(Relaxed) {@@); dispatch rule in hc_tail. Set to 1 in deploy/profiles/tp2-prefill.yml."
 
+[flags.WW_PROMPT_SYNC_DIET]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "experimental"
+source = "src/sync_diet.rs"
+doc = "On single-lane prompt chunks, removes host synchronisations: the transient pool fences its returns at every layer, four uploads go through pinned staging slots, and the peer-index join and the layer-20 hand-off become stream waits. Same bytes and kernels."
+note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_PROMPT_SYNC_DIET\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; a runtime value overrides the boot value from the next prompt chunk. The join and hand-off need WW_FREE_ALL_DEVICES=1 or WW_ASYNC_TRANSIENTS=1 and keep the host wait otherwise. Not a prompt-numerics flag (I/O, waits and reuse only). Design: docs/notes/prompt-sync-diet-2026-12-17.md."
+
 [flags.WW_PROMPT_THREADS]
 group = "prefill"
 kind = "bool"

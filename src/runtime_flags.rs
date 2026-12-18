@@ -721,6 +721,8 @@ pub(crate) static PREFIX_CHECKSUM: Override = Override::new();
 pub(crate) static AGENT_TEXT_CACHE_MIB: Override = Override::new();
 /// `WW_COLD_RESIDENT_FIRST`: 0 off, 1 on, 2 probe (src/moe.rs).
 pub(crate) static COLD_RESIDENT_FIRST: Override = Override::new();
+/// `WW_PROMPT_SYNC_DIET` (src/sync_diet.rs): read once per prompt chunk.
+pub(crate) static PROMPT_SYNC_DIET: Override = Override::new();
 /// `WW_PDL`: 0 off, 1 on, 2 check (`pdl-check` builds only; src/pdl.rs; read once per decode step).
 pub(crate) static PDL: Override = Override::new();
 /// `WW_DECODE_FUSE`: the group mask (1 prep, 2 hop, 4 entry; src/decode_fuse.rs; read once per decode step).
@@ -902,7 +904,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 103] = [
+pub(crate) static FLAGS: [Flag; 104] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1306,6 +1308,11 @@ pub(crate) static FLAGS: [Flag; 103] = [
     Flag { name: "WW_DECODE_GRAPH", accepts: "0, 1 or 2 (only 0 or this boot's value)",
            valid: crate::decode_graph::valid_mode, encode: crate::decode_graph::encode_mode,
            target: Target::Cell(&DECODE_GRAPH), idle_only: false },
+    // Prompt sync diet (docs/notes/prompt-sync-diet-2026-12-17.md): read once
+    // per prompt chunk (`Model::forward_layers`); moves only host waits, copies
+    // and pool reuse, never a byte or a kernel, so sessions may be resident.
+    Flag { name: "WW_PROMPT_SYNC_DIET", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&PROMPT_SYNC_DIET), idle_only: false },
 ];
 
 /// Serializes the tests that set the process-wide cells (the registry test

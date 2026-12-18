@@ -38,6 +38,13 @@ unsafe extern "C" {
         out: *mut f32,
         rows: i32,
     ) -> i32;
+    fn ds_engram_unpack_staged(
+        device: i32,
+        host: *const u8,
+        packed: *mut u8,
+        out: *mut f32,
+        rows: i32,
+    ) -> i32;
     fn ds_engram_apply_b(
         device: i32,
         h: *mut std::ffi::c_void,
@@ -155,8 +162,12 @@ impl EngramRows {
         let mut embeddings = rt.buffer(rows * EMBED_DIM)?;
         // A synchronous pageable copy of the gathered rows inside.
         crate::decode_graph::host_sync(crate::decode_graph::HostSync::EngramUnpack)?;
+        // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): the records go through
+        // a pinned staging slot on the legacy stream, read only by the unpack
+        // kernel that follows there.
+        let unpack = if rt.sync_diet { ds_engram_unpack_staged } else { ds_engram_unpack };
         let status = unsafe {
-            ds_engram_unpack(
+            unpack(
                 rt.device,
                 self.records.as_ptr().cast(),
                 packed.as_mut_ptr().cast(),
@@ -164,6 +175,10 @@ impl EngramRows {
                 rows.try_into()?,
             )
         };
+        if status == -2 {
+            let text = unsafe { std::ffi::CStr::from_ptr(crate::runtime::dense_error()) }.to_string_lossy().into_owned();
+            anyhow::bail!("staged Engram upload: {text}");
+        }
         ensure!(status == 0, "CUDA Engram unpack failed ({status})");
         drop(packed);
         // `WW_ENGRAM_RETURN_SLICED=1`: the peer's half of the projection

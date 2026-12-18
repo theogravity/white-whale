@@ -1,0 +1,7 @@
+image=white-whale:latest env=[] power_cap 225000000 xid_before 0 2026-12-17T17:53:23-08:00
+1, 180 MHz, 3090 MHz, 405 MHz, 600.00 W
+2, 180 MHz, 3090 MHz, 405 MHz, 600.00 W
+booted 2026-12-17T17:54:51-08:00 xid 0
+nsys_start 2026-12-17T17:54:58-08:00
+nsys_stop 2026-12-17T17:55:07-08:00
+done 2026-12-17T17:55:16-08:00 xid_after 0

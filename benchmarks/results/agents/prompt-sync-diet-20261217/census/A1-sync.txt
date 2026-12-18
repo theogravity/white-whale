@@ -1,0 +1,76 @@
+capture /tmp/ww-sd/nsys/A1.sqlite: 6 full chunks [73728, 86016, 98304, 110592, 122880, 135168], mean wall 893.8 ms
+thread  api                    scope   n/chunk  host ms  idle d0  idle d1    both  site
+engine  cudaEventSynchronize   L0-19     20.00   343.30    54.97   124.89    1.37  RouterDrain::arm / RouterRead (router read-back)
+engine  cudaFree               L0-19     17.33    96.01    22.44    32.17    8.40  allocator: transient pool reclaim / deferred ds_free collect / native scratch regrow
+engine  cudaMalloc             L0-19     16.50    21.50    19.23    19.83   17.38  allocator: transient pool miss / native scratch regrow
+engine  cudaEventSynchronize   L0-19     43.33     0.12     0.16    12.59    0.04  other
+engine  cudaMemcpy             L0-19      3.00    26.22    12.44     8.43    0.26  attention prompt index: host-read of tile plan (layers 2/8/14)
+engine  cudaMemcpy             L0-19      4.00    11.10    10.40     8.67    4.73  attention: sync read-back after wkv/scatter (layers 0/2)
+engine  cudaStreamSynchronize  L0-19      2.00    14.03     2.18    10.40    0.08  move_activation layer 20 (ds_copy_peer_f32)
+engine  cudaEventSynchronize   L0-19    169.17   162.84     1.59    10.08    0.10  recipe_group upload_descriptors (descriptor stage)
+engine  cudaMemcpy             L0-19      2.00    11.45     2.49     8.86    0.76  Engram apply (layers 1/14): host->device row upload
+engine  cudaStreamSynchronize  L0-19      3.00    27.24     7.45     0.76    0.16  ds4_index_peer_finish (peer index join, layers 2/8/14)
+engine  cudaMemcpy             pre-L0     1.00     4.40     0.05     6.45    0.05  embedding: ids upload
+engine  cudaMemGetInfo         L0-19     52.83     3.17     0.46     6.34    0.17  expert cache capacity() / reserve (free-VRAM probe)
+engine  cudaDeviceSynchronize  L0-19      2.00    22.69     4.56     5.62    0.11  scratch preflight ds_slot_pool_release / pressure drain
+engine  cudaEventSynchronize   L20+      23.33     4.62     0.71     1.65    0.05  recipe_group upload_descriptors (descriptor stage)
+engine  cudaMemGetInfo         L20+       9.67     1.96     1.51     1.22    0.93  expert cache capacity() / reserve (free-VRAM probe)
+engine  cudaEventSynchronize   L20+       3.33     1.48     1.28     0.30    0.05  RouterDrain::arm / RouterRead (router read-back)
+engine  cudaMalloc             L20+       4.50     0.59     0.61     0.45    0.37  allocator: transient pool miss / native scratch regrow
+engine  cudaMemcpy             L20+       3.17     0.36     0.42     0.16    0.08  other
+engine  cudaMemcpy             L0-19      1.67     0.12     0.22     0.06    0.06  other
+engine  cudaMalloc             pre-L0     0.50     0.16     0.09     0.11    0.09  allocator: transient pool miss / native scratch regrow
+engine  cudaEventSynchronize   L20+       7.00     0.01     0.10     0.01    0.01  other
+engine  cudaMemcpyPeer         L0-19      2.00     0.03     0.01     0.01    0.01  move_activation layer 20 (ds_copy_peer_f32)
+workers cudaEventSynchronize   L0-19    186.33   160.34     0.00     0.00    0.00  peer worker: recipe_group upload_descriptors (descriptor stage)
+workers cudaStreamSynchronize  L0-19      0.33     0.00     0.00     0.00    0.00  peer worker: other
+workers cudaFree               L0-19      0.33     0.62     0.00     0.00    0.00  peer worker: allocator: transient pool reclaim / deferred ds_free collect / native scratch regrow
+workers cudaMalloc             L0-19      0.33     0.05     0.00     0.00    0.00  peer worker: allocator: transient pool miss / native scratch regrow
+workers cudaEventSynchronize   L20+      27.67     4.89     0.00     0.00    0.00  peer worker: recipe_group upload_descriptors (descriptor stage)
+
+idle not charged to a synchronising call (ms per chunk): (host code) [d0] 18.24, cudaLaunchKernel [d0] 6.72, cudaLaunchKernel [d1] 6.03, (host code) [d1] 2.19, cudaLaunchKernelExC [d0] 1.32, cudaMemcpyAsync [d1] 1.00, (host code) [both] 0.90, cudaMemcpyPeerAsync [d0] 0.76, cudaLaunchKernelExC [d1] 0.73, cudaMemsetAsync [d1] 0.62, cudaStreamWaitEvent [d1] 0.59, cudaStreamWaitEvent [d0] 0.56
+device 0: idle 173.0 ms per chunk (no kernel, copy or memset)
+device 1: idle 271.9 ms per chunk (no kernel, copy or memset)
+
+per layer (mean per chunk): neither GPU busy (no kernel, no copy), and the engine thread's API time inside
+  layer  -1:   0.30 ms  cudaMalloc 0.15, (host code) 0.09, cudaMemcpy 0.04, cudaMemGetInfo 0.01
+  layer   0:   2.78 ms  (host code) 2.47, cudaMalloc 0.13, cudaMemcpy 0.12, cudaLaunchKernel 0.04
+  layer   1:   0.42 ms  cudaMalloc 0.23, (host code) 0.17, cudaLaunchKernel 0.01, cudaEventSynchronize 0.01
+  layer   2:   6.70 ms  cudaMalloc 3.16, (host code) 2.90, cudaFree 0.42, cudaMemcpy 0.14
+  layer   3:   0.13 ms  (host code) 0.08, cudaEventSynchronize 0.04, cudaLaunchKernel 0.01, cudaMalloc 0.01
+  layer   4:   0.72 ms  cudaFree 0.32, cudaMalloc 0.24, (host code) 0.12, cudaEventSynchronize 0.03
+  layer   5:   1.89 ms  cudaMalloc 1.24, (host code) 0.60, cudaFree 0.01, cudaLaunchKernel 0.01
+  layer   6:   0.39 ms  (host code) 0.21, cudaMalloc 0.14, cudaEventSynchronize 0.03, cudaLaunchKernel 0.01
+  layer   7:   0.74 ms  cudaMalloc 0.55, (host code) 0.14, cudaEventSynchronize 0.03, cudaFree 0.01
+  layer   8:   0.70 ms  cudaMalloc 0.32, (host code) 0.26, cudaMemcpy 0.04, cudaLaunchKernel 0.04
+  layer   9:   0.52 ms  cudaMalloc 0.38, (host code) 0.10, cudaEventSynchronize 0.02, cudaLaunchKernel 0.01
+  layer  10:   3.66 ms  cudaMalloc 2.88, cudaFree 0.47, (host code) 0.24, cudaMemGetInfo 0.02
+  layer  11:   1.43 ms  cudaMalloc 1.06, (host code) 0.24, cudaFree 0.09, cudaEventSynchronize 0.03
+  layer  12:   1.36 ms  cudaMalloc 0.81, (host code) 0.31, cudaFree 0.19, cudaEventSynchronize 0.03
+  layer  13:   5.52 ms  cudaMalloc 2.53, cudaFree 1.45, (host code) 0.79, cudaMemcpy 0.65
+  layer  14:   0.24 ms  (host code) 0.19, cudaLaunchKernel 0.04, cudaLaunchKernelExC 0.00, cudaEventSynchronize 0.00
+  layer  15:   0.15 ms  (host code) 0.09, cudaEventSynchronize 0.03, cudaMalloc 0.01, cudaLaunchKernel 0.01
+  layer  16:   1.36 ms  cudaMalloc 0.96, (host code) 0.25, cudaFree 0.10, cudaEventSynchronize 0.04
+  layer  17:   0.42 ms  (host code) 0.21, cudaMalloc 0.16, cudaEventSynchronize 0.03, cudaLaunchKernel 0.01
+  layer  18:   2.33 ms  cudaMalloc 1.66, (host code) 0.61, cudaFree 0.02, cudaLaunchKernel 0.02
+  layer  19:   3.40 ms  cudaFree 1.32, (host code) 1.30, cudaMalloc 0.59, cudaMemcpy 0.06
+  layer  20:   0.03 ms  cudaEventSynchronize 0.01, (host code) 0.01, cudaLaunchKernel 0.00, cudaMemcpyAsync 0.00
+  layer  21:   0.02 ms  (host code) 0.01, cudaMemcpy 0.00, cudaEventSynchronize 0.00, cudaLaunchKernel 0.00
+  layer  22:   0.09 ms  cudaMemGetInfo 0.06, (host code) 0.02, cudaMemcpy 0.01, cudaLaunchKernel 0.00
+  layer  23:   0.15 ms  cudaMalloc 0.10, cudaMemGetInfo 0.03, (host code) 0.01, cudaMemcpy 0.00
+  layer  24:   0.07 ms  cudaMemGetInfo 0.05, (host code) 0.01, cudaLaunchKernel 0.00, cudaEventSynchronize 0.00
+  layer  25:   0.03 ms  cudaMemGetInfo 0.02, (host code) 0.00, cudaMalloc 0.00, cudaMemcpy 0.00
+  layer  26:   0.11 ms  cudaMalloc 0.08, (host code) 0.01, cudaMemGetInfo 0.00, cudaLaunchKernel 0.00
+  layer  27:   0.10 ms  cudaMemGetInfo 0.07, (host code) 0.01, cudaMemcpy 0.00, cudaEventSynchronize 0.00
+  layer  28:   0.10 ms  cudaMemGetInfo 0.09, (host code) 0.01, cudaEventSynchronize 0.00, cudaMemcpy 0.00
+  layer  29:   0.13 ms  cudaMalloc 0.09, (host code) 0.01, cudaMemGetInfo 0.01, cudaMemcpy 0.00
+  layer  30:   0.03 ms  cudaMemGetInfo 0.02, cudaMemcpy 0.00, cudaEventSynchronize 0.00, cudaMalloc 0.00
+  layer  31:   0.08 ms  cudaMemGetInfo 0.06, (host code) 0.01, cudaMemcpy 0.00, cudaEventSynchronize 0.00
+  layer  32:   0.06 ms  cudaMemGetInfo 0.04, (host code) 0.01, cudaLaunchKernel 0.00, cudaMemcpy 0.00
+  layer  33:   0.06 ms  cudaMemGetInfo 0.04, (host code) 0.01, cudaMemcpy 0.00, cudaEventSynchronize 0.00
+  layer  34:   0.14 ms  cudaMemGetInfo 0.10, (host code) 0.02, cudaLaunchKernel 0.00, cudaEventSynchronize 0.00
+  layer  35:   0.10 ms  cudaMemGetInfo 0.07, (host code) 0.02, cudaEventSynchronize 0.00, cudaLaunchKernel 0.00
+  layer  36:   0.11 ms  cudaMalloc 0.08, (host code) 0.01, cudaMemGetInfo 0.01, cudaEventSynchronize 0.00
+  layer  37:   0.09 ms  cudaMemGetInfo 0.07, (host code) 0.01, cudaLaunchKernel 0.00, cudaEventSynchronize 0.00
+  layer  38:   0.09 ms  cudaMemGetInfo 0.07, (host code) 0.01, cudaEventSynchronize 0.00, cudaLaunchKernel 0.00
+  layer  39:   0.06 ms  cudaMemGetInfo 0.03, (host code) 0.01, cudaEventSynchronize 0.00, cudaLaunchKernel 0.00

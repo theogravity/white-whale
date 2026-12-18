@@ -361,6 +361,18 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `decode_fuse_prep_last_step`, `decode_fuse_hop_last_step`, `decode_fuse_entry_last_step` | u64 | G | The same in the last armed step |
 | `decode_fuse_declined_capture`, `decode_fuse_declined_grid`, `decode_fuse_declined_path` | u64 | C | Launches left unfused: inside a decode-graph recording; a spin consumer above the residency bound; a path without the fused kernel (or an entry tail not claimed) |
 
+**`prompt_sync_diet_*`** (top level; present while `WW_PROMPT_SYNC_DIET` is on, at boot or at runtime, or once a prompt chunk ran with it; [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/prompt-sync-diet-2026-12-17.md)):
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `prompt_sync_diet_chunks` | u64 | C | Prompt chunks that ran with the diet |
+| `prompt_sync_diet_layer_fences` | u64 | C | Transient-pool fences taken at prompt layer boundaries |
+| `prompt_sync_diet_pool_allocations` | u64 | C | New transient allocations (pool misses) inside diet chunks |
+| `prompt_sync_diet_staged_uploads`, `prompt_sync_diet_staged_waits`, `prompt_sync_diet_staged_slots` | u64 | C | Uploads through a pinned staging slot instead of a synchronous copy; of those, uploads that waited for a slot still in flight; slots allocated |
+| `prompt_sync_diet_peer_index_joins`, `prompt_sync_diet_peer_moves` | u64 | C | Peer-index joins and layer-20 hand-offs issued as stream waits instead of host waits |
+| `prompt_sync_diet_host_waits_kept` | u64 | C | Join or hand-off sites that kept the host wait (allocator lifetime fences off) |
+| `prompt_sync_diet_avoided_per_chunk` | f64 | G | Staged uploads, joins and hand-offs per diet chunk (host synchronisations avoided); the allocator calls avoided show as fewer pool allocations |
+
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,
 [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/resident-dispatch-2026-12-13.md)):
 

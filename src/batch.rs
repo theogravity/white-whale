@@ -735,6 +735,19 @@ impl Model {
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
     ) -> Result<Vec<Result<Target>>> {
+        let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows);
+        // `WW_PROMPT_SYNC_DIET`: the chunk's value never outlives it.
+        self.rt.sync_diet = false;
+        result
+    }
+
+    fn forward_layers_body(
+        &mut self,
+        items: &mut [&mut ForwardItem<'_>],
+        ids: &[u32],
+        skip_decoder: bool,
+        engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
+    ) -> Result<Vec<Result<Target>>> {
         let mut errors = (0..items.len()).map(|_| None).collect::<Vec<_>>();
         let mut rows = ids.len();
         // R4-9 direct producers: no record crosses a step (§10.13).
@@ -743,6 +756,14 @@ impl Model {
             self.bounded_replay && self.rt.target_prefill && self.chunk > 128 && rows > 128;
         let capture = items.iter().any(|s| s.capture_features);
         let mut features = None;
+        // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): read once per chunk;
+        // `Model::prefill_run` clears it after the chunk.
+        self.rt.sync_diet =
+            crate::sync_diet::for_chunk(crate::sync_diet::enabled(), self.rt.target_prefill, items.len());
+        if self.rt.sync_diet {
+            crate::sync_diet::mark_used();
+            crate::sync_diet::count(crate::sync_diet::CHUNKS, 1);
+        }
         self.rt.layer(0)?;
         let t = crate::runtime::phase::start();
         // `WW_SPEC_SAMPLING_DEVICE`: rows whose drawn ids are still on the
@@ -832,6 +853,8 @@ impl Model {
                 break;
             }
             let stem = format!("layers.{layer}");
+            // `WW_PROMPT_SYNC_DIET=1`: fence the pools' returns at each layer.
+            self.rt.prompt_layer_fence()?;
             if layer == 20 {
                 let t = crate::runtime::phase::start();
                 // The move reads mix and h (no-op unless a side tail is pending).
@@ -1374,6 +1397,110 @@ mod tests {
         eprintln!("copy hide on arm: x stages {}, mirrors {}, picks skipped {}, hand-offs {}; checkpoints {}",
             on[0], on[1], on[2], on[3], b.1.len());
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every moved copy: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// docs/notes/prompt-sync-diet-2026-12-17.md: A/B/A identity of
+    /// `WW_PROMPT_SYNC_DIET` on one model. A discarded first pass (the first
+    /// prompt after the load takes other prompt paths, sessions cold-prefetch
+    /// and prompt-lanes-threaded), then a 3 x 12288 + 77-token prompt with the
+    /// flag off, on and off (runtime cell, as `/admin/flags` sets it): the
+    /// greedy tokens and the KV + DSpark snapshots at every prefix checkpoint
+    /// must be identical, the off arms must agree and count nothing, and the
+    /// on arm must have taken the fences, the staged uploads, the peer-index
+    /// joins and the hand-offs. Production flags (stream tracking), no disk
+    /// prefix directory; run through tools/test_gpu.sh (GPU job lock):
+    /// set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR
+    /// CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 WW_TEST_PACK=<pack> \
+    ///   cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_prompt_sync_diet_matches -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK and CUDA_VISIBLE_DEVICES set to both inference GPUs"]
+    fn cuda_prompt_sync_diet_matches() -> Result<()> {
+        use crate::prefix::PrefixCache;
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var_os("WW_PREFIX_DIR").is_none(),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>);
+        let mut arm = |on: bool| -> Result<Arm> {
+            crate::runtime_flags::PROMPT_SYNC_DIET.set(Some(u64::from(on)));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            Ok((tokens, snapshots))
+        };
+        let counters = crate::sync_diet::raw_stats;
+        let warm = arm(false);
+        let c0 = counters();
+        let a = arm(false);
+        let c1 = counters();
+        let b = arm(true);
+        let c2 = counters();
+        let c = arm(false);
+        let c3 = counters();
+        crate::runtime_flags::PROMPT_SYNC_DIET.set(None);
+        let (_, a, b, c) = (warm?, a?, b?, c?);
+        ensure!(a.0 == c.0 && a.1 == c.1, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
+        ensure!(a.0 == b.0, "tokens differ with WW_PROMPT_SYNC_DIET=1: {:?} vs {:?}", a.0, b.0);
+        ensure!(a.1.len() == b.1.len(), "checkpoint count differs");
+        for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(&b.1) {
+            ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa}");
+            ensure!(da == db, "DSpark snapshot differs at {pa}");
+        }
+        let delta = |x: &crate::sync_diet::Stats, y: &crate::sync_diet::Stats| {
+            [
+                y.prompt_sync_diet_chunks - x.prompt_sync_diet_chunks,
+                y.prompt_sync_diet_layer_fences - x.prompt_sync_diet_layer_fences,
+                y.prompt_sync_diet_staged_uploads - x.prompt_sync_diet_staged_uploads,
+                y.prompt_sync_diet_peer_index_joins - x.prompt_sync_diet_peer_index_joins,
+                y.prompt_sync_diet_peer_moves - x.prompt_sync_diet_peer_moves,
+            ]
+        };
+        ensure!(delta(&c0, &c1) == [0; 5] && delta(&c2, &c3) == [0; 5], "an off arm counted diet work");
+        let on = delta(&c1, &c2);
+        eprintln!(
+            "sync diet on arm: chunks {}, layer fences {}, staged uploads {}, peer-index joins {}, hand-offs {}, \
+             pool allocations {}, host waits kept {}; checkpoints {}",
+            on[0], on[1], on[2], on[3], on[4],
+            c2.prompt_sync_diet_pool_allocations - c1.prompt_sync_diet_pool_allocations,
+            c2.prompt_sync_diet_host_waits_kept - c1.prompt_sync_diet_host_waits_kept,
+            b.1.len()
+        );
+        ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every diet site: {on:?} (production flags set?)");
         Ok(())
     }
 

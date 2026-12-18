@@ -238,6 +238,7 @@ extern "C" {
         dst_wire: *mut c_void,
         n: usize,
     ) -> c_int;
+    fn ds_staged_h2d(device: c_int, dst: *mut c_void, src: *const c_void, bytes: usize) -> c_int;
     fn ds_copy_peer_f32_async(
         dst_dev: i32,
         dst: *mut f32,
@@ -743,6 +744,10 @@ pub(crate) mod fake_cuda {
     pub(super) fn fence_ready() -> bool {
         FENCE_READY.with(Cell::get)
     }
+}
+/// The native dense unit's last error text (`ds_dense_error`).
+pub(crate) fn dense_error() -> *const c_char {
+    unsafe { ds_dense_error() }
 }
 fn checked(code: c_int) -> Result<()> {
     ensure!(
@@ -1471,7 +1476,7 @@ fn scratch_lifetime_fencing_enabled(async_alloc: bool, free_all_devices: bool) -
 fn free_all_devices_tracking(value: &str) -> bool {
     value.starts_with('1')
 }
-fn scratch_lifetime_fencing() -> bool {
+pub(crate) fn scratch_lifetime_fencing() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         scratch_lifetime_fencing_enabled(
@@ -1834,6 +1839,9 @@ pub struct Runtime {
     pub(crate) peer_picks: crate::copy_hide::PeerPicks,
     pub verification: bool,
     pub(crate) target_prefill: bool,
+    /// `WW_PROMPT_SYNC_DIET=1` for the prompt chunk in flight (src/sync_diet.rs):
+    /// set by `Model::forward_layers` per chunk, cleared after it.
+    pub(crate) sync_diet: bool,
     /// One-shot (`WW_Y_BF16`): the next MoE forward returns its output as
     /// BF16 (half-length `Dev`) for the fused residual expand that consumes it.
     pub(crate) moe_y_b16: bool,
@@ -2029,6 +2037,7 @@ impl Runtime {
             peer_picks: Default::default(),
             verification: false,
             target_prefill: false,
+            sync_diet: false,
             moe_y_b16: false,
             image_rows: None,
             home: match crate::env::var("WW_HOME").as_deref() {
@@ -2722,6 +2731,9 @@ impl Runtime {
         let allocation = if let Some(a) = cached {
             a
         } else {
+            if self.sync_diet {
+                crate::sync_diet::count(crate::sync_diet::POOL_ALLOCATIONS, 1);
+            }
             let capacity = if pool_classes() || (pool_classes_decode() && !self.target_prefill) {
                 class_capacity(len)
             } else {
@@ -2791,6 +2803,41 @@ impl Runtime {
         checked(dev_upload_f32(self.device, out.as_mut_ptr(), input.as_ptr(), input.len()))?;
         Ok(out)
     }
+    /// `to_device` for the audited prompt-path uploads (src/sync_diet.rs):
+    /// with the chunk's sync diet on, the copy goes through a pinned staging
+    /// slot on the legacy stream (`ds_staged_h2d`) instead of a synchronous
+    /// pageable `cudaMemcpy`; otherwise exactly `to_device`. Every reader of
+    /// the result must be ordered on this device's legacy stream.
+    pub(crate) fn to_device_staged(&mut self, input: &[f32]) -> Result<Dev> {
+        if !self.sync_diet {
+            return self.to_device(input);
+        }
+        let mut out = self.buffer(input.len())?;
+        checked(unsafe {
+            ds_staged_h2d(self.device, out.as_mut_ptr().cast(), input.as_ptr().cast(), std::mem::size_of_val(input))
+        })?;
+        Ok(out)
+    }
+    /// `WW_PROMPT_SYNC_DIET=1`, at the top of each prompt layer: every
+    /// transient pool fences its returns now (`Epoch::advance_now`) instead
+    /// of after 16 returns or 8 misses, so the next layers reuse them as soon
+    /// as the GPU passed this point. Only with the lifetime fences on (without
+    /// them the pool reissues returns at once). Returns the fences taken.
+    pub(crate) fn prompt_layer_fence(&mut self) -> Result<usize> {
+        if !self.sync_diet || !scratch_lifetime_fencing() {
+            return Ok(0);
+        }
+        let mut taken = 0;
+        for &device in &self.devices {
+            let Some(pool) = self.pools.get(&device) else { continue };
+            let mut pool = pool.lock().unwrap_or_else(|e| e.into_inner());
+            if pool.epoch.advance_now(|| ScratchFence::record(device), ScratchFence::ready)? {
+                taken += 1;
+            }
+        }
+        crate::sync_diet::count(crate::sync_diet::LAYER_FENCES, taken as u64);
+        Ok(taken)
+    }
     /// `move_activation` for BF16-exact data (the residual streams): crosses
     /// the link as BF16 (`WW_MOVE_BF16=1`), otherwise the plain move.
     pub(crate) fn move_activation_bf16(&mut self, input: Dev) -> Result<Dev> {
@@ -2828,6 +2875,26 @@ impl Runtime {
         }
         if self.target_prefill && self.peer_prefill_boundary {
             let mut out = self.buffer(input.len())?;
+            // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): stream-ordered on
+            // the destination's legacy stream behind an event of the source's,
+            // no host wait. Needs the lifetime fences: the source's reuse or
+            // free then waits for the destination's stream too.
+            if self.sync_diet {
+                if scratch_lifetime_fencing() {
+                    checked(unsafe {
+                        ds_copy_peer_f32_async(
+                            self.device,
+                            out.as_mut_ptr(),
+                            input.device(),
+                            input.as_ptr(),
+                            input.len(),
+                        )
+                    })?;
+                    crate::sync_diet::count(crate::sync_diet::PEER_MOVES, 1);
+                    return Ok(out);
+                }
+                crate::sync_diet::count(crate::sync_diet::HOST_WAITS_KEPT, 1);
+            }
             // `WW_PREFILL_COPY_HIDE=1`: stream-ordered on the destination's
             // copy stream, no host wait (1 = declined: no stream tracking, so
             // the source's reuse would not be fenced; take the sync copy).
@@ -5067,6 +5134,7 @@ impl Runtime {
             peer_picks: Default::default(),
             verification: false,
             target_prefill: false,
+            sync_diet: false,
             moe_y_b16: false,
             image_rows: None,
             tp_index: false,

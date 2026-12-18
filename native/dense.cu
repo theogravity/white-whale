@@ -816,6 +816,90 @@ extern "C" int ds_pinned_h2d(int device, void *dst, const void *src, size_t byte
   return 0;
 }
 
+// `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): a host-to-device upload of any
+// size without the synchronous pageable cudaMemcpy, which first drains the
+// legacy stream (the GPU then idles until the host queues more work). The
+// host copies `src` into a pinned slot and the copy runs on ds_stream(), in
+// the same stream position as the synchronous copy: every later kernel of
+// that stream (and, by the legacy stream's semantics, of the device's
+// blocking streams) sees the bytes. A slot is reused only after its copy's
+// event completed; up to `STAGED_SLOTS` slots per device, grown on demand
+// (pinned, never freed while the process runs). The caller may drop `src`
+// at once. Callers are the audited prompt-path uploads whose readers are
+// all ordered on ds_stream() (the note lists them).
+namespace {
+struct StagedSlot {
+  unsigned char *base = nullptr;
+  size_t cap = 0;
+  cudaEvent_t done = nullptr;
+  bool issued = false;
+};
+constexpr size_t STAGED_SLOTS = 16;
+struct StagedRing {
+  std::vector<StagedSlot> slots;
+  size_t next = 0;
+};
+StagedRing staged_rings[16];
+std::mutex staged_mutex;
+// [0] uploads, [1] uploads that waited for a slot, [2] slots allocated.
+std::atomic<unsigned long long> staged_counters[3];
+size_t staged_round(size_t bytes) { return (bytes + (size_t(1) << 20) - 1) & ~((size_t(1) << 20) - 1); }
+} // namespace
+extern "C" void ds_staged_h2d_counters(unsigned long long *out) {
+  for (int i = 0; i < 3; ++i) out[i] = staged_counters[i].load(std::memory_order_relaxed);
+}
+extern "C" int ds_staged_h2d(int device, void *dst, const void *src, size_t bytes) {
+  if (device < 0 || device >= 16) {
+    snprintf(error_message, sizeof(error_message), "staged upload: invalid device %d", device);
+    return -1;
+  }
+  if (!bytes) return 0;
+  CUDA(cudaSetDevice(device));
+  std::lock_guard<std::mutex> lock(staged_mutex);
+  auto &r = staged_rings[device];
+  // A free slot that fits (smallest), else a new slot, else the next slot in
+  // turn (wait for its copy; regrow it if it is too small).
+  StagedSlot *slot = nullptr;
+  for (auto &s : r.slots) {
+    if (s.cap < bytes || (slot && s.cap >= slot->cap)) continue;
+    if (s.issued) {
+      auto q = cudaEventQuery(s.done);
+      if (q == cudaErrorNotReady) continue;
+      CUDA(q);
+    }
+    slot = &s;
+  }
+  if (!slot && r.slots.size() < STAGED_SLOTS) {
+    r.slots.emplace_back();
+    slot = &r.slots.back();
+    CUDA(cudaEventCreateWithFlags(&slot->done, cudaEventDisableTiming));
+  }
+  if (!slot) {
+    slot = &r.slots[r.next];
+    r.next = (r.next + 1) % r.slots.size();
+    if (slot->issued) {
+      if (cudaEventQuery(slot->done) == cudaErrorNotReady)
+        staged_counters[1].fetch_add(1, std::memory_order_relaxed);
+      CUDA(cudaEventSynchronize(slot->done));
+    }
+  }
+  if (slot->cap < bytes) {
+    // Only an idle slot is regrown (a new slot, or one whose copy completed).
+    if (slot->base) CUDA(cudaFreeHost(slot->base));
+    slot->base = nullptr;
+    slot->cap = 0;
+    const size_t cap = staged_round(bytes);
+    CUDA(cudaHostAlloc(reinterpret_cast<void **>(&slot->base), cap, cudaHostAllocPortable));
+    slot->cap = cap;
+    staged_counters[2].fetch_add(1, std::memory_order_relaxed);
+  }
+  memcpy(slot->base, src, bytes);
+  CUDA(cudaMemcpyAsync(dst, slot->base, bytes, cudaMemcpyHostToDevice, ds_stream()));
+  CUDA(cudaEventRecord(slot->done, ds_stream()));
+  slot->issued = true;
+  staged_counters[0].fetch_add(1, std::memory_order_relaxed);
+  return 0;
+}
 extern "C" int ds_copy_f32(int device, float *dst, const float *src, size_t n,
                            int to_host) {
   CUDA(cudaSetDevice(device));
