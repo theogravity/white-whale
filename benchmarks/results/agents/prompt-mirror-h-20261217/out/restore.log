@@ -1,0 +1,138 @@
+2026-12-17T14:48:40-08:00 session.sh 2763304: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2731879 (bash), pid 2731925 (bash)
+2026-12-17T14:48:40-08:00 session.sh 2763304: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2731879 (bash), pid 2731925 (bash)); no engine taken down, production not restored
+2026-12-17T14:48:40-08:00 session.sh 2763304: post-check production: DOWN
+2026-12-17T14:51:40-08:00 session.sh 2803664: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2786017 (bash)
+2026-12-17T14:51:40-08:00 session.sh 2803664: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2786017 (bash)); no engine taken down, production not restored
+2026-12-17T14:51:40-08:00 session.sh 2803664: post-check production: DOWN
+2026-12-17T14:54:40-08:00 session.sh 2829136: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2828211 (bash)
+2026-12-17T14:54:40-08:00 session.sh 2829136: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2828211 (bash)); no engine taken down, production not restored
+2026-12-17T14:54:40-08:00 session.sh 2829136: post-check production: DOWN
+2026-12-17T14:57:41-08:00 session.sh 2857174: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2851405 (bash)
+2026-12-17T14:57:41-08:00 session.sh 2857174: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2785987 (bash), pid 2851405 (bash)); no engine taken down, production not restored
+2026-12-17T14:57:41-08:00 session.sh 2857174: post-check production: DOWN
+2026-12-17T15:00:41-08:00 session.sh 2882425: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2882136 (sleep)
+2026-12-17T15:00:41-08:00 session.sh 2882425: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2882136 (sleep)); no engine taken down, production not restored
+2026-12-17T15:00:41-08:00 session.sh 2882425: post-check production: DOWN
+2026-12-17T15:03:41-08:00 session.sh 2908929: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)
+2026-12-17T15:03:41-08:00 session.sh 2908929: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)); no engine taken down, production not restored
+2026-12-17T15:03:41-08:00 session.sh 2908929: post-check production: DOWN
+2026-12-17T15:06:41-08:00 session.sh 2933772: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)
+2026-12-17T15:06:41-08:00 session.sh 2933772: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)); no engine taken down, production not restored
+2026-12-17T15:06:41-08:00 session.sh 2933772: post-check production: DOWN
+2026-12-17T15:09:41-08:00 session.sh 2959142: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)
+2026-12-17T15:09:41-08:00 session.sh 2959142: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2893794 (bash)); no engine taken down, production not restored
+2026-12-17T15:09:42-08:00 session.sh 2959142: post-check production: DOWN
+2026-12-17T15:12:42-08:00 session.sh 2985744: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2969711 (bash)
+2026-12-17T15:12:42-08:00 session.sh 2985744: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2969711 (bash)); no engine taken down, production not restored
+2026-12-17T15:12:42-08:00 session.sh 2985744: post-check production: DOWN
+2026-12-17T15:15:42-08:00 session.sh 3013848: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2998860 (bash)
+2026-12-17T15:15:42-08:00 session.sh 3013848: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 2893765 (bash), pid 2998860 (bash)); no engine taken down, production not restored
+2026-12-17T15:15:42-08:00 session.sh 3013848: post-check production: DOWN
+2026-12-17T15:18:42-08:00 session.sh 3041050: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3019776 (bash), pid 3039520 (python3)
+2026-12-17T15:18:42-08:00 session.sh 3041050: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3019776 (bash), pid 3039520 (python3)); no engine taken down, production not restored
+2026-12-17T15:18:42-08:00 session.sh 3041050: post-check production: DOWN
+2026-12-17T15:21:42-08:00 session.sh 3066122: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3049548 (bash), pid 3065879 (docker), pid 3065916 (docker-compose)
+2026-12-17T15:21:42-08:00 session.sh 3066122: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3049548 (bash), pid 3065879 (docker), pid 3065916 (docker-compose)); no engine taken down, production not restored
+2026-12-17T15:21:42-08:00 session.sh 3066122: post-check production: DOWN
+2026-12-17T15:24:43-08:00 session.sh 3089919: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3075285 (bash), pid 3086366 (python3)
+2026-12-17T15:24:43-08:00 session.sh 3089919: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3075285 (bash), pid 3086366 (python3)); no engine taken down, production not restored
+2026-12-17T15:24:43-08:00 session.sh 3089919: post-check production: DOWN
+2026-12-17T15:27:43-08:00 session.sh 3116163: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3105135 (bash), pid 3116155 (sleep)
+2026-12-17T15:27:43-08:00 session.sh 3116163: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3105135 (bash), pid 3116155 (sleep)); no engine taken down, production not restored
+2026-12-17T15:27:43-08:00 session.sh 3116163: post-check production: DOWN
+2026-12-17T15:30:43-08:00 session.sh 3137688: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3136601 (sleep)
+2026-12-17T15:30:43-08:00 session.sh 3137688: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3136601 (sleep)); no engine taken down, production not restored
+2026-12-17T15:30:43-08:00 session.sh 3137688: post-check production: DOWN
+2026-12-17T15:33:43-08:00 session.sh 3158374: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3157245 (sleep)
+2026-12-17T15:33:43-08:00 session.sh 3158374: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3157245 (sleep)); no engine taken down, production not restored
+2026-12-17T15:33:43-08:00 session.sh 3158374: post-check production: DOWN
+2026-12-17T15:36:43-08:00 session.sh 3178945: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3177811 (sleep)
+2026-12-17T15:36:43-08:00 session.sh 3178945: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3177811 (sleep)); no engine taken down, production not restored
+2026-12-17T15:36:44-08:00 session.sh 3178945: post-check production: DOWN
+2026-12-17T15:39:44-08:00 session.sh 3199610: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3199609 (sleep)
+2026-12-17T15:39:44-08:00 session.sh 3199610: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3199609 (sleep)); no engine taken down, production not restored
+2026-12-17T15:39:44-08:00 session.sh 3199610: post-check production: DOWN
+2026-12-17T15:42:44-08:00 session.sh 3220263: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3220221 (sleep)
+2026-12-17T15:42:44-08:00 session.sh 3220263: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3220221 (sleep)); no engine taken down, production not restored
+2026-12-17T15:42:44-08:00 session.sh 3220263: post-check production: DOWN
+2026-12-17T15:45:44-08:00 session.sh 3240931: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3240874 (sleep)
+2026-12-17T15:45:44-08:00 session.sh 3240931: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3240874 (sleep)); no engine taken down, production not restored
+2026-12-17T15:45:44-08:00 session.sh 3240931: post-check production: DOWN
+2026-12-17T15:48:44-08:00 session.sh 3261606: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3261549 (sleep)
+2026-12-17T15:48:44-08:00 session.sh 3261606: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3261549 (sleep)); no engine taken down, production not restored
+2026-12-17T15:48:44-08:00 session.sh 3261606: post-check production: DOWN
+2026-12-17T15:51:44-08:00 session.sh 3282569: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3282560 (sleep)
+2026-12-17T15:51:44-08:00 session.sh 3282569: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3282560 (sleep)); no engine taken down, production not restored
+2026-12-17T15:51:45-08:00 session.sh 3282569: post-check production: DOWN
+2026-12-17T15:54:45-08:00 session.sh 3303299: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3303211 (sleep)
+2026-12-17T15:54:45-08:00 session.sh 3303299: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3303211 (sleep)); no engine taken down, production not restored
+2026-12-17T15:54:45-08:00 session.sh 3303299: post-check production: DOWN
+2026-12-17T15:57:45-08:00 session.sh 3329180: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3304637 (bash), pid 3327784 (python3)
+2026-12-17T15:57:45-08:00 session.sh 3329180: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3304637 (bash), pid 3327784 (python3)); no engine taken down, production not restored
+2026-12-17T15:57:45-08:00 session.sh 3329180: post-check production: DOWN
+2026-12-17T16:00:45-08:00 session.sh 3355984: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3349824 (bash), pid 3355513 (sleep)
+2026-12-17T16:00:45-08:00 session.sh 3355984: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3349824 (bash), pid 3355513 (sleep)); no engine taken down, production not restored
+2026-12-17T16:00:45-08:00 session.sh 3355984: post-check production: DOWN
+2026-12-17T16:03:45-08:00 session.sh 3381480: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3369868 (bash), pid 3369878 (bash), pid 3380843 (python3)
+2026-12-17T16:03:45-08:00 session.sh 3381480: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3369868 (bash), pid 3369878 (bash), pid 3380843 (python3)); no engine taken down, production not restored
+2026-12-17T16:03:45-08:00 session.sh 3381480: post-check production: DOWN
+2026-12-17T16:06:46-08:00 session.sh 3407653: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3388309 (bash), pid 3388321 (bash), pid 3399476 (python3)
+2026-12-17T16:06:46-08:00 session.sh 3407653: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3388309 (bash), pid 3388321 (bash), pid 3399476 (python3)); no engine taken down, production not restored
+2026-12-17T16:06:46-08:00 session.sh 3407653: post-check production: DOWN
+2026-12-17T16:09:46-08:00 session.sh 3433334: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3432597 (sleep)
+2026-12-17T16:09:46-08:00 session.sh 3433334: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3432597 (sleep)); no engine taken down, production not restored
+2026-12-17T16:09:46-08:00 session.sh 3433334: post-check production: DOWN
+2026-12-17T16:12:46-08:00 session.sh 3460172: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3459261 (sleep)
+2026-12-17T16:12:46-08:00 session.sh 3460172: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3459261 (sleep)); no engine taken down, production not restored
+2026-12-17T16:12:46-08:00 session.sh 3460172: post-check production: DOWN
+2026-12-17T16:15:46-08:00 session.sh 3488032: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3487399 (sleep)
+2026-12-17T16:15:46-08:00 session.sh 3488032: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3487399 (sleep)); no engine taken down, production not restored
+2026-12-17T16:15:46-08:00 session.sh 3488032: post-check production: DOWN
+2026-12-17T16:18:46-08:00 session.sh 3511952: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3504822 (bash), pid 3504851 (bash)
+2026-12-17T16:18:46-08:00 session.sh 3511952: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3504822 (bash), pid 3504851 (bash)); no engine taken down, production not restored
+2026-12-17T16:18:47-08:00 session.sh 3511952: post-check production: DOWN
+2026-12-17T16:21:47-08:00 session.sh 3539794: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash)
+2026-12-17T16:21:47-08:00 session.sh 3539794: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash)); no engine taken down, production not restored
+2026-12-17T16:21:47-08:00 session.sh 3539794: post-check production: DOWN
+2026-12-17T16:24:47-08:00 session.sh 3566030: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3540144 (bash), pid 3563327 (python3)
+2026-12-17T16:24:47-08:00 session.sh 3566030: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3540144 (bash), pid 3563327 (python3)); no engine taken down, production not restored
+2026-12-17T16:24:47-08:00 session.sh 3566030: post-check production: DOWN
+2026-12-17T16:27:47-08:00 session.sh 3592365: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3573924 (bash), pid 3591161 (python3)
+2026-12-17T16:27:47-08:00 session.sh 3592365: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3573924 (bash), pid 3591161 (python3)); no engine taken down, production not restored
+2026-12-17T16:27:47-08:00 session.sh 3592365: post-check production: DOWN
+2026-12-17T16:30:47-08:00 session.sh 3618501: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3605276 (bash), pid 3616223 (python3)
+2026-12-17T16:30:47-08:00 session.sh 3618501: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3605276 (bash), pid 3616223 (python3)); no engine taken down, production not restored
+2026-12-17T16:30:47-08:00 session.sh 3618501: post-check production: DOWN
+2026-12-17T16:33:48-08:00 session.sh 3644319: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3643735 (sleep)
+2026-12-17T16:33:48-08:00 session.sh 3644319: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3643735 (sleep)); no engine taken down, production not restored
+2026-12-17T16:33:48-08:00 session.sh 3644319: post-check production: DOWN
+2026-12-17T16:36:48-08:00 session.sh 3669164: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3647419 (bash), pid 3658454 (python3)
+2026-12-17T16:36:48-08:00 session.sh 3669164: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3647419 (bash), pid 3658454 (python3)); no engine taken down, production not restored
+2026-12-17T16:36:48-08:00 session.sh 3669164: post-check production: DOWN
+2026-12-17T16:39:48-08:00 session.sh 3691179: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3670408 (bash), pid 3670409 (python3)
+2026-12-17T16:39:48-08:00 session.sh 3691179: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3670408 (bash), pid 3670409 (python3)); no engine taken down, production not restored
+2026-12-17T16:39:48-08:00 session.sh 3691179: post-check production: DOWN
+2026-12-17T16:42:48-08:00 session.sh 3712855: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3670408 (bash), pid 3670409 (python3)
+2026-12-17T16:42:48-08:00 session.sh 3712855: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3647407 (bash), pid 3670408 (bash), pid 3670409 (python3)); no engine taken down, production not restored
+2026-12-17T16:42:48-08:00 session.sh 3712855: post-check production: DOWN
+2026-12-17T16:45:49-08:00 session.sh 3738198: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3716943 (bash), pid 3716966 (bash), pid 3728002 (python3)
+2026-12-17T16:45:49-08:00 session.sh 3738198: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3716943 (bash), pid 3716966 (bash), pid 3728002 (python3)); no engine taken down, production not restored
+2026-12-17T16:45:49-08:00 session.sh 3738198: post-check production: DOWN
+2026-12-17T16:49:19-08:00 session.sh 3764872: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3760314 (bash), pid 3764703 (sleep)
+2026-12-17T16:49:19-08:00 session.sh 3764872: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3760314 (bash), pid 3764703 (sleep)); no engine taken down, production not restored
+2026-12-17T16:49:19-08:00 session.sh 3764872: post-check production: DOWN
+2026-12-17T16:51:19-08:00 session.sh 3782669: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3780691 (bash), pid 3780692 (python3)
+2026-12-17T16:51:19-08:00 session.sh 3782669: end of run (exit 75): refused (the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2730132 (bash), pid 3780691 (bash), pid 3780692 (python3)); no engine taken down, production not restored
+2026-12-17T16:51:19-08:00 session.sh 3782669: post-check production: up
+2026-12-17T16:53:19-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-mirror-h/benchmarks/results/agents/prompt-mirror-h-20261217/out/production-stopped
+2026-12-17T17:08:35-08:00 session.sh 3797111: end of run: production DOWN, restoring: production host (/home/theo/src/ww-mirror-h/deploy/.env)
+2026-12-17T17:08:35-08:00 restore_production: /home/theo/src/ww-mirror-h/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T17:09:51-08:00 session.sh 3797111: restore outcome: production running
+2026-12-17T17:09:51-08:00 session.sh 3797111: post-check production: up

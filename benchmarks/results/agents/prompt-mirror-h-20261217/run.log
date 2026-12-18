@@ -1,0 +1,29 @@
+2026-12-17T16:53:19-08:00 session start: image white-whale:b6bc372 stages T C1 M1 C2 V; Xid 0; cpu cap 225000000; /home free  859G
+index, name, clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+0, NVIDIA GeForce RTX 5080, 195 MHz, 405 MHz, 3090 MHz, 15001 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 180 MHz, 405 MHz, 3090 MHz, 14001 MHz, 600.00 W
+2026-12-17T16:53:19-08:00 stage T: GPU identity test
+2026-12-17T16:53:28-08:00 stage T rc=1: 
+2026-12-17T16:53:28-08:00 arm C1 boot: 
+2026-12-17T16:56:08-08:00 arm C1 prompts rc done: 20261217:60140t 4.66s 12905t/s c=0003605d r=c0b73995; 20261218:195754t 14.93s 13111t/s c=a0c6f259 r=70d495bd; 20261317:59960t 4.54s 13207t/s c=4c5d1605 r=57a898f2; 20261318:195809t 14.50s 13505t/s c=3bca5a60 r=e23fa7ec; 20261417:505194t 38.60s 13087t/s c=e5d0460c r=13e1b733
+2026-12-17T16:56:08-08:00 arm C1 mirror counters: {}
+2026-12-17T16:56:16-08:00 C1 log: OOM retries 0, scratch recoveries 0, out-of-memory 0, CUDA errors 0, mirror lines 0
+2026-12-17T16:56:16-08:00 arm C1 VRAM min free MiB (GPU1/GPU2): 1:462 / 2:1028
+2026-12-17T16:56:16-08:00 arm M1 boot: WW_PROMPT_MIRROR_H=1
+2026-12-17T16:57:42-08:00 arm M1 prompts rc done: 20261217:60140t 4.85s 12405t/s c=0003605d r=c0b73995
+2026-12-17T16:57:42-08:00 arm M1 mirror counters: {'prompt_mirror_chunks': 15, 'prompt_mirror_layers': 280, 'prompt_mirror_adoptions': 14, 'prompt_mirror_aborts': 1, 'prompt_mirror_stage_fallbacks': 0, 'prompt_mirror_y_pulls': 252, 'prompt_mirror_h_syncs': 28, 'prompt_mirror_verify_checks': 0, 'prompt_mirror_verify_mismatches': 0}
+2026-12-17T16:57:49-08:00 M1 log: OOM retries 0, scratch recoveries 2, out-of-memory 0, CUDA errors 0, mirror lines 1
+2026-12-17T16:57:49-08:00 arm M1 VRAM min free MiB (GPU1/GPU2): 1:670 / 2:1312
+2026-12-17T16:57:49-08:00 arm C2 boot: 
+2026-12-17T17:00:31-08:00 arm C2 prompts rc done: 20261217:60140t 4.82s 12490t/s c=0003605d r=c0b73995; 20261218:195754t 14.99s 13061t/s c=a0c6f259 r=70d495bd; 20261317:59960t 4.72s 12710t/s c=4c5d1605 r=57a898f2; 20261318:195809t 14.85s 13184t/s c=3bca5a60 r=e23fa7ec; 20261417:505194t 39.75s 12710t/s c=e5d0460c r=13e1b733
+2026-12-17T17:00:31-08:00 arm C2 mirror counters: {'prompt_mirror_chunks': 93, 'prompt_mirror_layers': 1840, 'prompt_mirror_adoptions': 92, 'prompt_mirror_aborts': 1, 'prompt_mirror_stage_fallbacks': 0, 'prompt_mirror_y_pulls': 1656, 'prompt_mirror_h_syncs': 184, 'prompt_mirror_verify_checks': 0, 'prompt_mirror_verify_mismatches': 0}
+2026-12-17T17:00:38-08:00 C2 log: OOM retries 2, scratch recoveries 3, out-of-memory 0, CUDA errors 0, mirror lines 1
+2026-12-17T17:00:39-08:00 arm C2 VRAM min free MiB (GPU1/GPU2): 1:718 / 2:1092
+2026-12-17T17:00:39-08:00 arm V boot: WW_PROMPT_MIRROR_H=1 WW_PROMPT_MIRROR_VERIFY=1
+2026-12-17T17:02:06-08:00 arm V verify prompt: 20261217:60140t 6.10s 9867t/s c=0003605d r=c0b73995
+2026-12-17T17:08:27-08:00 arm V planning greedy rc=0: digest 61da3309f2d4 plan-configurator-state=621a01bf3ed2 plan-dashboard-spec=9ca4463c51f7 plan-fastapi-review=78ef2a22c41f plan-rust-async=b175f0f4a3e7
+2026-12-17T17:08:27-08:00 arm V mirror counters: {'prompt_mirror_chunks': 48, 'prompt_mirror_layers': 940, 'prompt_mirror_adoptions': 47, 'prompt_mirror_aborts': 1, 'prompt_mirror_stage_fallbacks': 0, 'prompt_mirror_y_pulls': 846, 'prompt_mirror_h_syncs': 94, 'prompt_mirror_verify_checks': 2914, 'prompt_mirror_verify_mismatches': 0}
+2026-12-17T17:08:35-08:00 V log: OOM retries 29, scratch recoveries 96, out-of-memory 0, CUDA errors 0, mirror lines 2
+2026-12-17T17:08:35-08:00 arm V VRAM min free MiB (GPU1/GPU2): 1:74 / 2:4
+2026-12-17T17:08:35-08:00 session end; Xid 0
