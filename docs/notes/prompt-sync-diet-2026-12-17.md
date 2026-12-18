@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Open 2026-12-17. Census of the synchronising CUDA calls of the single-lane prompt path (production c39f589, cold 196k): the allocator churn (23 cudaFree + 22 cudaMalloc per 12,288-row chunk, from transient-pool misses whose returns stay quarantined for several layers) owns 22 of the 36.5 ms per chunk in which neither GPU runs a kernel or a copy. WW_PROMPT_SYNC_DIET (runtime, default off) fences the pools at every layer, stages four uploads through pinned slots and makes the peer-index join and the layer-20 hand-off stream waits. Bracket pending.
-link: ../../benchmarks/harness/plans/prompt-sync-diet.md
+<!-- status: measured
+conclusion: Measured 2026-12-17 (session prompt-sync-diet): kept, candidate for promotion. WW_PROMPT_SYNC_DIET (runtime, default off) is bit-identical (GPU test, cold-prompt and planning hashes) and faster than both neighbouring controls at every size in two rounds: 60k -3.1 to -3.9 %, 196k -2.9 to -8.3 % (-2.2 to -3.4 % on the seed without the slow control prompt), 505k -4.7 %. Per 12,288-row chunk cudaFree 23 -> 3.5, cudaMalloc 22 -> 1, stream syncs and synchronous uploads 15 -> 0; most of the freed idle moves to the router read-back wait. Decode flat. Not merged.
+link: ../../benchmarks/reports/prompt-sync-diet-20261217.md
 -->
 # Prompt sync diet (2026-12-17)
+
+> **GPU result (2026-12-17, [session report](../../benchmarks/reports/prompt-sync-diet-20261217.md)):** kept, candidate
+> for promotion. Identity holds; −3.1 to −3.9 % at 60k, −2.9 to −8.3 % at 196k, −4.7 % at 505k against both
+> neighbouring controls; decode flat. Section 7.
 
 Design study for the experiment "remove device-wide synchronisations and synchronous frees from the single-lane prompt
 path". For whoever works on cold prefill (TTFT against vLLM). Branch `experiment/prompt-sync-diet` (from `main`
@@ -152,4 +156,26 @@ sites keep the host wait (counted as `host_waits_kept`).
 
 ## 7. Results
 
-Pending (bracket in the plan).
+Session [prompt-sync-diet](../../benchmarks/reports/prompt-sync-diet-20261217.md), two rounds (C / X / C each; round 2
+adds lever E, below, and a 505k control).
+
+| Round | 60k X vs controls | 196k X vs controls | 505k | Identity |
+|---|---|---|---|---|
+| 1 (A–D) | 4.44 vs 4.60 / 4.58 s | 14.03 vs 14.45 / 15.09 s | 37.25 s | GPU test, hashes, planning `61da3309f2d4` |
+| 2 (A–E) | 4.43 vs 4.57 / 4.61 s | 13.90 vs 15.15 / 14.65 s | 37.14 vs 38.98 s | the same |
+
+| Per full chunk, layers 0–19 (nsys) | Production | Round 1 | Round 2 |
+|---|---:|---:|---:|
+| `cudaFree` / `cudaMalloc` | 23.0 / 22.4 | 5.9 / 3.75 | 3.5 / 1.0 |
+| Stream syncs, synchronous uploads, device syncs | 5 / 10 / 0.5 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Neither GPU busy, no copy | 36.5 ms | 5.8 ms | 5.6 ms |
+| Router read-back waits | 381 ms | 507 ms | 531 ms |
+| Chunk wall | 900 ms | 866 ms | 865 ms |
+
+- Lever E (added in round 2): the peer-index key mirror on the peer GPU grows with headroom (`mirror_target`: up to
+  1.5 × its need, at most a third of the 256 MiB budget's slack) instead of a free and an allocation, each a device
+  sync of the peer, at almost every chunk. Frees 5.9 → 3.5 per chunk; its own TTFT effect is inside the noise.
+- §5's estimate held for the idle (GPU 0 −38 ms per chunk) but not for the wall: about two thirds of the removed idle
+  became longer waits for the routes, which the host now reaches earlier. That wait is the next lever (§6.1).
+- Decode: planning greedy and a warm C1 bracket flat; decode VRAM floor unchanged. The prompt-phase floor fell on
+  one GPU per round (no failed allocation).
