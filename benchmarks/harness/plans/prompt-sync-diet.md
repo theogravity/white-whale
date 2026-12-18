@@ -76,3 +76,18 @@ G ~8 min, C1 ~5 min, X ~13 min, C2 ~11 min, N ~5 min, W ~15 min: ~60 min of GPU 
 - The worktree has no `deploy/.env`: the scripts take the production checkout's env file (`WW_ENV_FILE`), as in
   session prompt-lanes-threaded.
 - Every foreground command under 10 minutes; long runs in the background with polls.
+
+## Round 2 (written 2026-12-17 19:25, after round 1)
+
+Round 1 (image `white-whale:7dfbbc3`): identity held everywhere; X −3.1 to −3.5 % at 60k and −2.2 to −7.1 % at
+196k against C1 / C2 (gate ≥ 4 % at both sizes: missed at 60k); decode flat. The N census shows the largest
+remaining frees at the dense index layers 2 / 8 / 14: the peer-index key mirror is freed and allocated again at almost
+every chunk (1 MiB growth granule against ~0.8 MB of new keys per chunk), each free a device sync of the peer.
+
+| Item | Value |
+|---|---|
+| Change | `mirror_target` (native/attention_peer_index.cuh): with the flag, a growing mirror gets up to 1.5 × its need, at most a third of the budget slack; capacity only |
+| Image | `white-whale:9c20bcd` (`LATEST` not set), every arm |
+| Order | G (identity test with the new counter), C3 (`BIG=1`), X2 (`WW_PROMPT_SYNC_DIET=1`, `PLAN=1`, `BIG=1`), C4, N2 (X2 under nsys light) |
+| Gates | as round 1; 505k compared with C3 on the same image |
+| Budget | ~40 min |
