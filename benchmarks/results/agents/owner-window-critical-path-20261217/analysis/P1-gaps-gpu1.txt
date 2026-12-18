@@ -1,0 +1,26 @@
+device 1: span 8078 ms, idle gaps >20us total 3599 ms
+  1389.2 ms   169x  avg 8.220  after pack_bf16                      before recipe_rows
+  1029.9 ms   170x  avg 6.058  after reduce_rows_h                  before unpack_bf16
+   154.1 ms    18x  avg 8.559  after pack_bf16                      before unpack_bf16
+   133.9 ms   355x  avg 0.377  after recipe_scatter                 before recipe_rows
+   133.2 ms   152x  avg 0.877  after scatter_result_b16             before rot_cast_q
+   129.4 ms     9x  avg 14.373  after reduce_rows_h                  before hc_proj_parts
+   123.9 ms   704x  avg 0.176  after pack_bf16                      before unpack_cols
+    88.0 ms    27x  avg 3.260  after scatter_result_b16             before stage_index_inputs
+    67.9 ms   839x  avg 0.081  after dof_gemm_kernel                before k_d_out
+    57.7 ms     9x  avg 6.407  after pack_bf16                      before slot_table_set
+    57.2 ms   179x  avg 0.320  after scatter_result                 before pack_bf16
+    54.3 ms     8x  avg 6.789  after transform_heads                before unpack_bf16
+    51.1 ms    35x  avg 1.460  after recipe_scatter                 before reduce_rows_h
+    40.8 ms     1x  avg 40.771  after store                          before unpack_bf16
+    20.3 ms    27x  avg 0.751  after ib_rfinish                     before rot_cast_q
+    18.0 ms     9x  avg 2.001  after slot_table_set                 before recipe_rows
+    10.6 ms     3x  avg 3.531  after cast_rot_out                   before unpack_weight
+    10.1 ms    13x  avg 0.779  after mix_update                     before recipe_rows
+     9.6 ms    14x  avg 0.686  after recipe_scatter                 before finish_peer
+     7.7 ms     9x  avg 0.860  after normalize_rows                 before transform_heads
+     4.4 ms     7x  avg 0.622  after mx_sum                         before recipe_rows
+     3.0 ms    23x  avg 0.133  after mx_sum                         before interleave
+     1.5 ms    18x  avg 0.085  after mix_update                     before interleave
+     1.3 ms    11x  avg 0.119  after transform_heads                before flash_window_pages
+     0.9 ms     2x  avg 0.454  after mix_update                     before prepare
