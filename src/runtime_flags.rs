@@ -744,6 +744,12 @@ pub(crate) static TRANSIENT_FLOOR_MIB: Override = Override::new();
 /// `WW_DECODE_GRAPH` (src/decode_graph.rs `active_mode`): 0 = steps run
 /// eagerly, else the boot's mode (the only other accepted value).
 pub(crate) static DECODE_GRAPH: Override = Override::new();
+/// `WW_ROUTE_READ_SM`: 0 copy engine, 1 SM stores, 2 verify; `WW_HOT_BEFORE_COLD`: 0/1
+/// (src/owner_window.rs; read per prompt MoE layer / wide prompt group).
+pub(crate) static ROUTE_READ_SM: Override = Override::new();
+pub(crate) static HOT_BEFORE_COLD: Override = Override::new();
+/// `WW_ENGRAM_RETURN_SLICES`: the slice count (src/prompt_rebalance.rs; read per sliced Engram projection).
+pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
 static STABLE_DOT_WS_TB: Override = Override::new();
 
@@ -758,6 +764,8 @@ unsafe extern "C" {
     fn ds_expert_epilogue_force(v: i32);
     fn ds_draft_expert_group_force(v: i32);
     fn ds_expert_flat_force(v: i32);
+    fn ds_wob_slices_force(v: i32);
+    fn ds_collect_slices_force(v: i32);
     fn ds_stable_dot_ws_set_tiles(r: i32, tb: i32) -> i32;
 }
 
@@ -902,7 +910,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 103] = [
+pub(crate) static FLAGS: [Flag; 108] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1306,6 +1314,29 @@ pub(crate) static FLAGS: [Flag; 103] = [
     Flag { name: "WW_DECODE_GRAPH", accepts: "0, 1 or 2 (only 0 or this boot's value)",
            valid: crate::decode_graph::valid_mode, encode: crate::decode_graph::encode_mode,
            target: Target::Cell(&DECODE_GRAPH), idle_only: false },
+    // Owner-window levers (src/owner_window.rs, docs/notes/owner-window-critical-path-2026-12-17.md):
+    // read per prompt MoE layer / wide prompt group. Both only move when bytes
+    // arrive or when kernels are queued (the same bytes, the same kernels, each
+    // route's own output slot), so no state crosses a chunk and sessions may be
+    // resident.
+    Flag { name: "WW_ROUTE_READ_SM", accepts: "0, 1 or verify", valid: crate::owner_window::valid_route_read_sm,
+           encode: crate::owner_window::encode_route_read_sm,
+           target: Target::Cell(&ROUTE_READ_SM), idle_only: false },
+    Flag { name: "WW_HOT_BEFORE_COLD", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&HOT_BEFORE_COLD), idle_only: false },
+    // Copy slice counts of the prompt exchanges (`wo_b` halves, the peer's FP16
+    // collect, the Engram return): read per call (the collect: per layer's
+    // reduce, which records the count its collect follows); every buffer is
+    // sized per call. Element-wise copies and per-token work over sub-ranges.
+    Flag { name: "WW_WOB_SLICES", accepts: "1..=8", valid: crate::prompt_rebalance::valid_slices,
+           encode: |v| crate::prompt_rebalance::encode_slices(v, 1),
+           target: Target::Native(ds_wob_slices_force), idle_only: false },
+    Flag { name: "WW_COLLECT_SLICES", accepts: "1..=8", valid: crate::prompt_rebalance::valid_slices,
+           encode: |v| crate::prompt_rebalance::encode_slices(v, 1),
+           target: Target::Native(ds_collect_slices_force), idle_only: false },
+    Flag { name: "WW_ENGRAM_RETURN_SLICES", accepts: "1..=8", valid: crate::prompt_rebalance::valid_engram_slices,
+           encode: |v| crate::prompt_rebalance::encode_slices(v, crate::prompt_rebalance::DEFAULT_ENGRAM_SLICES as u64),
+           target: Target::Cell(&ENGRAM_RETURN_SLICES), idle_only: false },
 ];
 
 /// Serializes the tests that set the process-wide cells (the registry test

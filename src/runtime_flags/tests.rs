@@ -318,6 +318,10 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_PREFIX_DISK_TOUCH_S", &["0", "1", "60", "4097", "86400"]),
         ("WW_PREFIX_CHECKSUM", &["sha256", "blake3", "xxh3"]),
         ("WW_AGENT_TEXT_CACHE_MIB", &["1", "32", "128", "1024"]),
+        ("WW_ROUTE_READ_SM", &["0", "1", "verify"]),
+        ("WW_WOB_SLICES", &["1", "2", "4", "8"]),
+        ("WW_COLLECT_SLICES", &["1", "2", "4", "8"]),
+        ("WW_ENGRAM_RETURN_SLICES", &["1", "2", "4", "8"]),
     ];
     for flag in &FLAGS {
         let values = good.iter().find(|(n, _)| *n == flag.name).map_or(&["0", "1"][..], |(_, v)| v);
@@ -1726,4 +1730,63 @@ fn tokenizer_switches_at_runtime_and_is_refused_without_the_fast_path() {
     assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!(configured(), boot);
     assert_eq!(TOKENIZER.get(), None);
+}
+
+/// Owner-window levers (src/owner_window.rs) and the prompt copy slice counts:
+/// a runtime value reaches the reader at the boundary with the boot reader's
+/// parse, "" = the reader's own default, a reset returns to the boot value,
+/// and a bad value is refused with the store's invalid-value text.
+#[test]
+fn owner_window_and_slice_flags_switch_at_runtime() {
+    use crate::owner_window::{hot_before_cold, route_read, RouteRead};
+    use crate::prompt_rebalance::engram_slices;
+    unsafe extern "C" {
+        fn ds_wob_slices(batch: i32) -> i32;
+        fn ds_collect_slices() -> i32;
+    }
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    let read = || unsafe { (route_read(), hot_before_cold(), ds_wob_slices(12288), ds_collect_slices(), engram_slices()) };
+    let boot = read();
+    for (name, bad) in [
+        ("WW_ROUTE_READ_SM", "2"),
+        ("WW_HOT_BEFORE_COLD", "true"),
+        ("WW_WOB_SLICES", "9"),
+        ("WW_COLLECT_SLICES", "0"),
+        ("WW_ENGRAM_RETURN_SLICES", "4x"),
+    ] {
+        let err = s.parse(&set(&[(name, bad)])).unwrap_err();
+        assert!(err.contains("invalid"), "{name}={bad:?}: {err}");
+    }
+    let on = [
+        ("WW_ROUTE_READ_SM", "verify"),
+        ("WW_HOT_BEFORE_COLD", "1"),
+        ("WW_WOB_SLICES", "2"),
+        ("WW_COLLECT_SLICES", "8"),
+        ("WW_ENGRAM_RETURN_SLICES", "1"),
+    ];
+    let Change::Set(c) = s.parse(&set(&on)).unwrap() else { unreachable!() };
+    assert_eq!(read(), boot, "queued until the boundary");
+    assert!(matches!(s.adopt(Change::Set(c), true), Outcome::Applied { .. }), "not idle-only");
+    assert_eq!(read(), (RouteRead::Verify, true, 2, 8, 1));
+    // Below 2048 tokens the halves call never slices.
+    assert_eq!(unsafe { ds_wob_slices(2047) }, 1);
+    assert!(matches!(adopt_global(&[("WW_ROUTE_READ_SM", "1")], false), Outcome::Applied { .. }));
+    assert_eq!(route_read(), RouteRead::Sm);
+    let unset = [
+        ("WW_ROUTE_READ_SM", ""),
+        ("WW_HOT_BEFORE_COLD", ""),
+        ("WW_WOB_SLICES", ""),
+        ("WW_COLLECT_SLICES", ""),
+        ("WW_ENGRAM_RETURN_SLICES", ""),
+    ];
+    assert!(matches!(adopt_global(&unset, false), Outcome::Applied { .. }));
+    // "" = unset: the readers' own defaults (copy engine, off, 1, 1, 4).
+    assert_eq!(read(), (RouteRead::Copy, false, 1, 1, crate::prompt_rebalance::DEFAULT_ENGRAM_SLICES));
+    assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(read(), boot);
+    assert_eq!(
+        (ROUTE_READ_SM.get(), HOT_BEFORE_COLD.get(), ENGRAM_RETURN_SLICES.get()),
+        (None, None, None)
+    );
 }

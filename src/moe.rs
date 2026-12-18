@@ -296,6 +296,21 @@ unsafe extern "C" {
         staged: i32,
     ) -> i32;
     #[cfg(feature = "recipe-prefill")]
+    fn ds_recipe_group_cold_marked(
+        stream: *mut c_void,
+        jobs: *const Job,
+        n_jobs: i32,
+        routes: *const RoutedRow,
+        rows: i32,
+        x: *const c_void,
+        x_half: i32,
+        weighted: *mut f32,
+        max_ctas: i32,
+        staged: i32,
+    ) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_cold_mark_ready(stream: *mut c_void) -> i32;
+    #[cfg(feature = "recipe-prefill")]
     fn ds_cold_scratch_prepare(stream: *mut c_void, bytes: usize) -> i32;
     #[cfg(feature = "recipe-prefill")]
     fn ds_cold_scratch_release(stream: *mut c_void, floor: usize, released: *mut usize) -> i32;
@@ -447,6 +462,13 @@ unsafe extern "C" {
         count: usize,
     ) -> i32;
     fn ds_moe_router_wait(ready: *mut c_void) -> i32;
+    fn ds_moe_router_start_sm(
+        host: *mut *mut f32,
+        capacity: *mut usize,
+        ready: *mut *mut c_void,
+        src: *const f32,
+        count: usize,
+    ) -> i32;
     fn ds_moe_router_start_up(
         host: *mut *mut f32,
         capacity: *mut usize,
@@ -1570,6 +1592,16 @@ impl RouterRead {
                 len,
             )
         })
+    }
+
+    /// `WW_ROUTE_READ_SM`: the prompt read-back as SM stores (src/owner_window.rs).
+    fn start_sm(&mut self, packed: &Dev) -> Result<()> {
+        self.on_up = 0;
+        cuda(unsafe {
+            ds_moe_router_start_sm(&mut self.host, &mut self.capacity, &mut self.ready, packed.as_ptr(), packed.len())
+        })?;
+        crate::owner_window::ROUTE_READS_SM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     fn scores(&self, len: usize) -> Result<&[f32]> {
@@ -8449,125 +8481,171 @@ impl Dispatch<'_> {
             crate::runtime::phase::count_cold(cold_from_cache, cold_from_host, cold_host_resident);
             expert_cache::cold(device.device, cold_from_cache, cold_from_host, cold_host_resident);
         }
+        // `WW_HOT_BEFORE_COLD=1` (src/owner_window.rs): the hot kernels go
+        // first and the cold group's start event is recorded before them, so
+        // the hot kernels no longer wait for the cold uploads. Only where the
+        // group has both parts; otherwise the order below is today's.
+        let hot_first = !cold.is_empty() && !jobs.is_empty() && crate::owner_window::hot_before_cold();
         // Until the kernels below are issued, nothing may evict the slots
         // taken without an LFU stamp (scratch / cold-stream recovery evicts
         // slots older than `group_start`).
         // On every exit, errors included: a failed group must not leave its
         // slots unevictable for the decode steps until the next wide group.
         device.with_borrowed(borrowed, |device| {
+            if hot_first {
+                device.ensure_cold_stream(group_start)?;
+                cuda(unsafe { ds_cold_mark_ready(device.cold_stream) })?;
+                self.run_hot(device, &jobs, &rows, (splits, job_size, capacity), staged, recipe, group_start)?;
+                let _cold_range = crate::runtime::phase::range(c"ep_cold");
+                self.run_cold(device, &cold, staged, recipe, group_start, true)?;
+                crate::owner_window::HOT_FIRST_GROUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Ok(());
+            }
             let _cold_range = crate::runtime::phase::range(c"ep_cold");
             if !cold.is_empty() {
-                device.ensure_cold_stream(group_start)?;
-                let (x_ptr, x_half) = self.input(staged, recipe);
-                let out_ptr = staged.map_or(self.weighted, |p| p.output);
-                // Batches of at most a ring's worth of experts: DMA them into the
-                // ring on the copy stream, then run their S8B group from VRAM on
-                // the side stream; the next batch's copies overlap this batch's kernels.
-                for batch in cold.chunks(cold_ring() as usize) {
-                    let pinned: Vec<*const c_void> =
-                        batch.iter().map(|(p, _, _)| *p as *const c_void).collect();
-                    let mut slots: Vec<*mut c_void> = vec![ptr::null_mut(); batch.len()];
-                    cuda(unsafe {
-                        ds_cold_stage(
-                            device.cold_stream,
-                            pinned.as_ptr(),
-                            batch.len() as i32,
-                            slots.as_mut_ptr(),
-                        )
-                    })?;
-                    let mut bjobs = Vec::new();
-                    let mut brows = Vec::new();
-                    for ((_, ejobs, erows), slot) in batch.iter().zip(&slots) {
-                        let base = brows.len() as i32;
-                        let slot = *slot as usize;
-                        bjobs.extend(ejobs.iter().map(|j| Job {
-                            expert: slot,
-                            begin: j.begin + base,
-                            count: j.count,
-                        }));
-                        brows.extend(erows.iter().map(|r| RoutedRow { expert: slot, ..*r }));
-                    }
-                    #[cfg(feature = "recipe-prefill")]
-                    device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start)?;
-                    cuda(unsafe {
-                        ds_recipe_group_cold(
-                            device.cold_stream,
-                            bjobs.as_ptr(),
-                            bjobs.len() as i32,
-                            brows.as_ptr(),
-                            brows.len() as i32,
-                            x_ptr,
-                            x_half,
-                            out_ptr,
-                            cold_ctas(),
-                            batch.len() as i32,
-                        )
-                    })?;
-                }
+                self.run_cold(device, &cold, staged, recipe, group_start, false)?;
                 if jobs.is_empty() {
                     return Ok(());
                 }
             }
             drop(_cold_range);
-            #[cfg_attr(not(feature = "recipe-prefill"), allow(unused_mut))]
-            let mut bytes = rows.len()
-                * ((splits as usize * HIDDEN + 2 * INTER) * size_of::<f32>()
-                    + HIDDEN * 2
-                    + size_of::<RoutedRow>())
-                + jobs.len() * size_of::<Job>();
-            #[cfg(feature = "recipe-prefill")]
-            if recipe {
-                bytes = unsafe { ds_recipe_scratch_bytes(jobs.len() as i32, rows.len() as i32, false) };
-            }
-            device.ensure_scratch(bytes, group_start)?;
-            let _hot_range = crate::runtime::phase::range(c"ep_hot");
-            if crate::runtime::act_trace_on() {
-                eprintln!(
-                    "moe-group {} device {} jobs {} rows {} splits {splits} job_size {job_size} recipe {recipe} fused {} packed {} mcg {} inline {} graph {} staged {} capacity {capacity}",
-                    match self.layer {
-                        Layer::Backbone(l) => format!("backbone {l}"),
-                        Layer::Draft(s) => format!("draft {s}"),
-                    },
-                    device.device,
-                    jobs.len(),
-                    rows.len(),
-                    device.fused,
-                    device.packed_decode,
-                    matches!(self.layer, Layer::Draft(_)),
-                    device.inline_metadata,
-                    self.cuda_graph && !recipe,
-                    staged.is_some(),
-                );
-            }
-            let mut scratch = device.scratch as *mut c_void;
-            let (hot_x, hot_x_half) = self.input(staged, recipe);
-            let status = unsafe {
-                ds_moe_run_dev(
-                    &mut scratch,
-                    &mut device.scratch_bytes,
-                    jobs.as_ptr(),
-                    jobs.len() as i32,
-                    rows.as_ptr(),
-                    rows.len() as i32,
-                    hot_x as *const f32,
-                    staged.map_or(self.weighted, |p| p.output),
-                    i32::from(matches!(self.layer, Layer::Draft(_))),
-                    splits,
-                    device.inline_metadata.into(),
-                    if recipe {
-                        3
-                    } else if device.fused {
-                        1 + i32::from(device.packed_decode)
-                    } else {
-                        0
-                    },
-                    (self.cuda_graph && !recipe).into(),
-                    hot_x_half,
-                )
-            };
-            device.scratch = scratch as usize;
-            cuda(status)
+            self.run_hot(device, &jobs, &rows, (splits, job_size, capacity), staged, recipe, group_start)
         })
+    }
+
+    /// The cold (pinned-host) part of a wide prompt group: batches of at most
+    /// a ring's worth of experts, DMA'd into the ring on the copy stream, then
+    /// their S8B group from VRAM on the side stream. `marked`: the side stream's
+    /// start event was recorded before the hot kernels (`WW_HOT_BEFORE_COLD=1`).
+    fn run_cold(
+        &self,
+        device: &mut DeviceCache,
+        cold: &[(usize, Vec<Job>, Vec<RoutedRow>)],
+        staged: Option<PeerBuffers>,
+        recipe: bool,
+        group_start: u64,
+        marked: bool,
+    ) -> Result<()> {
+        device.ensure_cold_stream(group_start)?;
+        let (x_ptr, x_half) = self.input(staged, recipe);
+        let out_ptr = staged.map_or(self.weighted, |p| p.output);
+        // Batches of at most a ring's worth of experts: DMA them into the
+        // ring on the copy stream, then run their S8B group from VRAM on
+        // the side stream; the next batch's copies overlap this batch's kernels.
+        for batch in cold.chunks(cold_ring() as usize) {
+            let pinned: Vec<*const c_void> =
+                batch.iter().map(|(p, _, _)| *p as *const c_void).collect();
+            let mut slots: Vec<*mut c_void> = vec![ptr::null_mut(); batch.len()];
+            cuda(unsafe {
+                ds_cold_stage(
+                    device.cold_stream,
+                    pinned.as_ptr(),
+                    batch.len() as i32,
+                    slots.as_mut_ptr(),
+                )
+            })?;
+            let mut bjobs = Vec::new();
+            let mut brows = Vec::new();
+            for ((_, ejobs, erows), slot) in batch.iter().zip(&slots) {
+                let base = brows.len() as i32;
+                let slot = *slot as usize;
+                bjobs.extend(ejobs.iter().map(|j| Job {
+                    expert: slot,
+                    begin: j.begin + base,
+                    count: j.count,
+                }));
+                brows.extend(erows.iter().map(|r| RoutedRow { expert: slot, ..*r }));
+            }
+            #[cfg(feature = "recipe-prefill")]
+            device.prepare_cold_scratch(bjobs.len(), brows.len(), group_start)?;
+            cuda(unsafe {
+                (if marked { ds_recipe_group_cold_marked } else { ds_recipe_group_cold })(
+                    device.cold_stream,
+                    bjobs.as_ptr(),
+                    bjobs.len() as i32,
+                    brows.as_ptr(),
+                    brows.len() as i32,
+                    x_ptr,
+                    x_half,
+                    out_ptr,
+                    cold_ctas(),
+                    batch.len() as i32,
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The hot (VRAM-slot) part of a group on the device's legacy stream.
+    #[allow(clippy::too_many_arguments)]
+    fn run_hot(
+        &self,
+        device: &mut DeviceCache,
+        jobs: &[Job],
+        rows: &[RoutedRow],
+        (splits, job_size, capacity): (i32, usize, usize),
+        staged: Option<PeerBuffers>,
+        recipe: bool,
+        group_start: u64,
+    ) -> Result<()> {
+        #[cfg_attr(not(feature = "recipe-prefill"), allow(unused_mut))]
+        let mut bytes = rows.len()
+            * ((splits as usize * HIDDEN + 2 * INTER) * size_of::<f32>()
+                + HIDDEN * 2
+                + size_of::<RoutedRow>())
+            + jobs.len() * size_of::<Job>();
+        #[cfg(feature = "recipe-prefill")]
+        if recipe {
+            bytes = unsafe { ds_recipe_scratch_bytes(jobs.len() as i32, rows.len() as i32, false) };
+        }
+        device.ensure_scratch(bytes, group_start)?;
+        let _hot_range = crate::runtime::phase::range(c"ep_hot");
+        if crate::runtime::act_trace_on() {
+            eprintln!(
+                "moe-group {} device {} jobs {} rows {} splits {splits} job_size {job_size} recipe {recipe} fused {} packed {} mcg {} inline {} graph {} staged {} capacity {capacity}",
+                match self.layer {
+                    Layer::Backbone(l) => format!("backbone {l}"),
+                    Layer::Draft(s) => format!("draft {s}"),
+                },
+                device.device,
+                jobs.len(),
+                rows.len(),
+                device.fused,
+                device.packed_decode,
+                matches!(self.layer, Layer::Draft(_)),
+                device.inline_metadata,
+                self.cuda_graph && !recipe,
+                staged.is_some(),
+            );
+        }
+        let mut scratch = device.scratch as *mut c_void;
+        let (hot_x, hot_x_half) = self.input(staged, recipe);
+        let status = unsafe {
+            ds_moe_run_dev(
+                &mut scratch,
+                &mut device.scratch_bytes,
+                jobs.as_ptr(),
+                jobs.len() as i32,
+                rows.as_ptr(),
+                rows.len() as i32,
+                hot_x as *const f32,
+                staged.map_or(self.weighted, |p| p.output),
+                i32::from(matches!(self.layer, Layer::Draft(_))),
+                splits,
+                device.inline_metadata.into(),
+                if recipe {
+                    3
+                } else if device.fused {
+                    1 + i32::from(device.packed_decode)
+                } else {
+                    0
+                },
+                (self.cuda_graph && !recipe).into(),
+                hot_x_half,
+            )
+        };
+        device.scratch = scratch as usize;
+        cuda(status)
     }
 
     /// The activation a group reads and whether it is half: the peer's staged
@@ -9630,10 +9708,21 @@ fn forward<const E: usize, const K: usize>(
                 peer_id,
             );
         }
+        // `WW_ROUTE_READ_SM` (src/owner_window.rs): prompt chunks read the
+        // packed routes back with SM stores, off the copy engine.
+        let route_read = if rt.target_prefill && !had_prelaunch {
+            crate::owner_window::route_read()
+        } else {
+            crate::owner_window::RouteRead::Copy
+        };
         if !had_prelaunch {
             let decode = !rt.target_prefill;
             let cache = rt.moe_cache.device(rt.device)?;
-            cache.router.start(&packed, decode)?;
+            if route_read == crate::owner_window::RouteRead::Copy {
+                cache.router.start(&packed, decode)?;
+            } else {
+                cache.router.start_sm(&packed)?;
+            }
         }
         // The read-back is queued: the x staging goes behind it.
         stage_hidden(rt, &peer_work, &x_half_dev, batch, peer_id, &mut hidden_stage)?;
@@ -9646,8 +9735,13 @@ fn forward<const E: usize, const K: usize>(
         let packed_host = read.scores(batch * K * 2)?;
         RouterDrain::disarm(drain);
         crate::runtime::phase::add(crate::runtime::phase::ROUTER_WAIT, t);
+        let verify_copy = (route_read == crate::owner_window::RouteRead::Verify).then(|| packed_host.to_vec());
         let t = crate::runtime::phase::start();
         let gpu_routes = routes_from_gpu::<E, K>(packed_host, batch)?;
+        if let Some(stored) = verify_copy {
+            let reference = rt.to_host(&packed)?;
+            crate::owner_window::verify_routes(&stored, &reference[..stored.len().min(reference.len())]);
+        }
         crate::runtime::phase::add(crate::runtime::phase::ROUTES, t);
         if router_verify() {
             let reference = routes_vl::<E, K>(&rt.to_host(&logits)?, &bias, image_bias, batch, parallel_router)?;

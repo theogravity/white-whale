@@ -38,6 +38,23 @@ pub(super) unsafe fn ds_recipe_group_cold(
 ) -> i32 {
     NOT_SUPPORTED
 }
+pub(super) unsafe fn ds_recipe_group_cold_marked(
+    _stream: *mut c_void,
+    _jobs: *const Job,
+    _n_jobs: i32,
+    _routes: *const RoutedRow,
+    _rows: i32,
+    _x: *const c_void,
+    _x_half: i32,
+    _weighted: *mut f32,
+    _max_ctas: i32,
+    _staged: i32,
+) -> i32 {
+    NOT_SUPPORTED
+}
+pub(super) unsafe fn ds_cold_mark_ready(_stream: *mut c_void) -> i32 {
+    NOT_SUPPORTED
+}
 pub(super) unsafe fn ds_recipe_group_dev(
     _scratch: *mut *mut c_void,
     _capacity: *mut usize,

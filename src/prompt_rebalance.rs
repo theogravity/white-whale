@@ -127,9 +127,29 @@ pub(crate) const DEFAULT_ENGRAM_SLICES: usize = 4;
 pub(crate) const MAX_ENGRAM_SLICES: usize = 8;
 
 /// `WW_ENGRAM_RETURN_SLICES` (1–8, default 4).
+/// Runtime-switchable (`/admin/flags`): read once per sliced Engram projection.
 pub(crate) fn engram_slices() -> usize {
+    if let Some(n) = crate::runtime_flags::ENGRAM_RETURN_SLICES.get() {
+        return n as usize;
+    }
     static N: OnceLock<usize> = OnceLock::new();
     *N.get_or_init(|| crate::env::int_or("WW_ENGRAM_RETURN_SLICES", DEFAULT_ENGRAM_SLICES as u64) as usize)
+}
+
+/// Strict check of a runtime `WW_ENGRAM_RETURN_SLICES` value (the boot reader's range, src/env.rs).
+pub(crate) fn valid_engram_slices(v: &str) -> bool {
+    valid_slices(v)
+}
+
+/// A slice count `1..=8` (`WW_ENGRAM_RETURN_SLICES`, `WW_WOB_SLICES`, `WW_COLLECT_SLICES`): plain decimal digits.
+pub(crate) fn valid_slices(v: &str) -> bool {
+    // The boot readers' integer parse (src/env.rs, native `ww_env_int`): decimal digits only, then the range.
+    !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && v.parse::<u64>().is_ok_and(|n| (1..=8).contains(&n))
+}
+
+/// The runtime cell code of a slice count; unset = `default` (the reader's own default).
+pub(crate) fn encode_slices(v: Option<&str>, default: u64) -> u64 {
+    v.filter(|s| valid_slices(s)).and_then(|s| s.parse().ok()).unwrap_or(default)
 }
 
 /// Token boundaries of the return slices: `n` = `slices` clamped to [1, 8]
