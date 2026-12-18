@@ -6,7 +6,10 @@ For the levers of the [owner-window note](../../../docs/notes/owner-window-criti
 - **Levers (runtime, default off):** `WW_ROUTE_READ_SM=1|verify`, `WW_HOT_BEFORE_COLD=1`; the slice counts
   `WW_WOB_SLICES`, `WW_COLLECT_SLICES`, `WW_ENGRAM_RETURN_SLICES` (production 4 / 4 / 4) are now runtime too.
 - **Win gate:** ≥ 4 % lower TTFT at 60k and at 196k (cold single prompts) against the neighbouring controls, with
-  identity.
+  identity. Corrected by the coordinator during the session (2026-12-17 ~20:08, the user's standing rule): 4 % is a
+  target; a lever is **kept** when it is bit-identical and faster than both neighbouring controls at every size
+  measured with no clear regression elsewhere, **rejected** on a clear regression or a gain inside the noise
+  (~1 % run-to-run). Each lever gets its own verdict.
 - **Identity gate:** every cold prompt's content and reasoning hashes equal the controls' (and session cmp-1214's);
   planning `plan1` greedy `61da3309f2d4` with `WW_PREFIX_TURN_STEPS=0` (the harness pins it) on the candidate arm, run
   with `WW_ROUTE_READ_SM=verify`: `route_read_sm_mismatches` 0.
@@ -66,3 +69,11 @@ WW_BENCH_OUT=$R/run2 nohup env -u SHELLOPTS bash $R/session.sh C1:t X:t:<flags>,
 
 - Run 1 ~15 min, run 2 ~35 min (+ 505k and planning ~10 min), optional capture ~8 min.
 - Stop on: a new Xid, a fatal server-log line, a hash mismatch, `route_read_sm_mismatches` > 0.
+
+## 5. Changes during the session
+
+- Run 2's cold boots did not get the candidate flags: `benchmarks/harness/override.yml` passes only listed names, and
+  the two new ones were missing. Its X arm ran as a control (plus `WW_ROUTE_READ_SM=verify` through `/admin/flags`
+  for planning). Fixed in `gen_override.py` / `override.yml`; run 3 repeats the bracket.
+- Run 3 (per-lever verdicts): `NAB2:n:<A+B>`, `C3:t`, `XA:t:WW_ROUTE_READ_SM=1`, `C4:t`, `XB:t:WW_HOT_BEFORE_COLD=1`,
+  `C5:t`, `XAB:t:<A+B>,BIG=1,PLAN=1,VERIFY=1`, `C6:t:BIG=1`.
