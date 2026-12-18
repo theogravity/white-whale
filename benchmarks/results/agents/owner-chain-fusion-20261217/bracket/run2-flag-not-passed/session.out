@@ -1,0 +1,16 @@
+2026-12-17T18:26:52-08:00 session start: image white-whale:b3cad39 xid 0 power_cap 225000000
+2026-12-17T18:26:52-08:00 begin G (GPU identity test)
+2026-12-17T18:29:24-08:00 end G rc=0 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s fuse chain on=false: probes 1216, ffn_layers 0, ffn_slices 0, ffn_declined 0, half_reused 0, attn_layers 0, attn_declined 0 fuse chain on=true: probes 1216, ffn_layers 60, ffn_slices 240, ffn_declined 140, half_reused 60, attn_layers 51, attn_declined 129 fuse chain on=false: probes 1216, ffn_layers 0, ffn_slices 0, ffn_declined 0, half_reused 0, attn_layers 0, attn_declined 0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1165 filtered out; finished in 80.83s 
+2026-12-17T18:29:24-08:00 begin C1 mode=t plan=0 big=0 env=[WW_PROMPT_FUSE_CHAIN=0]
+2026-12-17T18:31:32-08:00 end C1 rc=0 602041:60050:4.58s:3fc17bbcefdd 602042:195738:14.87s:0875c8c13364 5817:60165:4.59s:c9381c90daa7 5818:195668:14.52s:9cd7e4e2545f
+2026-12-17T18:31:32-08:00 begin X1 mode=t plan=1 big=1 env=[WW_PROMPT_FUSE_CHAIN=1]
+2026-12-17T18:40:35-08:00 end X1 rc=0 602041:60050:4.57s:3fc17bbcefdd 602042:195738:14.54s:0875c8c13364 5817:60165:4.53s:c9381c90daa7 5818:195668:14.39s:9cd7e4e2545f plan:61da3309f2d4
+2026-12-17T18:40:35-08:00 begin C2 mode=t plan=0 big=1 env=[WW_PROMPT_FUSE_CHAIN=0]
+2026-12-17T18:43:23-08:00 end C2 rc=0 602041:60050:4.61s:3fc17bbcefdd 602042:195738:14.37s:0875c8c13364 5817:60165:4.56s:c9381c90daa7 5818:195668:14.72s:9cd7e4e2545f
+2026-12-17T18:43:23-08:00 begin N1 mode=n plan=0 big=0 env=[WW_PROMPT_FUSE_CHAIN=1]
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+FileNotFoundError: [Errno 2] No such file or directory: '/home/theo/src/ww-fuse-chain/benchmarks/results/agents/owner-chain-fusion-20261217/bracket/N1.jsonl'
+2026-12-17T18:44:49-08:00 end N1 rc=6 
+2026-12-17T18:44:49-08:00 N1 failed (rc 6): stop
+production: up

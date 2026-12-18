@@ -1,0 +1,12 @@
+2026-12-17T18:19:24-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-fuse-chain/benchmarks/results/agents/owner-chain-fusion-20261217/bracket/production-stopped
+2026-12-17T18:21:11-08:00 session.sh 435053: end of run: production DOWN, restoring: production host (/home/theo/src/ww-fuse-chain/deploy/.env)
+2026-12-17T18:21:11-08:00 restore_production: /home/theo/src/ww-fuse-chain/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T18:22:27-08:00 session.sh 435053: restore outcome: production running
+2026-12-17T18:22:28-08:00 session.sh 435053: post-check production: up

@@ -1,0 +1,5 @@
+2026-12-17T18:19:30-08:00 session start: image white-whale:b3cad39 xid 0 power_cap 225000000
+2026-12-17T18:19:30-08:00 begin G (GPU identity test)
+2026-12-17T18:21:11-08:00 end G rc=101 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1164 filtered out; finished in 79.99s 
+2026-12-17T18:21:11-08:00 G failed: stop
+production: up

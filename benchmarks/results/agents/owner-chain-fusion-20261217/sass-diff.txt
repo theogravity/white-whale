@@ -1,0 +1,6 @@
+residual.cu: <unnamed>::digest64(const unsigned long long *, unsigned long, unsigned long long *): new in head (0 -> 88 instructions)
+residual.cu: void <unnamed>::expand_prepare_halves<(bool)0, (bool)0>(__nv_bfloat16 *, const float *, const __nv_bfloat16 *, const float *, const float *, float *, float *, __half *): new in head (0 -> 2414 instructions)
+residual.cu: void <unnamed>::expand_prepare_halves<(bool)0, (bool)1>(__nv_bfloat16 *, const float *, const __nv_bfloat16 *, const float *, const float *, float *, float *, __half *): new in head (0 -> 2478 instructions)
+residual.cu: void <unnamed>::expand_prepare_halves<(bool)1, (bool)0>(__nv_bfloat16 *, const float *, const __nv_bfloat16 *, const float *, const float *, float *, float *, __half *): new in head (0 -> 2250 instructions)
+residual.cu: void <unnamed>::expand_prepare_halves<(bool)1, (bool)1>(__nv_bfloat16 *, const float *, const __nv_bfloat16 *, const float *, const float *, float *, float *, __half *): new in head (0 -> 2317 instructions)
+converted kernels: 0 definitions, 0 with every plain instantiation identical; plain instantiations identical: 0 / 0; PDL instantiations: 0; other functions compared: 443 (differences listed above)
