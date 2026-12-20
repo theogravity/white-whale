@@ -1,0 +1,16 @@
+start 2026-12-20T04:12:01-08:00 label=V2 engine=vllm
+image=dsv41-flash-1214-exl3-3bpw-sm120-lmcache image_id=sha256:3689a42b8a151bf85d72d03b733ec6f353dba5936ff2558b577687c4f5908aa0 repo=/home/theo/src/deepseek-flash-v4.1-dual-rtx-6000 commit=7227aac4eb98acc35dba47dae7ca757e74a6fbb6 dirty=0 compose=/home/theo/src/deepseek-flash-v4.1-dual-rtx-6000/compose/docker-compose.yml sha256=774ae611f18d34e7 lmcache_dir=/root/.cache/lmcache-cmp-V2
+xid_before=0
+cpu_power_cap_uW=225000000
+boot_start 2026-12-20T04:12:01-08:00 home_free=893G
+ Container dsv41-flash-exl3 Creating 
+ Container dsv41-flash-exl3 Created 
+ Container dsv41-flash-exl3 Starting 
+ Container dsv41-flash-exl3 Started 
+serving 2026-12-20T04:17:19-08:00 home_free=892G
+engram_resident_serving=0.0%
+engram_read_s=15.924833448
+engram_resident_warm=1.1%
+vram_after_boot 1, 4710, 92632 2, 4710, 92632 
+phase_boot 2026-12-20T04:17:35-08:00 home_free=892G
+warmup 2026-12-20T04:17:35-08:00 home_free=892G

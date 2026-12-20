@@ -13,3 +13,7 @@
 2026-12-20T03:01:35-08:00 arm V1 rc=0
 2026-12-20T03:01:35-08:00 arm N2 native QUALITY=1
 2026-12-20T03:01:35-08:00 begin N2 native [QUALITY=1 WW_IMAGE=white-whale:3688164]; gpu1/2 apps: [] home_free=893G xid=0
+2026-12-20T04:12:00-08:00 end N2 rc=0 fault=0 env_unexpected_diff=< WW_DEFAULT_MAX_TOKENS= > WW_DEFAULT_MAX_TOKENS=65536  engram_resident_serving=88.7% engram_resident_warm=100.0% prime_wall_s=227.236463046 engram_resident_prime=100.0% engram_resident_prompts=100.0% engram_resident_final=100.0% quality_rc=0 --- GSM8K-200 + HumanEval-164 (greedy, thinking off, sandboxed): DeepSeek V4.1 Flash GSM8K first 200: 198/200 = 99.0%  (truncated 0, errors 0, 116s) DeepSeek V4.1 Flash HumanEval 164: 161/164 = 98.2%  (truncated 0, errors 0, 67s)  qneedles_100k={"kind": "summary", "words": 32000, "hits": 4, "of": 5, "think_style": "none"}  qneedles_400k={"kind": "summary", "words": 127000, "hits": 5, "of": 5, "think_style": "none"}  qneedles_100k-2k={"kind": "summary", "words": 32000, "hits": 4, "of": 5, "think_style": "none"}  fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=74 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0  home_free=893G
+2026-12-20T04:12:00-08:00 arm N2 rc=0
+2026-12-20T04:12:01-08:00 arm V2 vllm QUALITY=1
+2026-12-20T04:12:01-08:00 begin V2 vllm [QUALITY=1 WW_IMAGE=white-whale:3688164]; gpu1/2 apps: [] home_free=893G xid=0
