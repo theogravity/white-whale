@@ -6,7 +6,7 @@ Written before GPU time; not run. Raw data: `benchmarks/results/agents/interleav
 
 - **Question:** does slicing prompt chunks around decode rounds raise per-client decode and aggregate tok/s on
   planning C3 at T = 1, without changing outputs, and what does it cost in TTFT?
-- **Image:** `white-whale:<sha>` built from this branch (`LATEST` not set); one image for every step. The round-2
+- **Image:** `white-whale:3b7f12b` (built from `3b7f12b`, `LATEST` not set); one image for every step. Later commits change only records. The round-2
   levers stay at their defaults (off) except in the GPU test's third arm.
 - **All three flags are runtime-switchable:** one boot, arms flip through `/admin/flags` (`warm_bracket.py flip`).
 
@@ -107,7 +107,7 @@ From the worktree, after G's prerequisites (the image built, production may keep
 ```bash
 cd /home/theo/src/ww-interleave
 R=benchmarks/results/agents/interleave-revival-20261219
-WW_IMAGE=white-whale:<sha> nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
+WW_IMAGE=white-whale:3b7f12b nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
 ```
 
 - No arguments run G W I P T; single steps: `session.sh G`, `session.sh W I` (I, P and T need W in the same run).
