@@ -196,3 +196,38 @@ Expected timeline (estimates; NAB2 basis):
   the output. The plan sequence decides the arithmetic ("a restore is identical to cold prefill only where the whole
   sequence of these plans is", `plan_step`), so this needs its own identity study. It would also change which
   prefixes are stored.
+
+## 7. Results (2026-12-20)
+
+### 7.1 Session 1: mode 1
+
+Image `white-whale:4e73b4d`, 08:28–08:58 PST; [report](../../benchmarks/reports/prompt-route-host-path-20261220.md). Identity holds; cold TTFT flat (60k −0.7 / −0.4 %,
+196k −0.3 / −0.1 %, 505k +0.4 % against C2); warm c1 flat.
+
+Captures, per-layer medians in ms after `route_topk` on GPU 0 ([`NC-segments.txt`](../../benchmarks/results/agents/prompt-route-host-path-20261220/analysis/NC-segments.txt),
+[`NX-segments.txt`](../../benchmarks/results/agents/prompt-route-host-path-20261220/analysis/NX-segments.txt), the
+NVTX split from `analysis/nvtx_worker.py`):
+
+| Event | NC (control) | NX (mode 1) |
+|---|---:|---:|
+| Routes on the host | 0.30 | 0.33 |
+| CPU from the routes to the first capacity query | 0.54 | 0.03 |
+| Worker spawned (`ep_groups` on the engine thread) | 1.08 | 0.47 |
+| GPU 0's hot group launched | 1.18 | 0.72 |
+| Peer hot group launched | 1.49 | 1.40 |
+| Peer hot kernel starts | 1.50 | 1.41 |
+| Spawn → hot group, engine thread | 0.08 | 0.22 |
+| Spawn → hot group, worker thread | 0.37 | 0.87 |
+
+- §1 holds on production: the peer's hot kernel starts as soon as it is launched (1.50 vs 1.49 ms), so the host is
+  the floor.
+- Mode 1 removed the 0.54 ms on the engine thread as designed, and GPU 0 launched 0.46 ms earlier. GPU 0 is not
+  critical.
+- The peer gained only 0.09 ms. The worker is a new thread per layer: it needs 0.37 ms from its spawn to its hot group
+  for work the engine thread does in 0.08 ms. With the decode added it needed 0.87 ms, for 0.22 ms on the engine
+  thread. A fresh thread runs that work 3–4× slower (likely a cold core and cold caches; not measured further).
+- Next variant: `WW_ROUTE_SPLIT=2` decodes both lists on the warm engine thread, the peer's before the spawn. Estimate:
+  the peer's list at ~0.66 ms, its hot group at ~1.0 ms (−0.45 ms per layer, about −1 % cold TTFT). Measured in
+  session 2 ([plan §7](../../benchmarks/harness/plans/prompt-route-host-path.md#7-second-session-ww_route_split2-amendment-2026-12-20-before-its-gpu-time)).
+- A persistent worker thread would remove the remaining 0.29 ms of start-up per layer (spawn → hot 0.37 against
+  0.08 ms). Not built.

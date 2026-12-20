@@ -64,4 +64,4 @@ for step in "$@"; do
     case $summ in *DIFFER*) log "$label: identity gate failed: stop"; exit 5 ;; esac
 done
 log "session end xid $(xid_count)"
-python3 "$D/table.py" "$OUT" C1 X C2 PV > "$OUT/table.md" 2>&1
+python3 "$D/table.py" "$OUT" ${TABLE_LABELS:-C1 X C2 PV} > "$OUT/table.md" 2>&1

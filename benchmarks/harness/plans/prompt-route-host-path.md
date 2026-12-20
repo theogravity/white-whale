@@ -107,3 +107,20 @@ boot ~8 min.
 - A failed G, a new Xid, a fatal server-log line, a flag mismatch, a hash mismatch or a verify mismatch stops the
   session (`session.sh` exits on the first failed step; the restore trap runs).
 - Do not re-run an arm to chase a better number. A second sample is a new plan entry.
+
+## 7. Second session: `WW_ROUTE_SPLIT=2` (amendment 2026-12-20, before its GPU time)
+
+Session 1 (image `white-whale:4e73b4d`, 08:28–08:58) found mode 1 flat. Its captures showed why: the per-layer worker
+thread took 0.87 ms from its spawn to its hot group against 0.22 ms for the same decode and `group_lists` on the
+engine thread, so the peer's hot launch moved only 0.09 ms ([note §7](../../../docs/notes/prompt-route-host-path-2026-12-20.md#7-results-2026-12-20)).
+Mode 2 decodes both lists on the engine thread, the peer's before the worker starts.
+
+- **Image:** `white-whale:b96a8a1` (`LATEST` not set), branch head after the mode-2 commit; full suites first.
+- **Steps:** `G C1 X2:WW_ROUTE_SPLIT=2,BIG=1 C2:BIG=1 PV2:WW_ROUTE_SPLIT=verify,PLAN_ONLY=1 NC2:NSYS=1
+  NX2:WW_ROUTE_SPLIT=2,NSYS=1`, output in `bracket2/`. G now runs 0 / 1 / 2 / verify / 0. `verify` is mode 2 plus the
+  comparison since this commit (PV in session 1 compared mode 1's lists).
+- **No warm decode arm:** session 1's W (mode 1) was flat and decode cannot reach either mode (prompt layers of at
+  least 128 rows only). That is the proportionate-testing rule.
+- Gates and verdict rule as in sections 2 and 3, for X2 against its neighbours C1 and C2 of this session.
+- **Command:** `WW_BENCH_OUT=$R/bracket2 TABLE_LABELS="C1 X2 C2 PV2" WW_IMAGE=white-whale:b96a8a1 session.sh <steps>`.
+- **Budget:** ~35 min (G ~3, three cold arms ~8, PV2 ~8, two captures ~4, restore).
