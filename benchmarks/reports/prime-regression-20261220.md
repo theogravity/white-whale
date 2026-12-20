@@ -110,3 +110,61 @@ Merge `experiment/prime-regression` and roll `white-whale:2b0892a` once:
 - the comparison's essay phase is re-run.
 
 Not applied tonight.
+
+## 7. Addendum 2026-12-20 08:00 – 08:27 PST: qualification against production
+
+Requested by the coordinator before a promotion. Raw data:
+[results/agents/prime-regression-20261220/qual/](../results/agents/prime-regression-20261220/qual/) (`qual.sh`,
+`bracket-P`, `bracket-G`). One `warm_bracket.sh` boot per image:
+
+- `PRIME=cold`, `HOLD=1`, phases `c6,c1,25k,plan1`, arms `C C`;
+- harness settings (`production.env` + pins, `WW_PREFIX_TURN_STEPS=0`);
+- during the hold, the comparison's 400k essays fixture (`long_ctx.sh WORDS=127000 WAVES=2`, `SERVER=external`; its
+  prime is pass 1).
+
+Xid 0 → 0, no fatal line, every hash identical.
+
+| Measurement | `3688164` (P) | `2b0892a` (G) |
+|---|---:|---:|
+| Prime (six-client 404k, first after boot) | 160.7 s | 160.5 s |
+| Coding prime (C6 404k, cold) | 182.7 s | 182.6 s |
+| **Essays' cold prime (pass 1)** | **226.7 s** | **159.4 s** |
+| Essays decode, waves 1 / 2 (tok/s) | 326.4 / 310.3 | 327.8 / 313.0 |
+| C1 step (ms), two arms | 17.57 / 17.62 | 17.46 / 17.50 |
+| C6 step (ms) | 38.83 / 40.28 | 38.53 / 38.63 |
+| 25k (tok/s) | 883.7 / 865.1 | 881.6 / 884.5 |
+| plan1 (tok/s) | 189.14 / 189.74 | 189.14 / 189.49 |
+| Hashes: prime, C6 18/18, C1 3/3, 25k 2/2, plan1 | ok | ok |
+| plan1 output hashes | `621a01bf3ed2`, `dd2b3c97a903` | the same |
+| Scratch retries, whole boot | 4,710 | 67 |
+| Lowest free MiB in decode phases, GPU 1 / GPU 2 | 1,546 / 1,576 | 1,520 / 1,448 |
+
+- **Decode and planning:** flat, inside the controls' spread (G's spread ≤ 0.33 %).
+- **plan1 identity:** the plan1 hashes equal the pack-1214 session's plan1 references
+  (`session-pack-1214-20261214/*/plan1.jsonl`). `61da3309f2d4` is the digest of the whole planning set, which this
+  phase does not produce.
+- **VRAM:** the lowest decode-phase reading is G's single 25k sample on GPU 2 (1,448 MiB; its other sample 1,630).
+  The fix acts only inside diet chunks; the difference is sampler spread, and every reading is above the 1.4 GiB
+  decode target.
+- **Not as expected:** under the harness settings the first prime on production did not fall into the storm
+  (160.7 s). It ran with production's own flags in section 2 (224–227 s). The essays' cold prime later on the same
+  boot did fall into it (226.7 s, as in the comparison: 227.1 s). So the trap depends on the boot settings or the
+  memory state, not on being the first prompt. Not isolated; the fix removes it in both cases.
+
+**GPU identity (09:40 – 09:45 PST, `gputest.sh`):** `cuda_prompt_sync_diet_matches` passed in both runs. It compares
+sync diet off / on / off: tokens and KV + DSpark snapshots at 4 checkpoints.
+
+| Run | Settings | Time | Pool allocations, on arm |
+|---|---|---:|---:|
+| a | `production.env` | 83.5 s | 12 |
+| b | `WW_MOE_HEADROOM_MIB=24000` | 104.8 s | 22 |
+
+- Run b puts every diet-chunk capacity check under the headroom, so it takes the keep-pool branch. The test does not
+  print `prompt_sync_diet_pool_kept`.
+- Both ran with the 336-expert test plan of session owner-chain-fusion and no hot pin (`cold-test-plan.json`). The
+  production plan pins 61 GiB of cold experts, over `tools/ww_build.sh`'s 32 GiB test cap: a first attempt with it
+  crawled under the memory cap and was stopped after 23 min.
+- Xid 0 → 0.
+
+**Verdict:** identical outputs everywhere, no regression beyond noise, the prime and single-prompt gains held.
+Promoted (section 8).

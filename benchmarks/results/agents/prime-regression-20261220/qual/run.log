@@ -1,0 +1,18 @@
+2026-12-20T07:51:55-08:00 qual start pid 3563565 xid 0 cpu_cap_uW 225000000 head f18a3176
+2026-12-20T07:52:04-08:00 gpu test a rc=1  xid=0
+2026-12-20T07:52:04-08:00 gpu test b rc=1  xid=0
+2026-12-20T07:52:04-08:00 bracket P white-whale:3688164 start
+2026-12-20T08:05:19-08:00 bracket P holding; essays
+2026-12-20T08:09:41-08:00 essays P: essays-P prime=226.7402600700152s decode=326.4 310.3  request_errors=0 xids=0
+2026-12-20T08:09:57-08:00 bracket P rc=0 xid=0
+2026-12-20T08:09:57-08:00 bracket G white-whale:2b0892a start
+2026-12-20T08:23:12-08:00 bracket G holding; essays
+2026-12-20T08:26:27-08:00 essays G: essays-G prime=159.3755937120004s decode=327.8 313.0  request_errors=0 xids=0
+2026-12-20T08:26:37-08:00 bracket G rc=0 xid=0
+2026-12-20T08:26:37-08:00 qual done; Xid 0 (start 0)
+2026-12-20T08:59:33-08:00 gpu test a rc=0  xid=0
+2026-12-20T08:59:33-08:00 gpu test b rc=0  xid=0
+2026-12-20T09:13:40-08:00 gpu test a rc=101 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1183 filtered out; finished in 2.47s  xid=0
+2026-12-20T09:13:53-08:00 gpu test b rc=101 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1183 filtered out; finished in 2.49s  xid=0
+2026-12-20T09:42:25-08:00 gpu test a rc=0 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1183 filtered out; finished in 83.54s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s  xid=0
+2026-12-20T09:44:40-08:00 gpu test b rc=0 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1183 filtered out; finished in 104.83s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s  xid=0
