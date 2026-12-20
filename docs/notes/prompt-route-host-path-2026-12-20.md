@@ -1,5 +1,5 @@
 <!-- status: open
-conclusion: Design study 2026-12-20, CPU phase. Per wide prompt layer the host takes 1.17 ms from the routes reaching it to the peer's hot launch (NAB2, 184 layers); 0.57 ms of it is building, sorting and splitting all 73,728 routes on the engine thread. Built (runtime, default off): WW_ROUTE_SPLIT, per-device route decode straight from the read-back, the peer's on its worker thread; same lists by construction, verify mode. Estimate -0.5 ms per layer on the peer, about -1 % cold TTFT at every size. Found: the 60k-only gap against vLLM is per-request step structure (decoder passes at the store points, the tail step), not the per-layer route path. GPU bracket pending.
+conclusion: Design study 2026-12-20, CPU phase. Per wide prompt layer the host takes 1.17 ms from the routes reaching it to the peer's hot launch (NAB2, 184 layers); 0.57 ms of it is building, sorting and splitting all 73,728 routes on the engine thread. Built (runtime, default off): WW_ROUTE_SPLIT, per-device route decode straight from the read-back, the peer's on its worker thread, into buffers the device cache keeps; same lists by construction, verify mode. CPU bench: the peer's list ready after 0.17 instead of 0.50 ms. Estimate -0.35 to -0.4 ms per layer on the peer, about -1 % cold TTFT at every size (at the noise edge). Found: the 60k-only gap against vLLM is per-request step structure (decoder passes at the store points, the tail step), not the per-layer route path. GPU bracket pending.
 link: ../../benchmarks/harness/plans/prompt-route-host-path.md
 -->
 # Prompt route host path (2026-12-20)
@@ -101,14 +101,14 @@ Estimate of the per-request part (decoder steps × 80 ms + tail 97 ms), against 
 | (b) Overlap the two devices' descriptor builds | — | 0 | Already done: `WW_PROMPT_THREADS=1` builds and launches the peer's groups on a worker thread |
 | (c) Descriptor templates with counts patched | part of `group_lists` | ≤ 0.1 ms | `group_lists` of the first slice takes ~0.1 ms; most of its work is per row, so a template saves little |
 | (d) Hot group before the cold descriptor work | the cold list writes | ~0 | The cold rows are written in the same pass; `WW_HOT_BEFORE_COLD` already orders the launches |
-| **(e) Per-device decode from the read-back** (built) | the 0.57 ms build, sort and split of all routes; the plan's count pass | ~0.5 ms | Small: host code only, the same lists by construction, CPU-testable |
+| **(e) Per-device decode from the read-back** (built) | the 0.57 ms build, sort and split of all routes; the plan's count pass | ~0.35–0.4 ms | Small: host code only, the same lists by construction, CPU-testable |
 
 ## 4. Built: `WW_ROUTE_SPLIT`
 
 | Value | What the host does after the read-back |
 |---|---|
 | `0` (default) | today: `routes_from_gpu` builds all 73,728 routes, counting-sorts them by expert, assigns ranks; the partition copies them into the two devices' lists; the plan counts the peer's again |
-| `1` | `route_counts` (one pass: routes per expert, the same checks). The sizes and the distinct experts per device come from the counts. The worker thread decodes the peer's list from the read-back (`side_routes`) and launches; the engine thread decodes GPU 0's in parallel |
+| `1` | `route_counts` (one pass: routes per expert, the same checks). The sizes and the distinct experts per device come from the counts. The worker thread decodes the peer's list from the read-back (`side_routes_into`) and launches; the engine thread decodes GPU 0's in parallel. Each device keeps its list buffers across layers (`DeviceCache::route_split_buf`) |
 | `verify` | `1`, then both lists are also built today's way and compared field by field (weights by bits). `/metrics` `route_split_verified` / `route_split_mismatches`; a difference is logged |
 
 - Applies on the GPU-router branch of the threaded full-slot prompt path with whole-layer groups. That is every wide
@@ -124,7 +124,12 @@ Estimate of the per-request part (decoder steps × 80 ms + tail 97 ms), against 
   picks in pick order. This is the same stable counting sort restricted to one side.
 - **Ranks.** `order_routes` gives a route the count of its token's earlier routes in expert-major order. That is the
   number of the token's experts with a smaller id, plus earlier picks of the same expert (a repeat). `side_routes`
-  computes exactly that from the token's row.
+  computes exactly that from the token's row, pairwise.
+- **Two passes.** The decode first compacts this side's picks in token order without a branch (the side test is a
+  coin flip per pick), then scatters them by expert. The scatter visits them in token order, as above.
+- **Read-back changed since the counts.** Impossible here (§ "Reads of the read-back"); the decode still checks it:
+  more picks than counted stop before the buffer end, and every expert's range must be filled exactly, else it
+  panics instead of returning a partly written list.
 - **Weights.** The same f32 from the read-back.
 - **Capacity.** `Placement::prepare_for` and `can_reuse_capacity_for` take the row count and the distinct experts
   from the counts. They are the bodies of `prepare` / `can_reuse_capacity`, which now call them with the same values
@@ -136,20 +141,40 @@ Estimate of the per-request part (decoder steps × 80 ms + tail 97 ms), against 
 - **Unchanged:** `group_lists`, the slices (`WW_PROMPT_GROUPS`), the uploads, the kernels, the reduce metadata (built
   from the peer's list after the join, as today).
 
-### 4.2 Expected timeline (estimates, NAB2 basis)
+### 4.2 CPU cost (bench) and expected timeline
+
+`route_host_bench` (one 12,288-row layer, 384 experts, medians of 40; run in the build wrapper's scope beside a GPU
+session, so absolute times vary 2–3× between runs; compare within a run):
+
+| Step | Today (ms) | `WW_ROUTE_SPLIT=1` (ms) |
+|---|---:|---:|
+| `routes_from_gpu` (both devices) | 0.249 | — |
+| Partition by device | 0.149 | — |
+| The plan's peer count | 0.101 | — |
+| `route_counts` | — | 0.021 |
+| One device's list (each thread, in parallel) | — | 0.146 |
+| **The peer's list exists after** | **0.50** | **0.17** |
+| `group_lists` of one device's whole list (unchanged) | 0.125 | 0.125 |
+
+- A standalone micro-benchmark of the decode loop picked the two-pass form: a direct scatter with a branch per pick
+  took 0.30 ms per side, the branch-free compaction plus scatter 0.13 ms.
+- The first versions allocated the list per layer: 0.45 ms per side, mostly page faults of the fresh 1.2 MB list.
+  Today's path pays the same (four vectors of 1.2–2.4 MB per layer); NAB2's 0.57 ms segment includes them.
+
+Expected timeline (estimates; NAB2 basis):
 
 | Event, ms after the routes reach the host | Today | `WW_ROUTE_SPLIT=1` |
 |---|---:|---:|
-| Route counts / full decode, sort, split | 0.57 | counts only (bench §5) |
+| Route decode, sort, split, count | 0.57 | ~0.05 (counts) |
 | Capacity queries, staging, spawn | 0.29 | 0.29 |
-| Peer list decode on the worker | — | one side (bench §5) |
-| Peer hot launch | 1.17 | ~0.6 |
+| Peer list decode on the worker | — | ~0.15 |
+| Peer hot launch | 1.17 | ~0.8 |
 
-- The peer's first expert kernel would move ~0.5 ms earlier per layer, while the push still ends first (0.65 ms
-  after the top-k). Over 20 layers: ~10 ms per ~0.84 s chunk, about −1 % cold TTFT at every size. This is an
+- The peer's first expert kernel would move ~0.35–0.4 ms earlier per layer, while the push still ends first (0.65 ms
+  after the top-k). Over 20 layers: 7–8 ms per ~0.84 s chunk, about −1 % cold TTFT at every size. This is an
   estimate.
-- The gain is at the edge of the ~1 % noise band. The per-layer capture of the plan (step N) checks the mechanism
-  even if the timed arms cannot separate it.
+- The gain is at the edge of the ~1 % noise band. The captures of the plan (NC / NX) check the mechanism even if the
+  timed arms cannot separate it.
 
 ## 5. Tests
 
@@ -157,6 +182,7 @@ Estimate of the per-request part (decoder steps × 80 ms + tail 97 ms), against 
 |---|---|---|
 | `route_split_tests::side_lists_equal_the_partitioned_routes` | CPU | 1–12,288 tokens, with and without repeated experts in a token, six side tables, three seeds: `side_routes` equals `routes_from_gpu` + partition field by field (weights by bits, incl. −0 and a NaN payload); the distinct experts from the counts equal those from the list |
 | `route_split_tests::counts_reject_what_the_full_decode_rejects` | CPU | the shape check and the same error text for an expert id out of range |
+| `route_split_tests::a_read_back_that_changed_since_the_counts_panics` | CPU | a read-back that no longer matches its counts panics instead of returning a partly written list |
 | `owner_window::tests::route_split_parse_is_strict`, `runtime_flags::tests::route_split_switches_at_runtime` (+ the registry's value list) | CPU | parse; `/admin/flags` boundary, reset, refusal |
 | `route_host_bench::route_host_path_timing` | CPU, ignored | the host step times of one 12,288-row layer, today's path and the split |
 | `batch::tests::cuda_route_split_matches` | GPU, ignored | production settings; modes 0 / 1 / verify / 0 after a discarded pass: peer x landing, h and x digests at every fused boundary, greedy tokens, KV + DSpark snapshots; split and verify counters; 0 mismatches |
