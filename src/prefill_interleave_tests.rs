@@ -368,18 +368,20 @@ fn the_delay_cap_is_per_chunk() {
     assert_eq!(zero[0].chunks, cold_chunks(30_000));
 }
 
-/// Session F's setting (ROWS 1024, cap 250 ms) at C3: with a per-chunk cap
-/// every eligible chunk pauses; the overshoot per chunk is at most one round.
+/// Session F's setting (ROWS 1024) at C3 with a per-chunk cap: every
+/// eligible chunk pauses, until its own cap; the next chunk starts afresh.
+/// (240 ms = between nine and ten 25 ms rounds, robust to float rounding.)
 #[test]
-fn a_full_chunk_fits_the_default_cap_at_rows_1024() {
-    let (on, engine) = mixed(true, 1024, DEFAULT_MAX_DELAY_MS, 98_304, 2);
+fn a_full_chunk_pauses_until_its_own_cap_at_rows_1024() {
+    let (on, engine) = mixed(true, 1024, 240, 98_304, 2);
     assert_eq!(engine.counts.chunks, engine.counts.eligible_chunks);
     assert_eq!(engine.counts.fallback_whole_chunks, 0);
-    // 250 ms / 25 ms per round: ten pauses, then the rest of a full chunk runs whole.
+    // Ten pauses (at 0, 25, ..., 225 ms of delay), then the rest of a full chunk runs whole.
     let full = cold_chunks(98_304).iter().filter(|&&(_, n)| n == CHUNK).count();
     assert!(full >= 7);
     assert_eq!(engine.counts.fallback_finished_early as usize, full);
-    assert!(on[0].stats.delay <= Duration::from_millis((DEFAULT_MAX_DELAY_MS + DECODE_MS as u64) * 8));
+    assert!(engine.counts.yielded_decode_steps as usize >= 10 * full);
+    assert!(on[0].stats.delay <= Duration::from_millis((240 + DECODE_MS as u64) * 8));
 }
 
 /// Image chunks never pause (their routing mask is per chunk): a counted

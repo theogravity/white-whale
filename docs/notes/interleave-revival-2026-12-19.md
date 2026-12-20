@@ -140,7 +140,7 @@ The GPU test's third arm runs the interleave with all four levers on against the
 
 The fallback rate is now `fallback_whole_chunks / eligible_chunks`
 ([API.md](../../API.md), `prefill_interleave`). On session F's settings the fake engine pauses every eligible chunk
-(test `a_full_chunk_fits_the_default_cap_at_rows_1024`). Two turn tails slice in the same steps
+(test `a_full_chunk_pauses_until_its_own_cap_at_rows_1024`). Two turn tails slice in the same steps
 (`two_short_prompts_slice_in_the_same_step`).
 
 ## 6. Expected effect (model, not measured)
