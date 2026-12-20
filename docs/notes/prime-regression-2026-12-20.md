@@ -130,3 +130,30 @@ Rejected from the data:
 [benchmarks/harness/plans/prime-regression-20261220.md](../../benchmarks/harness/plans/prime-regression-20261220.md).
 Every arm needs its own cold boot: the trap needs the post-boot pool state, and a runtime flip after one prime
 measures the second-wave regime.
+
+## 7. Update 2026-12-20: N2 and GPU step A
+
+- **N2 repeats N1** (session cmp-20261220, same image): prime 227.2 s; 4,395 pooled-scratch retries in the prime,
+  all `evicted 0 slots`.
+- **Step A** (session prime-regression-20261220, `white-whale:3688164`, one cold boot per arm, the comparison's boot
+  settings; [raw table](../../benchmarks/results/agents/prime-regression-20261220/table-A.md)):
+
+| Arm | Levers off | Prime wall (s) | Retries | Pool allocations | Min free MiB GPU 1 |
+|---|---|---:|---:|---:|---:|
+| C1 / C2 / C3 | none (production) | 224.2 / 226.7 / 224.5 | 4,330–4,481 | 65,845–73,099 | 8–22 |
+| OFF | all five | 181.3 | 7 | — | 556 |
+| nSD | `WW_PROMPT_SYNC_DIET` | 169.7 | 249 | — | 70 |
+| nFC | `WW_PROMPT_FUSE_CHAIN` | 169.4 | 4 | 1,014 | 1,466 |
+| nRS | `WW_ROUTE_READ_SM` | 226.0 | 4,275 | 66,451 | 34 |
+| nHB | `WW_HOT_BEFORE_COLD` | 230.4 | 4,507 | 73,188 | 56 |
+| nXP | `WW_X_PUSH_EARLY` | 226.1 | 4,394 | 68,113 | 8 |
+
+- Every arm: prime hashes = `PRIME_REF`, no fatal line, Xid 0 → 0.
+- **Verdict:**
+  - The culprit is the pair sync diet + fusion. Either lever off removes the storm, and the prime then runs 6.5 %
+    faster than all five off (169.5 against 181.3 s).
+  - `WW_ROUTE_READ_SM`, `WW_HOT_BEFORE_COLD` and `WW_X_PUSH_EARLY` play no part.
+  - H1 holds in the narrowed form: fusion adds the working set, and sync diet's run-ahead makes the retries recur. H2
+    (a threshold any lever can cross) is rejected for this fixture.
+- The fix (section 5, F2) is built on `experiment/prime-regression`. It acts inside sync-diet chunks; measured in
+  step B.
