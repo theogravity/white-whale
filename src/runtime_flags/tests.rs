@@ -321,6 +321,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_PREFIX_CHECKSUM", &["sha256", "blake3", "xxh3"]),
         ("WW_AGENT_TEXT_CACHE_MIB", &["1", "32", "128", "1024"]),
         ("WW_ROUTE_READ_SM", &["0", "1", "verify"]),
+        ("WW_X_PUSH_EARLY", &["0", "1", "2"]),
         ("WW_WOB_SLICES", &["1", "2", "4", "8"]),
         ("WW_COLLECT_SLICES", &["1", "2", "4", "8"]),
         ("WW_ENGRAM_RETURN_SLICES", &["1", "2", "4", "8"]),
@@ -1838,4 +1839,29 @@ fn owner_window_and_slice_flags_switch_at_runtime() {
         (ROUTE_READ_SM.get(), HOT_BEFORE_COLD.get(), ENGRAM_RETURN_SLICES.get()),
         (None, None, None)
     );
+}
+
+/// `WW_X_PUSH_EARLY` (src/owner_window.rs): a runtime value reaches the per-layer reader at the boundary with the
+/// boot reader's parse, "" = off, a reset returns to the boot value, a bad value is refused.
+#[test]
+fn x_push_early_switches_at_runtime() {
+    use crate::owner_window::x_push_early;
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    let boot = x_push_early();
+    for bad in ["3", "on", " 2"] {
+        let err = s.parse(&set(&[("WW_X_PUSH_EARLY", bad)])).unwrap_err();
+        assert!(err.contains("invalid"), "{bad:?}: {err}");
+    }
+    let Change::Set(c) = s.parse(&set(&[("WW_X_PUSH_EARLY", "2")])).unwrap() else { unreachable!() };
+    assert_eq!(x_push_early(), boot, "queued until the boundary");
+    assert!(matches!(s.adopt(Change::Set(c), true), Outcome::Applied { .. }), "not idle-only");
+    assert_eq!(x_push_early(), 2);
+    assert!(matches!(adopt_global(&[("WW_X_PUSH_EARLY", "1")], false), Outcome::Applied { .. }));
+    assert_eq!(x_push_early(), 1);
+    assert!(matches!(adopt_global(&[("WW_X_PUSH_EARLY", "")], false), Outcome::Applied { .. }));
+    assert_eq!(x_push_early(), 0);
+    assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(x_push_early(), boot);
+    assert_eq!(X_PUSH_EARLY.get(), None);
 }

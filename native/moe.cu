@@ -3180,6 +3180,11 @@ struct PeerEvents {
     // also held back the primary's null stream until it finished.
     cudaStream_t x_stream = nullptr;
     cudaEvent_t x_src_ready = nullptr, x_free = nullptr, x_staged = nullptr;
+    // `WW_X_PUSH_EARLY=2` (`ds_moe_peer_stage_chain`): `x_reads_done` is recorded on the peer's legacy stream by
+    // `ds_moe_peer_end` of a link use whose x staging asked for it (`x_reads_track`), after every reader of
+    // `x_early` in that use; `x_reads_valid` until any other x staging, growth or release of `x_early`.
+    cudaEvent_t x_reads_done = nullptr;
+    bool x_reads_track = false, x_reads_valid = false;
     // `WW_COLLECT_SLICES=n`: the peer reduces its sums in n token slices
     // (event per slice), the transfer stream copies each slice as soon as it
     // is reduced, and the primary finishes each slice as soon as it lands.
@@ -3619,6 +3624,7 @@ extern "C" void ds_moe_peer_free(PeerEvents *p) {
         for (auto &e : p->reduced) if (e) cudaEventDestroy(e);
         if (p->x_free) cudaEventDestroy(p->x_free);
         if (p->x_staged) cudaEventDestroy(p->x_staged);
+        if (p->x_reads_done) cudaEventDestroy(p->x_reads_done);
         if (p->x_early) cudaFree(p->x_early);
         if (p->staging) cudaFree(p->staging);
         if (p->routes) cudaFree(p->routes);
@@ -3669,6 +3675,7 @@ extern "C" int ds_moe_peer_release(PeerEvents *p, size_t floor, size_t *released
     if (big(p->x_early, p->x_early_capacity, 1)) {
         p->x_early_src = nullptr;  // no early copy survives its buffer
         p->x_early_bytes = 0;
+        p->x_reads_valid = false;
     }
     if (int rc = release(p->peer, p->staging, p->capacity, sizeof(float))) return rc;
     if (int rc = release(p->peer, p->routes, p->routes_capacity, sizeof(float))) return rc;
@@ -3684,7 +3691,12 @@ extern "C" int ds_moe_peer_prepare(PeerEvents *p, int kind, const void *half, si
     if (!p || !needed) return int(cudaErrorInvalidValue);
     switch (kind) {
     case 0: return grow_peer_buffer(p, p->peer, p->routes, p->routes_capacity, count, sizeof(float), needed);
-    case 1: return grow_peer_buffer(p, p->peer, p->x_early, p->x_early_capacity, count, 1, needed);
+    case 1: {
+        void *before = p->x_early;
+        const int rc = grow_peer_buffer(p, p->peer, p->x_early, p->x_early_capacity, count, 1, needed);
+        if (p->x_early != before) p->x_reads_valid = false;  // a new buffer: no recorded reader applies
+        return rc;
+    }
     case 2: return grow_peer_buffer(p, p->peer, p->staging, p->capacity,
                                    stage_head(p, half, count) + rows * H, sizeof(float), needed);
     case 3: return grow_peer_buffer(p, p->peer, p->peer_meta, p->peer_meta_capacity, count, sizeof(int), needed);
@@ -3905,6 +3917,13 @@ extern "C" size_t ds_moe_peer_bytes(const PeerEvents *p) {
 extern "C" int ds_moe_peer_end(PeerEvents *p) {
     auto status = cudaSetDevice(p->peer);
     if (status == cudaSuccess) status = cudaEventRecord(p->done, ds_stream());
+    // `WW_X_PUSH_EARLY=2`: the same stream position marks the last reader of this use's `x_early`.
+    if (status == cudaSuccess && p->x_reads_track) {
+        p->x_reads_track = false;
+        if (!p->x_reads_done) status = cudaEventCreateWithFlags(&p->x_reads_done, cudaEventDisableTiming);
+        if (status == cudaSuccess) status = cudaEventRecord(p->x_reads_done, ds_stream());
+        p->x_reads_valid = status == cudaSuccess;
+    }
     if (status == cudaSuccess) status = cudaSetDevice(p->primary);
     if (status == cudaSuccess) status = cudaStreamWaitEvent(ds_stream(), p->done, 0);
     if (status != cudaSuccess) {
@@ -3927,6 +3946,7 @@ extern "C" int ds_moe_peer_stage_early(PeerEvents *p, const void *input, size_t 
     struct Restore { int dev; ~Restore() { cudaSetDevice(dev); } } restore{p->primary};
     CHECK(cudaSetDevice(p->peer));
     if (p->x_early_capacity < bytes) return int(cudaErrorInvalidValue);
+    p->x_reads_valid = false;  // `WW_X_PUSH_EARLY=2` uses only the event of a chain staging's own link use
     static const bool own_stream = ww_env_bool01("WW_STAGE_STREAM", false);
     if (own_stream) {
         if (!p->x_stream) CHECK(ds_create_stream(&p->x_stream, cudaStreamNonBlocking));
@@ -4017,6 +4037,7 @@ extern "C" int ds_moe_peer_stage_sliced(PeerEvents *p, const void *input, size_t
     struct Restore { int dev; ~Restore() { cudaSetDevice(dev); } } restore{p->primary};
     CHECK(cudaSetDevice(p->peer));
     if (p->x_early_capacity < bytes) return int(cudaErrorInvalidValue);
+    p->x_reads_valid = false;
     if (rows == 0 || bytes % rows != 0) rows = 1;
     const int n = ds_copy_hide_slices(rows, slices);
     const size_t row_bytes = bytes / rows;
@@ -4060,6 +4081,79 @@ extern "C" int ds_moe_peer_stage_sliced(PeerEvents *p, const void *input, size_t
     p->x_early_src = input;
     ds_copy_hide_add(0, 1);
     ds_copy_hide_add(1, unsigned(n));
+    return 0;
+}
+
+// `WW_X_PUSH_EARLY` (src/owner_window.rs, docs/notes/router-early-fp8-push-2026-12-19.md): counters for `/metrics`:
+//   0 x stagings issued per expand slice, 1 their slice copies, 2 of the stagings, those that started after the
+//   previous link use's last `x_early` reader (mode 2) instead of the peer stream's position at issue time.
+static std::atomic<unsigned long long> x_push_early_counts[3];
+extern "C" void ds_x_push_early_counters(unsigned long long *out) {
+    for (int i = 0; i < 3; ++i) out[i] = x_push_early_counts[i].load(std::memory_order_relaxed);
+}
+extern "C" cudaEvent_t ds_chain_slice_event(int device, int k);
+// Row range of expand slice k (native/residual.cu `ds_hc_expand_prepare_chain`): [min(k per, rows),
+// min(k per + per, rows)). CPU test `x_push_early_slices_partition_rows` mirrors it.
+extern "C" void ds_x_push_early_slice(size_t rows, size_t per, int k, size_t *begin, size_t *end) {
+    const size_t a = size_t(k) * per < rows ? size_t(k) * per : rows;
+    *begin = a;
+    *end = a + per < rows ? a + per : rows;
+}
+// `WW_X_PUSH_EARLY=1|2`: the early x staging of a prompt layer whose FFN input came from the sliced fused expand
+// (`WW_PROMPT_FUSE_CHAIN`). Same buffer, bytes, stream and events as `ds_moe_peer_stage_early` under
+// `WW_STAGE_STREAM=1`, but the copy is cut at the expand's token slices and slice k waits only for the event the
+// expand recorded after writing slice k's FP16 rows (`ds_chain_slice_event`), instead of one `x_src_ready` after the
+// whole expand. So the first slices cross the link while the owner still waits for the last `wo_b` result slice.
+//   x_stream waits for the earlier readers of `x_early`: mode 1 `x_free` recorded now on the peer's legacy stream (as
+//     today); mode 2 the previous link use's `x_reads_done` when it is valid (else `x_free` as mode 1), so the copy
+//     does not also wait for the peer's own `wo_b` work queued since;
+//   slice k (row order): wait event k (owner device), copy rows [k per, k per + per) of the FP16 activation;
+//   x_staged after the last slice; the peer's legacy stream waits for it (its expert groups gather arbitrary rows).
+// The caller passes the slice count and rows the expand reported; `bytes` must be `rows` whole rows.
+// Returns -2 with nothing enqueued on a shape it refuses (or a missing event); the caller then stages the unsliced
+// way. Any other nonzero value is a CUDA error.
+extern "C" int ds_moe_peer_stage_chain(PeerEvents *p, const void *input, size_t bytes, size_t rows, int ns,
+                                        size_t per, int mode) {
+    if (!p || !input || rows == 0 || bytes % rows != 0 || ns < 1 || ns > 8 || per == 0 ||
+        size_t(ns) * per < rows || (mode != 1 && mode != 2) || p->x_early_capacity < bytes)
+        return -2;
+    for (int k = 0; k < ns; ++k)
+        if (!ds_chain_slice_event(p->primary, k)) return -2;
+    struct Restore { int dev; ~Restore() { cudaSetDevice(dev); } } restore{p->primary};
+    CHECK(cudaSetDevice(p->peer));
+    const size_t row_bytes = bytes / rows;
+    if (!p->x_stream) CHECK(ds_create_stream(&p->x_stream, cudaStreamNonBlocking));
+    if (!p->x_free) CHECK(cudaEventCreateWithFlags(&p->x_free, cudaEventDisableTiming));
+    if (!p->x_staged) CHECK(cudaEventCreateWithFlags(&p->x_staged, cudaEventDisableTiming));
+    const bool early_free = mode == 2 && p->x_reads_valid && p->x_reads_done;
+    p->x_reads_valid = false;
+    if (early_free) {
+        CHECK(cudaStreamWaitEvent(p->x_stream, p->x_reads_done, 0));
+    } else {
+        CHECK(cudaEventRecord(p->x_free, ds_stream()));
+        CHECK(cudaStreamWaitEvent(p->x_stream, p->x_free, 0));
+    }
+    UnjoinedTransfer transfer{p->x_stream};
+    int copies = 0;
+    for (int k = 0; k < ns; ++k) {
+        size_t begin = 0, end = 0;
+        ds_x_push_early_slice(rows, per, k, &begin, &end);
+        if (end <= begin) continue;
+        CHECK(cudaStreamWaitEvent(p->x_stream, ds_chain_slice_event(p->primary, k), 0));
+        CHECK(cudaMemcpyPeerAsync(static_cast<char *>(p->x_early) + begin * row_bytes, p->peer,
+                                  static_cast<const char *>(input) + begin * row_bytes, p->primary,
+                                  (end - begin) * row_bytes, p->x_stream));
+        ++copies;
+    }
+    CHECK(cudaEventRecord(p->x_staged, p->x_stream));
+    CHECK(cudaStreamWaitEvent(ds_stream(), p->x_staged, 0));
+    transfer.joined();
+    p->x_early_bytes = bytes;
+    p->x_early_src = input;
+    if (mode == 2) p->x_reads_track = true;
+    x_push_early_counts[0].fetch_add(1, std::memory_order_relaxed);
+    x_push_early_counts[1].fetch_add(unsigned(copies), std::memory_order_relaxed);
+    if (early_free) x_push_early_counts[2].fetch_add(1, std::memory_order_relaxed);
     return 0;
 }
 
