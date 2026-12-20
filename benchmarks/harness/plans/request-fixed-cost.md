@@ -101,3 +101,10 @@ Part A's arms used a different first prompt line per arm, so their outputs (and 
 total request time spread 6.28–7.21 s across the three 60k controls, too wide to judge. Part A': cold boots LC1 /
 LX / LC2 (one per arm, `LONG=1`), each running the same two prompt sets (`cold1`, `cold2`: 60k with 512 tokens and
 196k with 2,048) on a fresh tier, so every arm generates the same text. ~10 min.
+
+## 8. Amendment (2026-12-20 12:47, before its GPU time): re-qualification of the merged image
+
+Promotion rule: the measured image `9cf33cb` differs from `main` `5f06f3ba` (an always-zero `/metrics` field removed,
+test code), so `white-whale:5f06f3b` is built from the merge and re-qualified: G (`cuda_defer_checkpoint_decoder_matches`,
+four arms) and one cold C / X / C at 60k and 196k (`RC1:WW_DEFER_CHECKPOINT_DECODER=0`, `RX:…=1`,
+`RC2:…=0`; production.env now carries `=1`, so the controls set 0). Gates as §3. Output `requal/`. ~15 min.
