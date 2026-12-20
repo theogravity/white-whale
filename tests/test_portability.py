@@ -132,8 +132,11 @@ class RestoreProduction(unittest.TestCase):
                                          'case "$1 $2" in "ps -aq") case "$*" in *"name=^white-whale$"*) echo id ;; esac ;; esac\n')
             (stub / "docker").chmod(0o755)
             # sandbox: this checkout's tools/ww down against the logging fake docker (first on PATH)
+            # An existing env file: with HOME = t, deploy/.env's own `~/...` WW_ENV_FILE line of a production checkout
+            # would expand to a missing file and stop_production would refuse (exit 3) before stopping anything.
+            (t / "bridge.env").write_text("WW_API_KEY=test\n")
             env = clean_env(t, ww=True, PATH=f"{stub}:{os.environ['PATH']}", CALLS=str(t / "calls"),
-                            WW_BENCH_OUT=str(t / "out"), WW_PROD_REPO=str(REPO))
+                            WW_BENCH_OUT=str(t / "out"), WW_PROD_REPO=str(REPO), WW_ENV_FILE=str(t / "bridge.env"))
             subprocess.run(["bash", "-c", f"source {LIB}; WW_PORT=1 stop_production"], env=env, check=True,
                            capture_output=True)
             calls = (t / "calls").read_text().splitlines()
