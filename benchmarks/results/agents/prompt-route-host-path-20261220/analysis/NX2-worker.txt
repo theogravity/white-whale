@@ -1,0 +1,7 @@
+NX2.sqlite 184 layers; ms
+  engine ep_groups start (spawn)     median  0.452 p10  0.401 p90  0.537
+  worker first CUDA call             median  0.958 p10  0.822 p90  1.205
+  worker ep_hot start                median  1.121 p10  0.955 p90  1.304
+  engine ep_hot start                median  0.989 p10  0.902 p90  1.156
+  worker: spawn -> ep_hot            median  0.656 p10  0.530 p90  0.786
+  engine: spawn -> ep_hot            median  0.531 p10  0.473 p90  0.599

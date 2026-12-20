@@ -1,5 +1,8 @@
 # Prompt route host path: `WW_ROUTE_SPLIT` (plan, 2026-12-20)
 
+> **Status (2026-12-20):** run in two sessions (mode 1, then mode 2 per §7); not shown, not kept
+> ([report](../../reports/prompt-route-host-path-20261220.md)). The text below is unchanged.
+
 Bracket for branch `experiment/prompt-route-host-path` (from `main` `aea8abf9`). Written before GPU time; not run
 yet. Design, the host timeline and the identity argument:
 [prompt-route-host-path note](../../../docs/notes/prompt-route-host-path-2026-12-20.md).

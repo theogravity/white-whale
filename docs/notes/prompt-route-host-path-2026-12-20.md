@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Design study 2026-12-20, CPU phase. Per wide prompt layer the host takes 1.17 ms from the routes reaching it to the peer's hot launch (NAB2, 184 layers); 0.57 ms of it is building, sorting and splitting all 73,728 routes on the engine thread. Built (runtime, default off): WW_ROUTE_SPLIT, per-device route decode straight from the read-back, the peer's on its worker thread, into buffers the device cache keeps; same lists by construction, verify mode. CPU bench: the peer's list ready after 0.17 instead of 0.50 ms. Estimate -0.35 to -0.4 ms per layer on the peer, about -1 % cold TTFT at every size (at the noise edge). Found: the 60k-only gap against vLLM is per-request step structure (decoder passes at the store points, the tail step), not the per-layer route path. GPU bracket pending.
-link: ../../benchmarks/harness/plans/prompt-route-host-path.md
+<!-- status: measured
+conclusion: Measured 2026-12-20 (session prompt-route-host-path, two GPU sessions): WW_ROUTE_SPLIT not shown, not kept. Per wide prompt layer the host took 1.17 ms from the routes to the peer's hot launch, 0.54-0.57 ms of it building, sorting and splitting all 73,728 routes. Mode 1 (decode per device, the peer's on its per-layer worker thread) flat: the fresh worker ran the decode 3-4x slower, the peer gained 0.09 ms. Mode 2 (both lists on the engine thread) moved the peer's first expert kernel 0.31 ms earlier per layer, but the peer is compute-bound: the layer end moved 0.17-0.29 ms (0.4-0.7 % per chunk), flat in the timed arms. Identity holds everywhere (GPU test, hashes, planning 61da3309f2d4, 0 of 3,040 verify mismatches). Found: the 60k-only gap against vLLM is per-request step structure (decoder passes at the prefix store points, the tail step; estimate ~10 % of 60k TTFT vs ~4.5 % at 196k), not the per-layer route path.
+link: ../../benchmarks/reports/prompt-route-host-path-20261220.md
 -->
 # Prompt route host path (2026-12-20)
+
+> **GPU result (2026-12-20, [session report](../../benchmarks/reports/prompt-route-host-path-20261220.md)):** not
+> shown, not kept. Identity holds; both modes flat. Mode 2 moved the peer's experts 0.31 ms earlier per layer, the
+> layer end 0.17–0.29 ms: the peer is compute-bound. [Section 7](#7-results-2026-12-20).
 
 Design study for whoever works on cold-prefill TTFT against vLLM. It covers the host's work in a wide prompt layer
 between the GPU router's read-back and the expert launches, and asks whether it explains the 60k shortfall.
@@ -231,3 +235,22 @@ NVTX split from `analysis/nvtx_worker.py`):
   session 2 ([plan §7](../../benchmarks/harness/plans/prompt-route-host-path.md#7-second-session-ww_route_split2-amendment-2026-12-20-before-its-gpu-time)).
 - A persistent worker thread would remove the remaining 0.29 ms of start-up per layer (spawn → hot 0.37 against
   0.08 ms). Not built.
+
+### 7.2 Session 2: mode 2
+
+Image `white-whale:b96a8a1`, 09:50–10:17 PST; [report §3](../../benchmarks/reports/prompt-route-host-path-20261220.md#3-session-2-ww_route_split2).
+Identity holds; cold TTFT flat (60k +0.7 / +0.4 %, 196k +0.0 / −0.1 %, 505k −0.3 % against C2).
+
+| Event, ms after `route_topk` (medians) | NC2 (control) | NX2 (mode 2) |
+|---|---:|---:|
+| Peer's first expert kernel | 1.49 | 1.18 |
+| Peer MoE end | 12.76 | 12.58 |
+| Layer end (last `finish_peer` slice) | 16.85 | 16.55 |
+| Peer expert busy | 10.47 | 10.43 |
+
+- The mechanism of §4 holds: −0.31 ms on the peer's start. The estimate of §4.2 assumed the peer's start moves the
+  layer end one for one. It does not: the peer is compute-bound for 10.4 ms of an ~11 ms span, and its end moved
+  0.18 ms. The layer end moved 0.17 ms (mean) to 0.29 ms (median), 0.4–0.7 % per chunk.
+- So the host route path is no longer worth more than ~1 %. Reopen only together with a lever that shortens the
+  peer's expert phase itself (the expert split between the GPUs, the cold uploads it waits for).
+- The 60k gap: §2. Its levers are per-request (store points, the tail step), not per layer.
