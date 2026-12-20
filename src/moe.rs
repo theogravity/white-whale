@@ -8393,6 +8393,9 @@ struct SplitRead {
     counts: Vec<u32>,
     /// `WW_ROUTE_SPLIT=verify`: compare with `routes_from_gpu` + the partition.
     verify: bool,
+    /// `WW_ROUTE_SPLIT=2` / `verify`: the engine thread decodes the peer's
+    /// list before the worker starts (else the worker does, `1`).
+    peer_on_engine: bool,
 }
 
 impl SplitRead {
@@ -10021,6 +10024,10 @@ fn forward<const E: usize, const K: usize>(
                 len: packed_host.len(),
                 counts: route_counts::<E, K>(packed_host, batch)?,
                 verify: split_mode == crate::owner_window::RouteSplit::Verify,
+                peer_on_engine: matches!(
+                    split_mode,
+                    crate::owner_window::RouteSplit::Engine | crate::owner_window::RouteSplit::Verify
+                ),
             });
             Vec::new()
         };
@@ -10279,11 +10286,17 @@ fn forward<const E: usize, const K: usize>(
         // packed read-back, the peer's on the worker, in parallel.
         let split_ref = split.as_ref().zip(split_side.as_ref());
         // Each device's reused list buffer (`side_routes_into`).
-        let (local_buf, remote_buf) = if split_ref.is_some() {
+        let (local_buf, mut remote_buf) = if split_ref.is_some() {
             (std::mem::take(&mut primary_cache.route_split_buf), std::mem::take(&mut peer_cache.route_split_buf))
         } else {
             (SplitBufs::default(), SplitBufs::default())
         };
+        // `WW_ROUTE_SPLIT=2`: the peer's list from this (warm) thread before
+        // the worker starts; the worker then only builds and launches groups.
+        let mut remote_ready = None;
+        if let Some((s, side)) = split_ref.filter(|(s, _)| s.peer_on_engine) {
+            remote_ready = Some(s.decode::<E, K>(&side.map(|on| !on), std::mem::take(&mut remote_buf)));
+        }
         // `WW_PROMPT_LANES=2`: the worker issues for the same lane (its
         // thread-local streams are the lane's; -1 outside a pair).
         let lane = crate::runtime::lanes::current();
@@ -10291,7 +10304,10 @@ fn forward<const E: usize, const K: usize>(
             let worker = std::thread::Builder::new()
                 .spawn_scoped(scope, move || -> Result<Option<SplitBufs>> {
                     let _lane = crate::runtime::lanes::ThreadLane::enter(lane)?;
-                    let built = split_ref.map(|(s, side)| s.decode::<E, K>(&side.map(|on| !on), remote_buf));
+                    let built = match remote_ready {
+                        Some(ready) => Some(ready),
+                        None => split_ref.map(|(s, side)| s.decode::<E, K>(&side.map(|on| !on), remote_buf)),
+                    };
                     let rows = built.as_ref().map_or(remote, |b| &b.list[..]);
                     for &(_, _, pi, nr, splits) in plan_ref {
                         peer_place.run(

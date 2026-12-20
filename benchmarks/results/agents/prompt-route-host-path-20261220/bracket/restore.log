@@ -1,0 +1,25 @@
+2026-12-20T07:52:13-08:00 session.sh 3566636: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3564894 (bash), pid 3566039 (sleep), pid 3566170 (sleep)
+2026-12-20T07:52:43-08:00 session.sh 3570707: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3564894 (bash), pid 3570279 (sleep), pid 3570411 (sleep)
+2026-12-20T07:58:43-08:00 session.sh 3624616: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3564894 (bash), pid 3576600 (python3), pid 3624032 (sleep)
+2026-12-20T08:04:43-08:00 session.sh 3668936: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3564894 (bash), pid 3576600 (python3), pid 3668480 (sleep)
+2026-12-20T08:10:43-08:00 session.sh 3718181: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3711931 (bash), pid 3717664 (sleep), pid 3718103 (sleep)
+2026-12-20T08:16:43-08:00 session.sh 3771904: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3711931 (bash), pid 3723112 (python3), pid 3771829 (sleep)
+2026-12-20T08:22:43-08:00 session.sh 3815892: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3563565 (bash), pid 3711931 (bash), pid 3723112 (python3), pid 3815798 (sleep)
+2026-12-20T08:28:44-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-route/benchmarks/results/agents/prompt-route-host-path-20261220/bracket/production-stopped
+2026-12-20T08:33:34-08:00 arm.sh 3889928: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:36:14-08:00 arm.sh 3907893: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:38:52-08:00 arm.sh 3930783: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:46:35-08:00 arm.sh 3953470: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:56:23-08:00 arm.sh 4079305: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:58:10-08:00 arm.sh 4094812: end of run (exit 0): nested under 3865185, which applies the restore rule at its end
+2026-12-20T08:58:10-08:00 session.sh 3865185: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T08:58:10-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T08:59:26-08:00 session.sh 3865185: restore outcome: production running
+2026-12-20T08:59:26-08:00 session.sh 3865185: post-check production: up

@@ -322,7 +322,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_AGENT_TEXT_CACHE_MIB", &["1", "32", "128", "1024"]),
         ("WW_ROUTE_READ_SM", &["0", "1", "verify"]),
         ("WW_X_PUSH_EARLY", &["0", "1", "2"]),
-        ("WW_ROUTE_SPLIT", &["0", "1", "verify"]),
+        ("WW_ROUTE_SPLIT", &["0", "1", "2", "verify"]),
         ("WW_WOB_SLICES", &["1", "2", "4", "8"]),
         ("WW_COLLECT_SLICES", &["1", "2", "4", "8"]),
         ("WW_ENGRAM_RETURN_SLICES", &["1", "2", "4", "8"]),
@@ -1875,7 +1875,7 @@ fn route_split_switches_at_runtime() {
     let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
     let s = global();
     let boot = route_split();
-    for bad in ["2", "on", " 1", "Verify"] {
+    for bad in ["3", "on", " 1", "Verify"] {
         let err = s.parse(&set(&[("WW_ROUTE_SPLIT", bad)])).unwrap_err();
         assert!(err.contains("invalid"), "{bad:?}: {err}");
     }
@@ -1883,6 +1883,8 @@ fn route_split_switches_at_runtime() {
     assert_eq!(route_split(), boot, "queued until the boundary");
     assert!(matches!(s.adopt(Change::Set(c), true), Outcome::Applied { .. }), "not idle-only");
     assert_eq!(route_split(), RouteSplit::On);
+    assert!(matches!(adopt_global(&[("WW_ROUTE_SPLIT", "2")], false), Outcome::Applied { .. }));
+    assert_eq!(route_split(), RouteSplit::Engine);
     assert!(matches!(adopt_global(&[("WW_ROUTE_SPLIT", "verify")], false), Outcome::Applied { .. }));
     assert_eq!(route_split(), RouteSplit::Verify);
     assert!(matches!(adopt_global(&[("WW_ROUTE_SPLIT", "")], false), Outcome::Applied { .. }));

@@ -15,11 +15,12 @@
 //!   three quarters of the 125.8 MB cross the link while the owner still waits for the last `wo_b` result slice.
 //!   `2` also starts the push after the previous layer's last reader of the peer's landing buffer instead of the
 //!   peer stream's position at issue time. Same bytes, same destination, the peer waits for the last slice.
-//! - `WW_ROUTE_SPLIT=1` (docs/notes/prompt-route-host-path-2026-12-20.md): the host route path after the read-back. The
-//!   packed routes are counted per expert, then each device's thread decodes its own expert-major list straight from
-//!   the read-back (the peer's on its worker) instead of the engine thread building, sorting and splitting all 73,728
-//!   routes before either device starts. Same lists, same order, same ranks; `verify` also builds them today's way and
-//!   compares (counters `route_split_verified` / `_mismatches`).
+//! - `WW_ROUTE_SPLIT=1|2` (docs/notes/prompt-route-host-path-2026-12-20.md): the host route path after the read-back.
+//!   The packed routes are counted per expert, then each device's expert-major list is decoded straight from the
+//!   read-back instead of the engine thread building, sorting and splitting all 73,728 routes before either device
+//!   starts. `1`: the peer's list on its worker thread; `2`: on the engine thread before the worker starts. Same
+//!   lists, same order, same ranks; `verify` (`2` plus a comparison) also builds them today's way (counters
+//!   `route_split_verified` / `_mismatches`).
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::OnceLock;
 
@@ -77,20 +78,24 @@ pub(crate) fn hot_before_cold() -> bool {
 pub(crate) enum RouteSplit {
     /// The engine thread builds and splits every route (today).
     Off,
-    /// Per-device decode from the packed read-back.
+    /// Per-device decode from the packed read-back, the peer's on its worker thread.
     On,
-    /// `On`, then compared with today's lists.
+    /// The same lists, both decoded on the engine thread: the peer's before the worker starts (a fresh worker thread
+    /// ran the decode 3-4x slower, capture NX of 2026-12-20), GPU 0's after.
+    Engine,
+    /// `Engine`, then compared with today's lists.
     Verify,
 }
 
 pub(crate) fn valid_route_split(v: &str) -> bool {
-    matches!(v, "0" | "1" | "verify")
+    matches!(v, "0" | "1" | "2" | "verify")
 }
 
 pub(crate) fn encode_route_split(v: Option<&str>) -> u64 {
     match v {
         Some("1") => 1,
         Some("verify") => 2,
+        Some("2") => 3,
         _ => 0,
     }
 }
@@ -99,6 +104,7 @@ fn decode_route_split(code: u64) -> RouteSplit {
     match code {
         1 => RouteSplit::On,
         2 => RouteSplit::Verify,
+        3 => RouteSplit::Engine,
         _ => RouteSplit::Off,
     }
 }
@@ -288,13 +294,14 @@ mod tests {
 
     #[test]
     fn route_split_parse_is_strict() {
-        assert!(valid_route_split("0") && valid_route_split("1") && valid_route_split("verify"));
-        for bad in ["", "2", "on", " 1", "Verify"] {
+        assert!(valid_route_split("0") && valid_route_split("1") && valid_route_split("2") && valid_route_split("verify"));
+        for bad in ["", "3", "on", " 1", "Verify"] {
             assert!(!valid_route_split(bad), "{bad:?}");
         }
         assert_eq!(decode_route_split(encode_route_split(None)), RouteSplit::Off);
         assert_eq!(decode_route_split(encode_route_split(Some("0"))), RouteSplit::Off);
         assert_eq!(decode_route_split(encode_route_split(Some("1"))), RouteSplit::On);
+        assert_eq!(decode_route_split(encode_route_split(Some("2"))), RouteSplit::Engine);
         assert_eq!(decode_route_split(encode_route_split(Some("verify"))), RouteSplit::Verify);
     }
 

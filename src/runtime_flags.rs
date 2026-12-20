@@ -754,7 +754,8 @@ pub(crate) static ROUTE_READ_SM: Override = Override::new();
 pub(crate) static HOT_BEFORE_COLD: Override = Override::new();
 /// `WW_X_PUSH_EARLY`: 0, 1 or 2 (src/owner_window.rs; read once per prompt layer by the fused FFN expand).
 pub(crate) static X_PUSH_EARLY: Override = Override::new();
-/// `WW_ROUTE_SPLIT`: 0 today, 1 per-device route decode, 2 verify (src/owner_window.rs; read per prompt MoE layer).
+/// `WW_ROUTE_SPLIT`: 0 today, 1 per-device route decode on the peer worker, 3 (`2`) on the engine thread, 2 (`verify`)
+/// (src/owner_window.rs; read per prompt MoE layer).
 pub(crate) static ROUTE_SPLIT: Override = Override::new();
 /// `WW_ENGRAM_RETURN_SLICES`: the slice count (src/prompt_rebalance.rs; read per sliced Engram projection).
 pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
@@ -1350,7 +1351,7 @@ pub(crate) static FLAGS: [Flag; 112] = [
            target: Target::Cell(&X_PUSH_EARLY), idle_only: false },
     // The host route path of a prompt layer: read once per prompt MoE layer; the same per-device lists (order,
     // ranks, weights) built on each device's thread, so no state crosses a layer and sessions may be resident.
-    Flag { name: "WW_ROUTE_SPLIT", accepts: "0, 1 or verify", valid: crate::owner_window::valid_route_split,
+    Flag { name: "WW_ROUTE_SPLIT", accepts: "0, 1, 2 or verify", valid: crate::owner_window::valid_route_split,
            encode: crate::owner_window::encode_route_split,
            target: Target::Cell(&ROUTE_SPLIT), idle_only: false },
     // Copy slice counts of the prompt exchanges (`wo_b` halves, the peer's FP16

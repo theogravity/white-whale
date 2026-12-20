@@ -3678,12 +3678,12 @@ note = "Accepts 0, 1 or verify; read once per prompt MoE layer on the GPU-router
 [flags.WW_ROUTE_SPLIT]
 group = "prefill"
 kind = "enum"
-values = "0, 1, verify"
+values = "0, 1, 2, verify"
 default = "0 (the engine thread builds and splits every route)"
 status = "experimental"
 source = "src/owner_window.rs"
-doc = "Host route path of wide prompt layers: the GPU router's read-back is counted per expert, then each device's thread decodes its own expert-major route list straight from it (the peer's on its worker thread) instead of the engine thread building, sorting and splitting all routes before either device starts (1). Same lists, order, ranks and weights. verify: the same, then the lists are also built today's way and compared."
-note = "Accepts 0, 1 or verify; read once per prompt MoE layer (src/moe.rs@@crate::owner_window::route_split()@@). Applies only on the GPU-router branch of the threaded full-slot prompt path with whole-layer groups (WW_PROMPT_THREADS, WW_COLD_PROMPT + a cold plan, WW_WHOLE_GROUPS, expert parallel with staged copies), and not with WW_MOE_STATS, WW_EXPERT_STATS or WW_ROUTER_VERIFY; elsewhere today's path. Not a prefix-namespace flag: the expert descriptors are the same, only where and when the host builds them moves. Runtime-switchable via /admin/flags. /metrics route_split, route_split_verified, route_split_mismatches. Design: docs/notes/prompt-route-host-path-2026-12-20.md."
+doc = "Host route path of wide prompt layers: the GPU router's read-back is counted per expert, then each device's expert-major route list is decoded straight from it instead of the engine thread building, sorting and splitting all routes before either device starts. 1: the peer's list on its worker thread. 2: both lists on the engine thread, the peer's before the worker starts. Same lists, order, ranks and weights. verify: 2, then the lists are also built today's way and compared."
+note = "Accepts 0, 1, 2 or verify; read once per prompt MoE layer (src/moe.rs@@crate::owner_window::route_split()@@). Applies only on the GPU-router branch of the threaded full-slot prompt path with whole-layer groups (WW_PROMPT_THREADS, WW_COLD_PROMPT + a cold plan, WW_WHOLE_GROUPS, expert parallel with staged copies), and not with WW_MOE_STATS, WW_EXPERT_STATS or WW_ROUTER_VERIFY; elsewhere today's path. Not a prefix-namespace flag: the expert descriptors are the same, only where and when the host builds them moves. Runtime-switchable via /admin/flags. /metrics route_split, route_split_verified, route_split_mismatches. Design and measurements: docs/notes/prompt-route-host-path-2026-12-20.md (session 2026-12-20: 1 flat; the fresh worker thread ran the decode 3-4x slower than the engine thread)."
 
 [flags.WW_ROUTE_TOPK_V2]
 group = "experts"

@@ -1798,7 +1798,7 @@ mod tests {
     }
 
     /// `WW_ROUTE_SPLIT` identity (docs/notes/prompt-route-host-path-2026-12-20.md): with production settings (the
-    /// five prompt-path flags on), the same 3 x 12288 + 77-token prompt with the route split off, on, verify, off
+    /// five prompt-path flags on), the same 3 x 12288 + 77-token prompt with the route split off, 1, 2, verify, off
     /// (runtime cell, one model, after one discarded pass) must give the same digests of the peer's x landing and of
     /// h and x at every fused boundary (they carry both devices' expert outputs), the same greedy tokens and the same
     /// KV + DSpark snapshots. On and verify must have split every wide layer, verify must have compared them with 0
@@ -1873,7 +1873,8 @@ mod tests {
             Ok((tokens, snapshots, probe_take(), before, raw_stats()))
         };
         let warm = arm(0);
-        let arms = [0u64, 1, 2, 0].map(|mode| (mode, arm(mode)));
+        // Cell codes: 0 off, 1 worker decode, 3 engine decode (`2`), 2 verify (engine decode + comparison).
+        let arms = [0u64, 1, 3, 2, 0].map(|mode| (mode, arm(mode)));
         ROUTE_SPLIT.set(None);
         probe_record(false);
         warm?;
@@ -1881,7 +1882,7 @@ mod tests {
         for (mode, r) in arms {
             out.push((mode, r?));
         }
-        let (a, c) = (&out[0].1, &out[3].1);
+        let (a, c) = (&out[0].1, &out[4].1);
         ensure!(a.0 == c.0 && a.1 == c.1 && a.2 == c.2, "the two off arms differ: the harness is not deterministic");
         ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
         ensure!(a.2.len() >= 3 * 17, "too few probe points: {}", a.2.len());
@@ -1908,7 +1909,7 @@ mod tests {
             ensure!(d(|s| s.route_split_mismatches) == 0, "verify found differing lists (mode {mode})");
             match mode {
                 0 => ensure!(d(|s| s.route_split) == 0 && d(|s| s.route_split_verified) == 0, "mode 0 split routes"),
-                1 => ensure!(d(|s| s.route_split) > 0 && d(|s| s.route_split_verified) == 0, "mode 1 did not split"),
+                1 | 3 => ensure!(d(|s| s.route_split) > 0 && d(|s| s.route_split_verified) == 0, "mode {mode} did not split"),
                 _ => ensure!(
                     d(|s| s.route_split) > 0 && d(|s| s.route_split_verified) == d(|s| s.route_split),
                     "verify did not compare every split layer"
