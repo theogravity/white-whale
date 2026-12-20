@@ -3031,6 +3031,33 @@ source = "src/attention.rs"
 doc = "Prompt-chunk indexer tiles score keys with the BF16 tensor-core scorer, score mode 2."
 note = "Ignored when WW_PREFILL_BATCHED_MQA=1 or WW_PREFILL_INDEX_FP8=1 (both take precedence, src/attention.rs@@fn index_score_mode(target_prefill: bool, width: usize, rows: usize, filtered: bool) -> i32 {@@). Changes the prefix-cache key (src/prefix.rs@@} else if crate::attention::prefill_index_mma() {@@)."
 
+[flags.WW_PREFILL_INTERLEAVE]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "Decode-priority prefill interleave: a prompt chunk that runs while another session decodes is cut into layer slices, one per scheduler step, with a decode round between two slices. Rows are never split and the cuts are only at layer tops, so outputs and prefix snapshots are unchanged. Only when the chunk is the step's only prompt chunk; never with image rows, in the boot warm-up, WW_PROMPT_LANES=2 or WW_PIPELINE_PREFILL=1. /metrics prefill_interleave."
+note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_PREFILL_INTERLEAVE\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; read once per step; a paused chunk keeps its pause points and finishes its layers in the next step when the flag turns off. A paused chunk holds ~0.6 GiB of activations through the decode round; its request cannot be suspended until the chunk completes. Not a prompt-numerics flag (scheduling only). Design: docs/notes/interleave-revival-2026-12-19.md."
+
+[flags.WW_PREFILL_INTERLEAVE_MAX_DELAY_MS]
+group = "prefill"
+kind = "int"
+default = "250"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "WW_PREFILL_INTERLEAVE's cap on the time one prompt chunk spends paused: once reached, the chunk's remaining layers run in one step (counted in fallback_finished_early / fallback_delay_cap). The next chunk starts with a fresh budget. 0 = never pause."
+note = "0..=60000, else boot fails. Runtime-switchable via /admin/flags. Checked at each slice start, so a chunk can overshoot by at most one decode round. Per chunk since 2026-12-19 (it was per prompt, which ended slicing inside the first chunk at ROWS 1024)."
+
+[flags.WW_PREFILL_INTERLEAVE_ROWS]
+group = "prefill"
+kind = "int"
+default = "4096"
+status = "experimental"
+source = "src/prefill_interleave.rs"
+doc = "WW_PREFILL_INTERLEAVE's slice size as a row-equivalent work budget: a chunk of n rows runs in ceil(n / ROWS) layer slices (a full chunk in exactly chunk / ROWS), cut evenly over the layers that run on all of its rows (0-20 under bounded replay, else 0-39). Rows are never split."
+note = "A multiple of 64 in 64..=16384 that divides --chunk-size, else boot fails (an unset default that does not divide the chunk only disables slicing). Runtime-switchable via /admin/flags (validated against the boot chunk); a change applies from the next chunk."
+
 [flags.WW_PREFILL_LT]
 group = "prefill"
 kind = "bool"

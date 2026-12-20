@@ -324,6 +324,8 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_WOB_SLICES", &["1", "2", "4", "8"]),
         ("WW_COLLECT_SLICES", &["1", "2", "4", "8"]),
         ("WW_ENGRAM_RETURN_SLICES", &["1", "2", "4", "8"]),
+        ("WW_PREFILL_INTERLEAVE_ROWS", &["64", "1024", "4096", "6144", "16384"]),
+        ("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", &["0", "1", "250", "4097", "60000"]),
     ];
     for flag in &FLAGS {
         let values = good.iter().find(|(n, _)| *n == flag.name).map_or(&["0", "1"][..], |(_, v)| v);
@@ -341,6 +343,13 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
     assert!(s.parse(&set(&[("WW_FAST_ATTN_V3_MIN_ROWS", "0x10")])).is_err());
     assert!(s.parse(&set(&[("WW_FAST_ATTN_V3_MIN_ROWS", "99999")])).is_err());
     assert!(s.parse(&set(&[("WW_CONFIDENCE_THRESHOLD", "NaN")])).is_err());
+    for (name, bad) in [
+        ("WW_PREFILL_INTERLEAVE_ROWS", "0"), ("WW_PREFILL_INTERLEAVE_ROWS", "100"),
+        ("WW_PREFILL_INTERLEAVE_ROWS", "16448"), ("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", "60001"),
+        ("WW_PREFILL_INTERLEAVE", "2"),
+    ] {
+        assert!(s.parse(&set(&[(name, bad)])).is_err(), "{name}={bad:?} accepted");
+    }
     for (name, bad) in [
         ("WW_CONFIDENCE_POLICY", "fixed:x"), ("WW_CONFIDENCE_POLICY", "bogus:1"), ("WW_CONFIDENCE_POLICY", "ramp:0.1"),
         ("WW_CONFIDENCE_POLICY_SOLO", "cap:3/cap:4"), ("WW_CONFIDENCE_POLICY_SOLO", "cap:x"),
@@ -568,6 +577,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &PREFIX_SHARE_EXTENT, &PROMPT_ORDER, &PREFIX_EVICT, &PREFIX_EVICT_BURST_S, &PREFIX_PROTECT_LAST,
         &PREFIX_RESTORE_ASYNC, &PREFIX_RESTORE_READERS, &PREFIX_CHECKSUM, &AGENT_TEXT_CACHE_MIB,
         &PREFIX_RESTORE_DIRECT, &PREFIX_RESTORE_CHUNK_MIB, &PREFIX_RESTORE_HASH_THREADS, &PREFIX_QUEUE_PIN,
+        &PREFILL_INTERLEAVE, &PREFILL_INTERLEAVE_ROWS, &PREFILL_INTERLEAVE_MAX_DELAY_MS,
         &PREFIX_PERSIST_THREADS, &PREFIX_PERSIST_QUEUE, &PREFIX_PERSIST_MIB, &PREFIX_DISK_TOUCH_S,
     ] {
         assert_eq!(cell.get(), None);
@@ -1838,4 +1848,43 @@ fn owner_window_and_slice_flags_switch_at_runtime() {
         (ROUTE_READ_SM.get(), HOT_BEFORE_COLD.get(), ENGRAM_RETURN_SLICES.get()),
         (None, None, None)
     );
+}
+
+/// `WW_PREFILL_INTERLEAVE[_ROWS|_MAX_DELAY_MS]` (src/prefill_interleave.rs):
+/// a runtime value reaches `current()` (read once per step) with the boot
+/// reader's parse, "" returns to the environment, a reset restores the boot
+/// values, and invalid values are refused with the store's 400 text.
+#[test]
+fn prefill_interleave_switches_at_runtime_and_resets() {
+    use crate::model::prefill_interleave::{current, DEFAULT_MAX_DELAY_MS};
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    let boot = current();
+    assert!(matches!(
+        adopt_global(
+            &[("WW_PREFILL_INTERLEAVE", "1"), ("WW_PREFILL_INTERLEAVE_ROWS", "1024"), ("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", "400")],
+            true
+        ),
+        Outcome::Applied { .. }
+    ));
+    let on = current();
+    assert!(on.on, "sessions may be resident: not idle-only");
+    assert_eq!(on.rows, 1024);
+    assert_eq!(on.max_delay, std::time::Duration::from_millis(400));
+    assert!(matches!(adopt_global(&[("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS", "")], false), Outcome::Applied { .. }));
+    assert_eq!(current().max_delay, boot.max_delay);
+    assert!(matches!(adopt_global(&[("WW_PREFILL_INTERLEAVE", "0")], false), Outcome::Applied { .. }));
+    assert!(!current().on);
+    assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(current(), boot);
+    assert_eq!(PREFILL_INTERLEAVE.get(), None);
+    assert_eq!(PREFILL_INTERLEAVE_ROWS.get(), None);
+    assert_eq!(PREFILL_INTERLEAVE_MAX_DELAY_MS.get(), None);
+    if crate::env::var("WW_PREFILL_INTERLEAVE_MAX_DELAY_MS").is_err() {
+        assert_eq!(boot.max_delay, std::time::Duration::from_millis(DEFAULT_MAX_DELAY_MS));
+    }
+    let refused = s.parse(&set(&[("WW_PREFILL_INTERLEAVE", "true")])).unwrap_err();
+    assert!(refused.contains("WW_PREFILL_INTERLEAVE") && refused.contains("0 or 1"), "{refused}");
+    let refused = s.parse(&set(&[("WW_PREFILL_INTERLEAVE_ROWS", "100")])).unwrap_err();
+    assert!(refused.contains("WW_PREFILL_INTERLEAVE_ROWS"), "{refused}");
 }

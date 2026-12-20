@@ -1426,6 +1426,11 @@ struct Metrics {
     /// on or once a round was counted).
     #[serde(skip_serializing_if = "Option::is_none")]
     spec_accept: Option<crate::model::spec_accept::Counts>,
+    /// `WW_PREFILL_INTERLEAVE` counters (`rounds`, `eligible_chunks`,
+    /// `chunks`, `subchunks`, `yielded_decode_steps`, `fallback_*`,
+    /// `delay_ms`; present while it is on or once anything was counted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefill_interleave: Option<crate::model::prefill_interleave::Counts>,
     /// `WW_GATE_MIN_CHAIN` counters (`steps`, `verified`, `accepted`;
     /// present while it is on or has counted).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1599,6 +1604,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.spec_tree = crate::model::spec_tree::stats();
     sample.spec_sampling = crate::model::spec_sampling::stats();
     sample.spec_accept = crate::model::spec_accept::stats();
+    sample.prefill_interleave = crate::model::prefill_interleave::stats();
     (sample.gate_min_chain, sample.draft_skip) = crate::model::gate_levers::stats();
     sample.errors = live::Errors {
         http_4xx: HTTP_4XX.load(Ordering::Relaxed),

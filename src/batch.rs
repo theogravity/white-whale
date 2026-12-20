@@ -70,6 +70,41 @@ pub(super) fn history<'a>(item: &ForwardItem<'a>) -> Result<&'a [u32]> {
     Ok(&item.ids[item.pos..end])
 }
 
+/// A prompt chunk paused between two layers (`WW_PREFILL_INTERLEAVE`,
+/// src/prefill_interleave.rs): every value the layer loop carries from one
+/// layer to the next, taken at the top of layer `next` (after the previous
+/// layer's residual, with the side-stream tail joined and the deferred MoE
+/// finish flushed). Resuming restores them and continues the same loop, so
+/// the chunk runs the same kernels on the same rows in the same order.
+pub(crate) struct LayerCursor {
+    /// The first layer the next slice runs.
+    pub(crate) next: usize,
+    rows: usize,
+    h: Dev,
+    mix: Dev,
+    /// The fused residual's attention input of layer `next`.
+    prepared: Option<Dev>,
+    /// Inline Engram rows gathered at layer 0/13 for layer 1/14.
+    gathered: Option<EngramRows>,
+    /// DSpark feature rows (layers 37-39).
+    features: Option<Dev>,
+    /// The prefetch worker's results not consumed yet, in order (`Some` iff
+    /// the chunk's first slice ran with `WW_OVERLAP_PREFILL_ENGRAM`).
+    engram: Option<Vec<Result<EngramRows>>>,
+    /// `WW_PROMPT_SYNC_DIET` as the chunk's first slice read it: frozen for
+    /// the chunk (a runtime flip applies from the next chunk).
+    sync_diet: bool,
+}
+
+/// One slice of a prompt chunk: resume from `resume` (or start at layer 0),
+/// pause before layer `stop` (`prefill_interleave::LAYERS` = run to the end).
+/// `paused` is set when the slice stopped early.
+pub(crate) struct Slice {
+    pub(crate) resume: Option<LayerCursor>,
+    pub(crate) stop: usize,
+    pub(crate) paused: Option<LayerCursor>,
+}
+
 fn attend(
     rt: &mut Runtime,
     items: &mut [&mut ForwardItem<'_>],
@@ -188,6 +223,57 @@ impl Model {
         self.forward_valid(&mut [&mut item], ids, skip_decoder)?
             .pop()
             .context("missing prefill result")?
+    }
+
+    /// `forward_prefill` for one slice of a chunk (`WW_PREFILL_INTERLEAVE`).
+    /// The chunk's first slice takes the same Engram source `forward_valid`
+    /// would (the prefetch worker, drained into the cursor at a pause); a
+    /// resumed slice replays the drained rows. A paused slice returns an empty
+    /// target (`slice.paused` is set). Never the two-chunk pipeline, a lane
+    /// or an image chunk (`Model::prefill_step_interleaved` keeps those whole).
+    pub(super) fn forward_prefill_slice(
+        &mut self,
+        mut item: ForwardItem<'_>,
+        skip_decoder: bool,
+        slice: &mut Slice,
+    ) -> Result<Target> {
+        ensure!(
+            !skip_decoder || (item.logit_rows == 0 && !item.capture_features),
+            "requested output from deferred decoder"
+        );
+        ensure!(!pipeline_prefill(), "a sliced prompt chunk cannot run the two-chunk pipeline");
+        ensure!(item.images.is_none() && item.feed.is_none(), "a sliced prompt chunk carries no image or fed rows");
+        let ids = history(&item)?;
+        self.rt.set_home(item.home);
+        let (history, pos, rows) = (item.ids, item.pos, item.rows);
+        let prefetch = self.overlap_prefill_engram && self.rt.target_prefill && ids.len() >= 32;
+        let mut items = [&mut item];
+        let mut out = match slice.resume.as_mut().map(|c| c.engram.take()) {
+            Some(drained) => {
+                let source = drained.map(|results| {
+                    let (send, receive) = std::sync::mpsc::sync_channel(results.len().max(1));
+                    for r in results {
+                        // Capacity covers every row: never blocks.
+                        let _ = send.send(r);
+                    }
+                    receive
+                });
+                self.forward_layers_sliced(&mut items, ids, skip_decoder, source, Some(&mut *slice))?
+            }
+            None if prefetch => {
+                let weights = self.rt.weights.clone();
+                let engram = self.engram.clone();
+                with_prefetched_engrams(
+                    move |layer| engram.gather(&weights, layer, history, pos, rows),
+                    |source| self.forward_layers_sliced(&mut items, ids, skip_decoder, Some(source), Some(&mut *slice)),
+                )?
+            }
+            None => self.forward_layers_sliced(&mut items, ids, skip_decoder, None, Some(&mut *slice))?,
+        };
+        if slice.paused.is_some() {
+            return Ok(Target { logits: None, features: None });
+        }
+        out.pop().context("missing prefill result")?
     }
 
     fn forward_valid(
@@ -735,8 +821,24 @@ impl Model {
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
     ) -> Result<Vec<Result<Target>>> {
-        let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows);
-        // `WW_PROMPT_SYNC_DIET`: the chunk's value never outlives it.
+        self.forward_layers_sliced(items, ids, skip_decoder, engram_rows, None)
+    }
+
+    /// The layer loop. `slice` (`WW_PREFILL_INTERLEAVE`, one prompt chunk
+    /// only): resume at the cursor's layer instead of embedding, and pause
+    /// before `slice.stop` (the cursor is left in `slice.paused` and the
+    /// result is empty). `None` is the single pass.
+    fn forward_layers_sliced(
+        &mut self,
+        items: &mut [&mut ForwardItem<'_>],
+        ids: &[u32],
+        skip_decoder: bool,
+        engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
+        slice: Option<&mut Slice>,
+    ) -> Result<Vec<Result<Target>>> {
+        let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows, slice);
+        // `WW_PROMPT_SYNC_DIET`: the chunk's value never outlives it (nor a
+        // slice: the decode round between two slices runs without it).
         self.rt.sync_diet = false;
         result
     }
@@ -747,54 +849,91 @@ impl Model {
         ids: &[u32],
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
+        mut slice: Option<&mut Slice>,
     ) -> Result<Vec<Result<Target>>> {
         let mut errors = (0..items.len()).map(|_| None).collect::<Vec<_>>();
         let mut rows = ids.len();
-        // R4-9 direct producers: no record crosses a step (§10.13).
+        // R4-9 direct producers: no record crosses a step (§10.13). A slice
+        // starts at a layer top, where none is pending either.
         crate::hop::clear_direct();
         let bounded =
             self.bounded_replay && self.rt.target_prefill && self.chunk > 128 && rows > 128;
         let capture = items.iter().any(|s| s.capture_features);
+        if slice.is_some() {
+            ensure!(
+                items.len() == 1 && self.rt.target_prefill,
+                "only a single prompt chunk can run in slices"
+            );
+        }
+        let resume = slice.as_deref_mut().and_then(|s| s.resume.take());
+        let start = resume.as_ref().map_or(0, |c| c.next);
+        if let Some(c) = &resume {
+            ensure!(
+                c.rows == rows && (1..40).contains(&c.next),
+                "prompt chunk resumed with a different shape"
+            );
+        }
         let mut features = None;
-        // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): read once per chunk;
-        // `Model::prefill_run` clears it after the chunk.
-        self.rt.sync_diet =
-            crate::sync_diet::for_chunk(crate::sync_diet::enabled(), self.rt.target_prefill, items.len());
-        if self.rt.sync_diet {
-            crate::sync_diet::mark_used();
-            crate::sync_diet::count(crate::sync_diet::CHUNKS, 1);
-        }
-        self.rt.layer(0)?;
-        let t = crate::runtime::phase::start();
-        // `WW_SPEC_SAMPLING_DEVICE`: rows whose drawn ids are still on the
-        // device are scattered into the embedding's ids there (src/spec_feed.rs).
-        let fed = items.iter().any(|s| s.feed.is_some());
-        let mut h = if fed {
-            let mut offset = 0;
-            let mut rows_at = Vec::with_capacity(items.len());
-            for s in items.iter() {
-                if let Some(slot) = &s.feed {
-                    ensure!(slot.rows + 1 == s.rows, "device feed rows do not match the verify span");
+        // `WW_PROMPT_SYNC_DIET=1` (src/sync_diet.rs): read once per chunk (a
+        // resumed slice keeps its first slice's value); `forward_layers_sliced`
+        // clears it after every call.
+        self.rt.sync_diet = match &resume {
+            Some(c) => c.sync_diet,
+            None => {
+                let on = crate::sync_diet::for_chunk(crate::sync_diet::enabled(), self.rt.target_prefill, items.len());
+                if on {
+                    crate::sync_diet::mark_used();
+                    crate::sync_diet::count(crate::sync_diet::CHUNKS, 1);
                 }
-                rows_at.push((offset, s.feed.as_ref()));
-                offset += s.rows;
+                on
             }
-            ensure!(offset == rows, "device feed spans do not cover the step's rows");
-            residual::embed_fed(&mut self.rt, ids, &crate::model::spec_feed::pairs(rows_at))?
-        } else {
-            residual::embed(&mut self.rt, ids)?
         };
-        // Vision: a prompt chunk's image rows replace their token embeddings
-        // (src/model_vision.rs). Only a single prompt item carries spans.
-        match &*items {
-            [s] => {
-                if let Some(images) = &s.images {
-                    self.merge_chunk_images(&mut h, s.pos, rows, images)?;
+        let resumed_state;
+        let mut embed_timer = None;
+        let (mut h, mut mix) = if let Some(c) = resume {
+            // Bind the device the uninterrupted loop had at the top of layer
+            // `next` (the decode round in between moved it): the stage of
+            // layer `next - 1` (the layer-20 block rebinds for the move).
+            self.rt.layer(c.next - 1)?;
+            features = c.features;
+            resumed_state = Some((c.prepared, c.gathered));
+            (c.h, c.mix)
+        } else {
+            resumed_state = None;
+            self.rt.layer(0)?;
+            let t = crate::runtime::phase::start();
+            // `WW_SPEC_SAMPLING_DEVICE`: rows whose drawn ids are still on the
+            // device are scattered into the embedding's ids there (src/spec_feed.rs).
+            let fed = items.iter().any(|s| s.feed.is_some());
+            let mut h = if fed {
+                let mut offset = 0;
+                let mut rows_at = Vec::with_capacity(items.len());
+                for s in items.iter() {
+                    if let Some(slot) = &s.feed {
+                        ensure!(slot.rows + 1 == s.rows, "device feed rows do not match the verify span");
+                    }
+                    rows_at.push((offset, s.feed.as_ref()));
+                    offset += s.rows;
                 }
+                ensure!(offset == rows, "device feed spans do not cover the step's rows");
+                residual::embed_fed(&mut self.rt, ids, &crate::model::spec_feed::pairs(rows_at))?
+            } else {
+                residual::embed(&mut self.rt, ids)?
+            };
+            // Vision: a prompt chunk's image rows replace their token embeddings
+            // (src/model_vision.rs). Only a single prompt item carries spans.
+            match &*items {
+                [s] => {
+                    if let Some(images) = &s.images {
+                        self.merge_chunk_images(&mut h, s.pos, rows, images)?;
+                    }
+                }
+                _ => ensure!(items.iter().all(|s| s.images.is_none()), "image rows in a batched forward"),
             }
-            _ => ensure!(items.iter().all(|s| s.images.is_none()), "image rows in a batched forward"),
-        }
-        let mut mix = residual::initial_mix(&mut self.rt, rows)?;
+            let mix = residual::initial_mix(&mut self.rt, rows)?;
+            embed_timer = t;
+            (h, mix)
+        };
         // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
         // chunks): a fused boundary's side-stream tail reads h and writes
         // mix; join it on every exit before they drop (declared after them,
@@ -838,19 +977,47 @@ impl Model {
                 items.iter().map(|s| (s.pos, s.rows)).collect(),
             );
         }
-        crate::runtime::phase::add(crate::runtime::phase::EMBED, t);
+        crate::runtime::phase::add(crate::runtime::phase::EMBED, embed_timer);
         let mut gathered: Option<EngramRows> = None;
         // Fused residual path: the previous layer's expand already prepared
         // this layer's attention input (never across an Engram apply, the
         // layer-20 device move or a decoder skip).
         let fuse = residual::fuse_residual();
         let mut prepared: Option<Dev> = None;
-        for layer in 0..40 {
+        if let Some((p, g)) = resumed_state {
+            prepared = p;
+            gathered = g;
+        }
+        for layer in start..40 {
             if layer == attention::FIRST_LOCAL_DECODER && skip_decoder && !bounded {
                 for s in items.iter_mut() {
                     s.cache.advance_deferred_windows(s.pos, s.rows)?;
                 }
                 break;
+            }
+            // `WW_PREFILL_INTERLEAVE`: pause here. Nothing of the previous
+            // layer is in flight on the host side: its deferred MoE finish
+            // was flushed and the retired shared output released at its end
+            // (`WW_DEFER_FINISH` / `WW_PROMPT_FUSE_CHAIN`), the `wo_b`
+            // deferral guard and the hop records are per layer. Join the
+            // side-stream tail and drain the Engram worker (both of its
+            // gathers), then hand the loop's carried values to the caller.
+            if let Some(s) = slice.as_deref_mut().filter(|s| layer == s.stop && layer > start) {
+                ensure!(graph_bucket.is_none(), "a decode-graph step cannot pause");
+                residual::hc_join()?;
+                let engram = engram_rows.as_ref().map(|source| source.iter().collect::<Vec<_>>());
+                s.paused = Some(LayerCursor {
+                    next: layer,
+                    rows,
+                    h,
+                    mix,
+                    prepared: prepared.take(),
+                    gathered: gathered.take(),
+                    features: features.take(),
+                    engram,
+                    sync_diet: self.rt.sync_diet,
+                });
+                return Ok(Vec::new());
             }
             let stem = format!("layers.{layer}");
             // `WW_PROMPT_SYNC_DIET=1`: fence the pools' returns at each layer.
@@ -1558,6 +1725,146 @@ mod tests {
             b.1.len()
         );
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every diet site: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// docs/notes/interleave-revival-2026-12-19.md: identity of
+    /// `WW_PREFILL_INTERLEAVE=1` (runtime cells) with a decoding session
+    /// beside a 3-chunk prompt, on one model after one discarded pass. Arms:
+    /// off, on (ROWS 1024: 11 pauses per full chunk), on with the
+    /// prefill-round-2 levers (`WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`,
+    /// `WW_ROUTE_READ_SM=1`, `WW_HOT_BEFORE_COLD`), off. The prompt's tokens,
+    /// its KV and DSpark snapshots at every checkpoint and the decoder's tokens
+    /// must equal the first off arm in every arm; the on arms must pause. The
+    /// decoder must outlast the prompt in every arm, so every chunk runs beside
+    /// a decoder whatever `WW_HEAD_PARALLEL_MIXED` is (the head-parallel gate
+    /// stays constant). Production settings (the 12,288-row chunk needs
+    /// `WW_TP2_PREFILL=1`), no disk prefix directory; the invocation is in
+    /// tools/test_gpu.sh ("Decode-priority prefill interleave").
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
+    fn cuda_prefill_interleave_matches() -> Result<()> {
+        use crate::model::prefill_interleave;
+        use crate::prefix::PrefixCache;
+        use crate::runtime_flags::{
+            HOT_BEFORE_COLD, PREFILL_INTERLEAVE, PREFILL_INTERLEAVE_MAX_DELAY_MS, PREFILL_INTERLEAVE_ROWS,
+            PROMPT_FUSE_CHAIN, PROMPT_SYNC_DIET, ROUTE_READ_SM,
+        };
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        // tools/test_gpu.sh exports `WW_PREFIX_DIR=` (empty: no disk tier);
+        // session F's run failed here when the test required it unset.
+        ensure!(
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        // Session F's second failure: without the production settings the
+        // model opens with the 512-row chunk limit.
+        ensure!(
+            crate::env::var("WW_TP2_PREFILL").as_deref() == Ok("1"),
+            "export production.env's WW_* settings (WW_TP2_PREFILL=1 for the 12,288-row chunk; tools/test_gpu.sh)"
+        );
+        let _flags = crate::runtime_flags::test_lock();
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        // The decoder continues generated code (long enough to outlast the
+        // prompt's slices; checked per arm).
+        let code: String = (0..400)
+            .map(|i| format!("fn fold_{i}(a: u32) -> u32 {{ a.wrapping_mul({}) ^ {} }}\n", i * 40503 % 65521, i % 29))
+            .collect();
+        let other = tok.encode(code, false).map_err(|e| anyhow::anyhow!("{e}"))?.get_ids().to_vec();
+        let pauses = || prefill_interleave::stats().map_or(0, |c| c.yielded_decode_steps);
+        let levers = |on: bool| {
+            let v = on.then_some(1);
+            PROMPT_SYNC_DIET.set(v);
+            PROMPT_FUSE_CHAIN.set(v);
+            ROUTE_READ_SM.set(on.then(|| crate::owner_window::encode_route_read_sm(Some("1"))));
+            HOT_BEFORE_COLD.set(v);
+        };
+        type Arm = (Vec<u32>, Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, u64);
+        let mut arm = |on: bool, round2: bool| -> Result<Arm> {
+            PREFILL_INTERLEAVE.set(Some(u64::from(on)));
+            PREFILL_INTERLEAVE_ROWS.set(Some(1024));
+            // Every pause point is taken: the cap is not under test here.
+            PREFILL_INTERLEAVE_MAX_DELAY_MS.set(Some(60_000));
+            levers(round2);
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = pauses();
+            let mut decoder = model.start_request(other.clone(), 512, 0.)?;
+            let mut decoded = Vec::new();
+            while decoder.is_prefill() {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                ensure!(
+                    !session.is_prefill() || !decoder.finished,
+                    "the decoder finished before the prompt: raise its limit"
+                );
+                let mut steps = model.step_batch(&mut [&mut decoder, &mut session]);
+                tokens.extend(steps.pop().unwrap()?.tokens);
+                decoded.extend(steps.pop().unwrap()?.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            while !decoder.finished {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            Ok((tokens, decoded, snapshots, pauses() - before))
+        };
+        let warm = arm(false, false);
+        let a = arm(false, false);
+        let b = arm(true, false);
+        let c = arm(true, true);
+        let d = arm(false, false);
+        PREFILL_INTERLEAVE.set(None);
+        PREFILL_INTERLEAVE_ROWS.set(None);
+        PREFILL_INTERLEAVE_MAX_DELAY_MS.set(None);
+        levers(false);
+        let (_, a, b, c, d) = (warm?, a?, b?, c?, d?);
+        ensure!(a.0 == d.0 && a.1 == d.1 && a.2 == d.2, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.2.is_empty(), "no prefix checkpoint was compared");
+        ensure!(a.3 == 0 && d.3 == 0, "an off arm paused a chunk");
+        for (name, x) in [("on", &b), ("on + round-2 levers", &c)] {
+            ensure!(x.3 > 0, "the {name} arm never paused");
+            ensure!(a.0 == x.0, "prompt tokens differ in the {name} arm: {:?} vs {:?}", a.0, x.0);
+            ensure!(a.1 == x.1, "decoder tokens differ in the {name} arm");
+            ensure!(a.2.len() == x.2.len(), "checkpoint count differs in the {name} arm");
+            for ((pa, ta, da), (pb, tb, db)) in a.2.iter().zip(&x.2) {
+                ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa} in the {name} arm");
+                ensure!(da == db, "DSpark snapshot differs at {pa} in the {name} arm");
+            }
+        }
+        eprintln!(
+            "prefill interleave: on arm {} pauses, round-2 arm {} pauses; checkpoints {}; WW_HEAD_PARALLEL_MIXED={:?}",
+            b.3,
+            c.3,
+            b.2.len(),
+            crate::env::var("WW_HEAD_PARALLEL_MIXED").ok()
+        );
         Ok(())
     }
 
