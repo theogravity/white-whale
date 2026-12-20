@@ -1,0 +1,5 @@
+2026-12-20T11:39:32-08:00 session start: image white-whale:9cf33cb xid 0 power_cap 225000000 steps [PC:PLAN_ONLY=1,WARM=0]
+2026-12-20T11:39:32-08:00 begin PC plan_only=1 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-20T11:47:14-08:00 end PC rc=0 plan:61da3309f2d4 recoveries prompts/arm ?/75 pooled-scratch 17 in 9 bursts (max 3) route_split 0 verified 0
+2026-12-20T11:47:14-08:00 session end xid 0
+production: up

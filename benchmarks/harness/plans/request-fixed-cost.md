@@ -1,6 +1,7 @@
 # Request fixed cost: the per-request part of cold-prompt TTFT (plan, 2026-12-20)
 
-> **Status (2026-12-20):** step M run (10:29–10:31 PST); sections 2–4 written before their GPU time.
+> **Status (2026-12-20):** run (10:29–11:47 PST): the lever is shown and kept as a candidate, not merged
+> ([report](../../reports/request-fixed-cost-20261220.md)). Sections 2–5 were written before their GPU time.
 
 Plan for branch `experiment/request-fixed-cost` (worktree `/home/theo/src/ww-fixed`, from `main` `da755d8b`), for
 whoever works on the 60k cold-prefill gap against vLLM. Design and results:

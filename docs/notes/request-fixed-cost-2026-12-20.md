@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Open 2026-12-20. Measured on production (white-whale:2b0892a, step M): the fixed per-request part of a cold prompt is 355-440 ms at 60k (8.9-10.8 % of TTFT) and 523-694 ms at 196k (4.1-5.4 %), against a slope of 60-62 ms per 1k tokens. Its largest part is the decoder passes (layers 20-39 on 128 rows) of the steps that end at a prefix store point: 60-110 ms each, 3 at 60k and 5 at 196k that only the stored snapshot reads. Built WW_DEFER_CHECKPOINT_DECODER (runtime, default off): those passes run after the first token on a scratch state and patch the held store image; GPU identity test passes (tokens and every stored target and DSpark entry byte-identical). Bracket pending.
+<!-- status: measured
+conclusion: Measured 2026-12-20 (session request-fixed-cost, branch experiment/request-fixed-cost, not merged). On production (white-whale:2b0892a) the fixed per-request part of a cold prompt is 355-440 ms at 60k (8.9-10.8 % of TTFT) and 523-694 ms at 196k (4.1-5.4 %), against a slope of 60-62 ms per 1k tokens; its largest part is the decoder passes (layers 20-39 on 128 rows) of the full-chunk store-point steps, which only the stored snapshot reads (3 at 60k, 5 at 196k, 60-110 ms each). WW_DEFER_CHECKPOINT_DECODER=1 (runtime, default off) runs them after the first token on a scratch state and patches the held store image: cold TTFT 60k -4.5 / -4.5 %, 196k -2.2 / -2.0 % against both neighbouring controls, 505k -0.4 % (one sample); 60k 15,645 tok/s (vLLM V1 15,446 in cmp-20261220). Identity holds (GPU test with an inline arm, every cold hash, warm re-sends, planning 61da3309f2d4); warm C1 decode flat. Kept as a candidate; not merged.
 link: ../../benchmarks/reports/request-fixed-cost-20261220.md
 -->
 # Request fixed cost of cold prompts (2026-12-20)
+
+> **GPU result (2026-12-20, [session report](../../benchmarks/reports/request-fixed-cost-20261220.md)):** the lever is
+> shown: 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots. Kept as a
+> candidate, not merged. [Section 4](#4-results-2026-12-20).
 
 Design study for whoever works on cold-prompt TTFT against vLLM. It splits one cold request's TTFT into its per-token
 slope and its fixed per-request part, and builds a lever for the largest fixed part.
@@ -143,3 +147,27 @@ Runtime flag, default off, read once per prompt step (`src/defer_decoder.rs`; fl
     prefills cold, with the same outputs);
   - the RAM tier's LRU order puts them after the prompt's last store point.
 - A request cancelled or rotated before its passes drops those stores (`defer_decoder_dropped`).
+
+## 4. Results (2026-12-20)
+
+[Session report](../../benchmarks/reports/request-fixed-cost-20261220.md); image `white-whale:9cf33cb`.
+
+| Arm | 60k TTFT s (mean) | 60k tok/s | 196k TTFT s (mean) | 196k tok/s | 505k TTFT s |
+|---|---:|---:|---:|---:|---:|
+| C1 | 4.023 | 14,941 | 12.687 | 15,426 | — |
+| X (`=1`) | **3.842** | **15,645** | **12.402** | **15,780** | 33.77 |
+| C2 | 4.021 | 14,949 | 12.651 | 15,470 | 33.89 |
+
+- X against C1 / C2: 60k −4.5 / −4.5 %, 196k −2.2 / −2.0 %, 505k −0.4 % (one sample). Control spread 0.05 / 0.29 %.
+- The gains match the moved passes (§1.3): ~180 ms at 60k, ~270 ms at 196k.
+- With the timing flags the fixed part fell to 119–234 ms at 60k and 216–358 ms at 196k. What is left: the last
+  step's decoder pass and the tail, which produce the first token; the first-of-size store gaps; first-chunk work.
+- Identity:
+  - the GPU test, incl. an arm that completes every store point inline;
+  - every cold hash;
+  - the warm re-sends (same restore points, same hashes, within 3 ms);
+  - planning `61da3309f2d4`.
+- No regression in the warm C1 decode guard (17.25 against 17.28 / 17.10 ms per step), the VRAM floor or the
+  allocation events.
+- Not covered by a GPU run: the rotation (suspend) path with a stash; a request cancelled before its passes; the
+  2 GiB hold bound (505k peaked at 1.42 GB).
