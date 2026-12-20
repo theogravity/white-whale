@@ -1190,6 +1190,21 @@ branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/
   +20 %;
 - parked: reopen only as decode rows in the prompt chunk's forward.
 
+**Side study: mixed step, decode rows in the prompt forward** (2026-12-20, planning C3; branch
+`experiment/mixed-step`, not merged; [report](benchmarks/reports/mixed-step-20261220.md),
+[note](docs/notes/mixed-step-2026-12-20.md)):
+
+| Question | Result |
+|---|---|
+| Mixed step | NO-GO at design: a layer-lockstep fused step caps at +0.3 % per client; an asynchronous decode lane is multi-day work for an estimated +1–2.5 % |
+| Prompt-path flags off (C3 bracket, one cold boot per arm) | Production's prompt flags do not slow multi-client decode: step +0.3 / +0.1 %, per client −1.7 / −0.1 %, aggregate +3.2 / −1.9 % |
+| cmp's C3 aggregate 254.6 → 244.7 tok/s | Text variance: seed 1000 alone spans 239.8–263.4 tok/s across boots of one image |
+
+- New trap: a seed base repeated on one prefix tier replays the first run's prefixes (aggregate +14–18 %). Every
+  arm needs its own seed base or a fresh tier.
+- The C3 gap is better attacked through the prompt rows computed per request at turn boundaries (1.9–5.6k against
+  vLLM's ~1.0k).
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from

@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
 - **Deferred store-point decoder passes: promoted 2026-12-20 as `white-whale:5f06f3b` ([session request-fixed-cost §8–§9](reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)); left: the six-client prime and C6 guards (the lever never applies with two prompts; expected flat, not run) and the 60k remainder below.** Original item: `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
 - **60k cold prefill: per-request steps, not the route path (added 2026-12-20, [session prompt-route-host-path](reports/prompt-route-host-path-20261220.md), [note §2](../docs/notes/prompt-route-host-path-2026-12-20.md#2-what-makes-60k-different-per-request-steps)).** A TTFT fit gives White Whale a 0.44 s intercept against vLLM's 0.11 s with a lower per-token slope; the 60k gap is per request. Estimate from a 2026-12-17 per-step log: steps ending at a prefix store point (12,288, 24,576, 49,152, … and the last full chunk) run the decoder layers 21–39 (~80 ms each), and the last < 64 tokens are a separate 40-layer step (~97 ms): 5 of 6 steps at 60k, 7 of 17 at 196k, ~10 % of 60k TTFT against ~4.5 % at 196k. Next: a per-step log of production (`WW_PREFILL_TIMING=1`), then an identity study of fewer store points for cold prompts (the plan sequence decides the arithmetic; it also changes which prefixes are stored) and of folding the tail into the previous step. `WW_ROUTE_SPLIT` (measured, not kept): reopen only with a lever that shortens the peer's expert phase. **2026-12-20 (later):** the per-step log and the store-point study were done in [session request-fixed-cost](reports/request-fixed-cost-20261220.md) (`WW_DEFER_CHECKPOINT_DECODER`, its own item).
@@ -2391,6 +2392,34 @@ Asked first whether the lever only moves work past the first token ([report §8]
   - rolled with the rotation tool: container env and `/admin/flags` `WW_DEFER_CHECKPOINT_DECODER=1`, revision
     `5f06f3ba`, `/health` 200, chat through LiteLLM, Xid 0 → 0.
 - **Not measured:** the six-client prime and C6 waves (the lever cannot apply with two prompts in a step).
+
+**Session mixed-step: decode rows in the prompt forward (design, NO-GO) and the prompt-path flags on planning C3 (2026-12-20 13:02 – 15:31 PST).**
+Branch `experiment/mixed-step` from `main` `5f06f3ba`; image `white-whale:5f06f3b` (production); CPU cap 225 W,
+stock GPU clocks; Xid 0 → 0; production restored and healthy.
+
+- **Design study (CPU only), NO-GO, not built:**
+  - no prompt-path family except the vocabulary head reproduces the decode kernels' bits, so exact mixing keeps decode
+    rows on decode kernels inside the chunk's layer loop;
+  - a decoder already gets one round per chunk step (`step_batch`), so a layer-lockstep fused step can only hide the
+    24.7 ms round behind a ~0.39–0.41 s chunk step: ceiling +0.3 % per client;
+  - removing the whole overlap cost (+5.4 % per client ceiling) needs an asynchronous decode lane: multi-day, expected
+    +1 to +2.5 % at a TTFT cost.
+- **Prompt-path flags off on planning C3 T = 1** (coordinator; six flags incl. `WW_DEFER_CHECKPOINT_DECODER`; one cold
+  boot per arm C1 / F / C2, seed bases 1000 / 20261210):
+
+  | F against the C mean | Seed 1000 | Seed 20261210 |
+  |---|---:|---:|
+  | Aggregate tok/s | +3.2 % | −1.9 % |
+  | Per-client tok/s | −1.7 % | −0.1 % |
+  | TTFT of prefilling requests | +13.7 % | +7.2 % |
+  | Decode step (≥ 2.5 sessions) | +0.3 % | +0.1 % |
+
+- **Verdict:** the flags do not cost multi-client decode. Seed 1000 alone spans 239.8–263.4 tok/s across boots on this
+  image, which covers cmp's 254.6 → 244.7.
+- **Trap:** a seed base repeated on one prefix tier replays the first run's prefixes (others prefilling ~2 % against
+  ~4.6 %, aggregate +14–18 %); the held-boot part keeps that record.
+
+[Report](reports/mixed-step-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/mixed-step/benchmarks/results/agents/mixed-step-20261220/) · [Plan](harness/plans/mixed-step.md) · [Note](../docs/notes/mixed-step-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 
