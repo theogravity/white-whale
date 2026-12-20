@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **x push per fused-expand slice: promotion decision pending (added 2026-12-19, [session router-early-fp8-push](reports/router-early-fp8-push-20261219.md)).** `WW_X_PUSH_EARLY=2` (branch `experiment/router-early-fp8-push`, image `white-whale:3688164`) is bit-identical and −1.5 / −1.8 % at cold 196k, −2.1 % at 505k, flat at 60k against the four-lever controls. Next on that path: the host route path (top-k → descriptors → issue) is now the floor of the peer's start.
 - **Prefill round 2: combined bracket pending (added 2026-12-19, [plan](harness/plans/prefill-round2-combo.md)).** Branch `candidate/prefill-round2` merges the sync-diet, owner-chain-fusion and owner-window branches (image `white-whale:d457236`, with the review's fusion recovery fix; not run). Timed arms C1 / XA (all four flags) / XB (sync diet + fusion) / C2 / XR / XH / C3, traced planning boots per configuration and a warm c1 check; it settles the items below (fusion's 505k sample and planning recoveries, the owner-window per-lever verdicts).
 - **Prompt sync diet: promotion pending (added 2026-12-17, [session prompt-sync-diet](reports/prompt-sync-diet-20261217.md)).** `WW_PROMPT_SYNC_DIET=1` (branch `experiment/prompt-sync-diet`, image `white-whale:9c20bcd`) is bit-identical and −3 to −8 % cold TTFT at 60k / 196k / 505k against both controls, decode flat; promotion with owner-chain-fusion is the coordinator's call. Open: the router read-back now carries the idle (531 ms of waits per chunk); the lanes session's lazy drain was slower because of allocator churn, which the diet removes: re-measure it on top. Unmeasured: a warm decode check of lever E.
 - **Owner chain fusion: second 505k sample (added 2026-12-17, [session owner-chain-fusion](reports/owner-chain-fusion-20261217.md)).** `WW_PROMPT_FUSE_CHAIN` (built, runtime, default off) is bit-identical and −2.7 / −1.9 % at cold 60k / 196k; its one 505k sample was +5.0 % (40.80 vs 38.85 s). Run the planned X3 / C5 505k pair (plan addendum) before promoting; then a decode check.
@@ -2027,6 +2028,31 @@ production settings + harness pins, one cold boot per arm. CPU cap 225 W, stock 
   off; equal wall time); F4 / F5 of the note, not built. Not merged, not rolled.
 
 [Report](reports/owner-chain-fusion-20261217.md) · [Raw](results/agents/owner-chain-fusion-20261217/) · [Plan](harness/plans/owner-chain-fusion.md) · [Note](../docs/notes/owner-chain-fusion-2026-12-17.md)
+
+**Session router-early-fp8-push: the x push per fused-expand slice (`WW_X_PUSH_EARLY`); mode 2 kept as a candidate for promotion (2026-12-19 21:16 – 21:42 PST host clock).**
+Branch `experiment/router-early-fp8-push` from `candidate/prefill-round2`; image `white-whale:3688164` (`LATEST` not
+set) for every arm. Every arm runs production settings, the harness pins and the four round-2 levers (the controls
+too). One cold boot per arm, CPU cap 225 W, stock GPU clocks. Xid 0 → 0.
+
+- **Not built (design note §1–2):**
+  - the narrow push: the expert kernels' int8 step follows a per-expert sign/scale vector and a Hadamard, so only FP16
+    x is shared by all experts;
+  - the early router: nothing sits between the fused expand and the router, and the read-back uses SM stores.
+- **Built (runtime, default off):** the FP16 push copies each fused-expand slice after its own event. Mode 2 also
+  waits for the previous use's last landing reader instead of the peer's queue.
+- **Identity:** the GPU test passes (1,336 digests per arm, incl. the peer's x landing, tokens, KV + DSpark;
+  modes 0 / 1 / 2 / 0). Cold hashes equal the controls' and cmp-1214's. Planning `61da3309f2d4` (mode 2).
+- **TTFT (two seeds; controls C1 / C2 4.13 / 4.12 s at 60k, 12.93 / 12.97 s at 196k):**
+  - XS2: 4.11 s (−0.4 / −0.0 %), 12.74 s (−1.5 / −1.8 %, both samples below all four control samples), 505k 34.10
+    against 34.82 s (−2.1 %, one sample each);
+  - XS1: flat at both sizes.
+- **Mechanism (nsys, 166 layers):** push end 2.56 → 0.65 ms after the top-k; peer's first expert kernel 2.73 → 1.57 ms;
+  last `wo_b` landing +0.06 ms. The host route path is now the floor.
+- **Not regressed:** VRAM floor inside the controls' range; no OOM retry. Decode not measured: the lever acts only in
+  the fused prompt chain.
+- **Open:** why 60k gains nothing (no 60k capture). Not merged, not promoted.
+
+[Report](reports/router-early-fp8-push-20261219.md) · [Raw](results/agents/router-early-fp8-push-20261219/) · [Plan](harness/plans/router-early-fp8-push.md) · [Note](../docs/notes/router-early-fp8-push-2026-12-19.md)
 
 **Session owner-window-critical-path: route read-back by SM stores, hot-before-cold, slice counts (open, measurement pending, 2026-12-17 18:09 – 20:16 PST).**
 Branch `experiment/owner-window-critical-path` from `main` `11c29c75`; image `white-whale:88a04fd` (`LATEST` not set).

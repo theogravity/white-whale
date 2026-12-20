@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Design 2026-12-19, not measured. The narrow x push is impossible bit-identically: the expert kernels' only per-token form of x is FP16; their int8 step follows a per-expert sign/scale vector and a Hadamard, so the int8 rows depend on the expert. The early router is already in place on candidate/prefill-round2 (nothing runs between the expand and the router, and the read-back uses SM stores), so it was not built. Built instead (runtime, default off): WW_X_PUSH_EARLY, the x push per fused-expand slice. Estimate -15 to -35 ms per 12,288-row chunk. GPU bracket pending.
-link: ../../benchmarks/harness/plans/router-early-fp8-push.md
+<!-- status: measured
+conclusion: Measured 2026-12-19 (session router-early-fp8-push). The narrow x push is impossible bit-identically (the int8 step follows a per-expert sign/scale vector); the early router was already in place on candidate/prefill-round2; neither was built. Built instead: WW_X_PUSH_EARLY (runtime, default off). Mode 2 is bit-identical and -1.5 / -1.8 % at cold 196k, -2.1 % at 505k, flat at 60k against the four-lever controls; nsys: push end 2.56 -> 0.65 ms and the peer's experts 1.16 ms earlier per layer. Kept as a candidate for promotion; mode 1 not shown.
+link: ../../benchmarks/reports/router-early-fp8-push-20261219.md
 -->
 # Router early, narrow x push: the owner window after round 2 (2026-12-19)
+
+> **GPU result (2026-12-19, [session report](../../benchmarks/reports/router-early-fp8-push-20261219.md)):**
+> `WW_X_PUSH_EARLY=2` kept as a candidate for promotion. Identity holds; cold 196k −1.5 / −1.8 %, 505k −2.1 %, 60k flat.
+> Mode 1 not shown. [Section 7](#7-results-2026-12-19).
 
 Design study for whoever works on cold-prefill TTFT against vLLM. It covers the experiment "issue the prompt router
 earlier, and push x to the peer in the form the expert kernels consume".
@@ -187,3 +191,20 @@ Gates of the bracket: [plan §2](../../benchmarks/harness/plans/router-early-fp8
 - Whether the early slices slow the `wo_b` result pulls.
 - That the expand's per-slice events fire in time: the host must lead the GPU at the FFN boundary, as P1 showed
   (5–25 ms).
+
+## 7. Results (2026-12-19)
+
+From the [session report](../../benchmarks/reports/router-early-fp8-push-20261219.md):
+
+| Check | Estimate (§4.2) | Measured |
+|---|---|---|
+| Push start, ms after the top-k (mode 2) | ~1.2 ms before the expand end | −2.05 (control −0.80) |
+| Push end, ms after the top-k | before the cold uploads | 0.65 (control 2.56) |
+| Peer's first expert kernel | ~1.6–1.9 ms earlier | 1.16 ms earlier (2.73 → 1.57) |
+| Last `wo_b` slice landing | risk: later | +0.06 ms |
+| Cold TTFT | −2 to −4 % | 196k −1.5 / −1.8 %, 505k −2.1 %, 60k flat |
+
+- Identity: the GPU test, the cold hashes and planning `61da3309f2d4` all pass.
+- Mode 1 is flat. The likely cause (no mode-1 capture): its `x_free` waits for the peer's queued work, so the push starts near the expand end.
+- The router top-k ends 0.8 ms after the expand, not the ~0.45 ms of §2. The peer now starts after the push ends.
+  The host route path is the floor, so an earlier router or a GPU descriptor build is the next step.
