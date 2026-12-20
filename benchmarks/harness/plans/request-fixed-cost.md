@@ -70,3 +70,10 @@ As session prompt-route-host-path's plan (§2–§3), with these:
 | PV | ~8 min |
 | W | ~20 min |
 | **Total** | **~50 min**; stop at 1 h 30 min |
+
+## 5. Amendment (2026-12-20 11:38, before its GPU time): planning control
+
+PV (lever on) showed a VRAM floor of 42 MiB on GPU 1 and 76 scratch recoveries; this session has no flag-off planning
+arm on the same image to compare. PC: one planning boot, flag off, same image
+(`session.sh PC:PLAN_ONLY=1,WARM=0`, ~8 min). Also G was re-run with a fourth arm that forces the inline completion
+(`bracket-g2/`).
