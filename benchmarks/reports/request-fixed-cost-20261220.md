@@ -126,3 +126,63 @@ at 60k (3.1–6.0 %) and 216–358 ms at 196k (1.7–2.9 %). What is left: the l
 - Ledger entry and open item; note status measured; plan status line.
 - Scratch prefix tiers (`bracket/prefix-scratch`, `bracket-g2/prefix-scratch`, the warm bracket's tier for this
   image) and `/run/user/1000/ww-auth.*` deleted after the session; production up on `white-whale:2b0892a` (healthy).
+
+## 8. Addendum (2026-12-20 11:55 – 12:35 PST): is it only moving work past the first token?
+
+Asked before a promotion ([plan §6–§7](../harness/plans/request-fixed-cost.md#6-amendment-2026-12-20-before-its-gpu-time-is-it-only-moving-work-past-the-first-token)).
+Image `white-whale:9cf33cb`; raw data in `part-a/`, `part-a2/`, `part-b/`; tables in `analysis/part-a.md`,
+`analysis/part-a2.md`, `analysis/agent-turns.md`. Xid 0 → 0 throughout; production restored after each run.
+
+### 8.1 Whole requests on identical text (part A', cold boots LC1 / LX / LC2)
+
+Each arm ran the same two prompt sets on a fresh tier (60k with 512 generated tokens, 196k with 2,048, greedy,
+streamed; every request ran to its token limit). Seconds:
+
+| Prompt | Arm | TTFT | Token 2 | Token 32 | Total |
+|---|---|---:|---:|---:|---:|
+| 60k set 1 | LC1 / **LX** / LC2 | 4.073 / **3.867** / 4.078 | 4.117 / **4.076** / 4.124 | 4.298 / **4.255** / 4.305 | 7.339 / **7.260** / 7.333 |
+| 60k set 2 | LC1 / **LX** / LC2 | 4.119 / **3.927** / 4.123 | 4.155 / **4.122** / 4.161 | 4.330 / **4.296** / 4.336 | 6.322 / **6.292** / 6.335 |
+| 196k set 1 | LC1 / **LX** / LC2 | 12.855 / **12.555** / 12.880 | 12.893 / **12.888** / 12.917 | 13.094 / **13.095** / 13.123 | 16.954 / **16.939** / 16.960 |
+| 196k set 2 | LC1 / **LX** / LC2 | 12.669 / **12.327** / 12.659 | 12.705 / **12.632** / 12.695 | 12.912 / **12.839** / 12.902 | 17.157 / **17.075** / 17.156 |
+
+- Part of the gain is moved work: token 2 waits for the passes (~200 ms at 60k, ~320 ms at 196k), so the gap at
+  token 2 is −0.9 to −1.1 % at 60k and −0.1 to −0.5 % at 196k, against −4.7 to −5.1 % and −2.4 to −2.7 % at the first
+  token.
+- Not all of it: the total request time is lower in every set (−0.5 to −1.1 % at 60k, −0.1 to −0.5 % at 196k), outside
+  the controls' spread (≤ 0.2 %). A pass after the prompt costs ~60 ms against 60–110 ms inside a step.
+
+### 8.2 Held engine, runtime arms (part A, C1 X1 C2 X2 C3)
+
+The arms' first prompt line differed (no restores), so their generated text differed:
+
+- TTFT −3.5 to −6.1 % at 60k and −2.7 to −4.1 % at 196k against every control.
+- Token 32: 60k 4.352 / 4.265 against 4.315–4.398 s; 196k 12.83 / 12.85 against 12.94–13.13 s.
+- Total time spread 6.28–7.21 s across the three 60k controls (different text, different drafter acceptance): not
+  used for the verdict.
+
+### 8.3 Two concurrent cold 60k prompts (part A, PC1 / PX / PC2)
+
+- The first prompt's first chunk ran alone and deferred; its store point completed inline once the second prompt
+  joined. Counters per prompt: 1 deferred, 1 inline, 0 held.
+- TTFT 7.95 / 8.03 s against 7.99–8.12 s; total 8.50 / 8.60 against 8.52–8.69 s: inert and harmless.
+- This is the inline path's first run on a serving engine (the GPU test forces it on the model).
+
+### 8.4 Closed-loop agent turns (part B, cold boots AC1 / AX / AC2)
+
+The comparison's fixture: two planning halves, greedy, 2 s think time, exact re-send, 40k history. Production's
+turn settings (`WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1`), fresh tier: every request in the real-session regime.
+
+| Arm | Tool turns, median TTFT s (n) | User turns, median TTFT s (n) | First requests, TTFT s | Session wall s | Hashes |
+|---|---:|---:|---|---:|---|
+| AC1 | 0.079 (21) | 0.186 (8) | 2.96 / 0.39 / 0.26 / 0.31 | 342.3 | 4 / 4 = cmp-20261220 |
+| AX | 0.074 (21) | 0.183 (8) | **2.69** / 0.39 / 0.26 / 0.31 | 341.9 | equal |
+| AC2 | 0.075 (21) | 0.186 (8) | 2.96 / 0.39 / 0.27 / 0.31 | 342.2 | equal |
+
+- The lever deferred the 4 full-chunk store points of the first ~38k prompt (4 passes, 297 ms after its first token).
+- Session wall flat (−0.1 %); tool and user medians equal or lower; outputs identical.
+
+### 8.5 Verdict against the promotion rule
+
+- TTFT better ✓. Total request time not worse than both controls: lower in all four sets ✓.
+- Agent-turn session wall not worse ✓.
+- **Promote.** The steps and checks follow in the promotion records (ledger, CHANGELOG).

@@ -1,0 +1,16 @@
+2026-12-20T12:24:31-08:00 session.sh 1795785: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1622562 (bash), pid 1789446 (python3)
+2026-12-20T12:25:41-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-fixed/benchmarks/results/agents/request-fixed-cost-20261220/part-a2/production-stopped
+2026-12-20T12:28:13-08:00 arm.sh 1805883: end of run (exit 0): nested under 1804507, which applies the restore rule at its end
+2026-12-20T12:30:36-08:00 arm.sh 1825587: end of run (exit 0): nested under 1804507, which applies the restore rule at its end
+2026-12-20T12:33:00-08:00 arm.sh 1845375: end of run (exit 0): nested under 1804507, which applies the restore rule at its end
+2026-12-20T12:33:00-08:00 session.sh 1804507: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T12:33:00-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T12:34:16-08:00 session.sh 1804507: restore outcome: production running
+2026-12-20T12:34:16-08:00 session.sh 1804507: post-check production: up

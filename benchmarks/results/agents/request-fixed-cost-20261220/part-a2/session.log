@@ -1,0 +1,11 @@
+2026-12-20T12:25:50-08:00 session start: image white-whale:9cf33cb xid 0 power_cap 225000000 steps [LC1:LONG=1 LX:WW_DEFER_CHECKPOINT_DECODER=1,LONG=1 LC2:LONG=1]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T12:25:50-08:00 begin LC1 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-20T12:28:13-08:00 end LC1 rc=0 recoveries prompts/arm ?/13 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T12:28:13-08:00 begin LX plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1]
+2026-12-20T12:30:36-08:00 end LX rc=0 recoveries prompts/arm ?/15 pooled-scratch 1 in 1 bursts (max 1) route_split 0 verified 0
+2026-12-20T12:30:36-08:00 begin LC2 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-20T12:33:00-08:00 end LC2 rc=0 recoveries prompts/arm ?/15 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T12:33:00-08:00 session end xid 0
