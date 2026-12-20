@@ -13,8 +13,8 @@ The brief asked for four arms: C / XR (early router) / XP (narrow push) / XRP (b
 | XRP | dropped | both of the above |
 | XS1, XS2: `WW_X_PUSH_EARLY=1` / `2` | **built**, measured here | the push per fused-expand slice ([note §4](../../../docs/notes/router-early-fp8-push-2026-12-19.md#4-built-instead-ww_x_push_early-the-push-per-fused-expand-slice)) |
 
-- **Image:** `white-whale:<sha>`, built from this branch with `deploy/build-image.sh host` (`LATEST` not set). The
-  tag goes into `WW_IMAGE` in section 4; the session report records it.
+- **Image:** `white-whale:3688164` (`LATEST` not set), built 2026-12-19 from `3688164e` with
+  `deploy/build-image.sh host`. Later commits change only the plan and records.
 - **Base settings:** every arm runs production settings, the harness pins and the four round-2 levers (`ALL4` below).
   The control is the candidate, not production. `WW_X_PUSH_EARLY` needs `WW_PROMPT_FUSE_CHAIN=1`. The candidate's
   own bracket ([prefill-round2-combo](prefill-round2-combo.md)) decides the four levers; this one decides only the
@@ -29,7 +29,7 @@ The brief asked for four arms: C / XR (early router) / XP (narrow push) / XRP (b
 
 | Step | What | Flags (on top of production settings, the harness pins and `ALL4`) | Extra |
 |---|---|---|---|
-| M | mock ordering test (CPU) | — | `tests/run_moe_pressure.sh` (already run in the CPU phase; rerun only if the branch moved) |
+| M | mock ordering test (CPU) | — | done in the CPU phase (2026-12-19, archive of `3688164e`): `x-push-early` passes, and so do the other cases except `hop-staging`, `hop-staging-direct` and `hop-collect` (decode hop fusion, code this branch does not touch; not checked on the base archive) |
 | G | GPU identity test `cuda_x_push_early_matches` | production.env, subset plan, no hot pin | `tools/test_gpu.sh`, modes 0 / 1 / 2 / 0 |
 | C1 | cold timed arm | none | — |
 | XS2 | cold timed arm | `WW_X_PUSH_EARLY=2` | 505k |
@@ -91,7 +91,7 @@ and restores production itself.
 ```bash
 cd /home/theo/src/ww-router
 R=benchmarks/results/agents/router-early-fp8-push-20261219
-WW_IMAGE=white-whale:<sha> nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
+WW_IMAGE=white-whale:3688164 nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
 ```
 
 - No arguments run the full order of section 1 (G and the cold arms, P2, NC, NX2).

@@ -9,7 +9,7 @@ D=$(cd "$(dirname "$0")" && pwd)
 _prod=${WW_PROD_REPO:-$(git -C "$D" worktree list --porcelain | sed -n '1s/^worktree //p')}
 [ -n "${WW_ENV_FILE:-}" ] || export WW_ENV_FILE=$(sed -n 's/^WW_ENV_FILE=//p' "$_prod/deploy/.env" 2>/dev/null | head -1)
 export WW_BENCH_OUT=${WW_BENCH_OUT:-$D/bracket} STOP_PRODUCTION=1
-: "${WW_IMAGE:?set WW_IMAGE (white-whale:<sha> of this branch)}"
+: "${WW_IMAGE:?set WW_IMAGE (white-whale:3688164)}"
 mkdir -p "$WW_BENCH_OUT" /tmp/ww-rx/nsys
 source "$D/../../../harness/lib.sh"
 log() { echo "$(date -Is) $*" | tee -a "$OUT/session.log"; }
