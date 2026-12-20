@@ -34,11 +34,11 @@ done
 docker logs "$SERVICE" > "$OUT/$label.boot.log" 2>&1 || true
 scrub_key "$OUT/$label.boot.log"
 share=$(want_of WW_PROMPT_OWNER_SHARE "$@"); plan=$(want_of WW_BALANCE_PLAN "$@")
-grep -q "^prompt owner share ${share:-NONE}:" "$OUT/$label.boot.log"; s_ok=$?
-grep -q "^balance plan: .* hot experts replicated" "$OUT/$label.boot.log"; p_ok=$?
+grep -q "prompt owner share ${share:-NONE}:" "$OUT/$label.boot.log"; s_ok=$?
+grep -q "balance plan: .* hot experts replicated" "$OUT/$label.boot.log"; p_ok=$?
 echo "boot share=[$share] line=$([ $s_ok = 0 ] && echo yes || echo no) plan=[$plan] line=$([ $p_ok = 0 ] && echo yes || echo no)" >> "$M"
-grep "^balance plan:" "$OUT/$label.boot.log" >> "$M"
-if { [ -n "$share" ] && [ $s_ok != 0 ]; } || { [ -z "$share" ] && grep -q "^prompt owner share" "$OUT/$label.boot.log"; } ||
+grep "balance plan:" "$OUT/$label.boot.log" >> "$M"
+if { [ -n "$share" ] && [ $s_ok != 0 ]; } || { [ -z "$share" ] && grep -q "prompt owner share" "$OUT/$label.boot.log"; } ||
    { [ -n "$plan" ] && [ $p_ok != 0 ]; } || { [ -z "$plan" ] && [ $p_ok = 0 ]; }; then
     echo "boot_only_mismatch $(date -Is)" >> "$M"; server_down; exit 6
 fi
