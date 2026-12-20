@@ -62,7 +62,7 @@ The brief asked for four arms: C / XR (early router) / XP (narrow push) / XRP (b
 |---|---|---|
 | GPU identity (step G) | modes 0 / 1 / 2 / 0: equal peer-landing digests after every layer's staging, equal h / x digests at every fused boundary, equal tokens, equal KV + DSpark snapshots; mode 1 and 2 counters > 0, mode 2 early free > 0, mode 0 counters unchanged | `G.log` |
 | Flags reached the boot | `GET /admin/flags` of the five names (`ALL4` + `WW_X_PUSH_EARLY`) equals the arm's; a mismatch ends the arm (exit 6) and the session | `arm.sh`, `<label>.meta` |
-| Cold identity | every prompt's content hash in XS2 / XS1 equals C1's and C2's. Also compare with session cmp-1214's references (`3fc17bbcefdd`, `c9381c90daa7`, `0875c8c13364`, `9cd7e4e2545f`; 505k `46cdedc48ca4`). A control that differs from cmp-1214 is the candidate's finding (`WW_HOT_BEFORE_COLD` is hash-gated in its own bracket), not this lever's | `table.py` |
+| Cold identity | every prompt's content hash in XS2 / XS1 equals C1's and C2's. Also compare with session cmp-1214's references (`3fc17bbcefdd`, `c9381c90daa7`, `0875c8c13364`, `9cd7e4e2545f`; 505k `46cdedc48ca4`). The candidate's XA arm (all four levers) matched all five on 2026-12-19, so a control off them points to the image, not this lever | `table.py` |
 | Planning identity | P2's `plan1` greedy `61da3309f2d4` with `WW_PREFIX_TURN_STEPS=0` (the harness pins it) | `table.py` |
 | Lever took effect | XS1 / XS2: `x_push_early` and `x_push_early_slices` grow; XS2: `x_push_early_free` grows; `x_push_early_declined` 0 on the timed prompts; controls: the four counters absent or unchanged | `table.py` "Lever counters" |
 | VRAM floor | minimum free VRAM per GPU in the timed prompts (`<label>.vram`, 250 ms); no failed allocation | `table.py`, server log |
@@ -110,15 +110,17 @@ WW_IMAGE=white-whale:<sha> nohup env -u SHELLOPTS bash $R/session.sh > $R/sessio
 
 ## 5. Time budget
 
+Arm times from the candidate's own bracket (2026-12-19 19:00–19:40, `prefill-round2-combo` session log): a cold timed
+arm took 2–3 min, a traced planning boot ~8 min.
+
 | Step | Estimate |
 |---|---|
 | G (model load, 5 prompt passes of 3 × 12,288 + 77 tokens) | ~20 min |
-| Four cold timed arms (boot ~6–8 min, warm-up, ~1 min of prompts) | ~40 min |
-| 505k on XS2 and C2 | ~2 min |
-| P2 (boot, planning ~4 min) | ~12 min |
-| NC, NX2 (boot, one prompt, capture) | ~20 min |
+| Four cold timed arms, 505k on two | ~12 min |
+| P2 (boot, planning; no allocation trace) | ~6 min |
+| NC, NX2 (boot, one prompt, capture) | ~10 min |
 | Restore and checks | ~5 min |
-| **Total** | **~1 h 40 min**; stop at 2 h 15 min |
+| **Total** | **~55 min**; stop at 1 h 30 min |
 
 ## 6. Stop rules
 
