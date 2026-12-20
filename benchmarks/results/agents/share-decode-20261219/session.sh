@@ -24,7 +24,10 @@ for step in "$@"; do
     case $rest in hold) hold=1; rest="" ;; hold:*) hold=1; rest=${rest#hold:} ;; esac
     A=$OUT/$label; x0=$(xid_count)
     log "begin $label hold=$hold boot_env=[$BOOT_BASE $rest]"
-    ( NO_RESTORE=1 WW_BENCH_OUT=$A PRIME=cold PHASES=c6,c1,plan1 HOLD=$hold HOLD_MEASURE=0 BOOT_ENV="$BOOT_BASE $rest" \
+    # The share arms change prompt arithmetic, so their prime cannot match the frozen references: record mode makes
+    # each share boot's own prime the reference of its phases (hashes are compared with the controls' afterwards).
+    rec=0; case $label in S*) rec=1 ;; esac
+    ( WW_REF_RECORD=$rec NO_RESTORE=1 WW_BENCH_OUT=$A PRIME=cold PHASES=c6,c1,plan1 HOLD=$hold HOLD_MEASURE=0 BOOT_ENV="$BOOT_BASE $rest" \
         env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" C > "$OUT/$label.log" 2>&1 ) &
     wb=$!
     if [ $hold = 1 ]; then
