@@ -1,0 +1,29 @@
+timestamp, index, name, power.limit [W], power.draw [W], clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], temperature.gpu, memory.used [MiB], utilization.gpu [%], clocks_event_reasons.active
+2026/12/20 03:01:35.706, 1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 46.60 W, 180 MHz, 810 MHz, 3090 MHz, 34, 20 MiB, 0 %, 0x0000000000000400
+2026/12/20 03:01:35.716, 2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 70.48 W, 510 MHz, 13365 MHz, 3090 MHz, 33, 20 MiB, 0 %, 0x0000000000000400
+uptime:  03:01:35 up 1 day, 15:06,  1 user,  load average: 18.20, 22.24, 21.95
+               total        used        free      shared  buff/cache   available
+Mem:             246          13         151           0          84         233
+/dev/nvme3n1    1.8T  847G  893G  49% /home
+hmn-fleet-test-pg postgres:16-alpine Up 23 hours
+hmn-test-postgres postgres:16-alpine Up 28 hours
+litellm_proxy ds4-litellm-context:1.109.0 Up 38 hours
+elephant-1 57effefde3f8 Up 38 hours (healthy)
+litellm_db postgres:16-alpine Up 39 hours (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 39 hours
+searxng-core searxng/searxng:latest Up 39 hours
+hmn-caddy caddy:2-alpine Up 39 hours
+hmn-pgadmin dpage/pgadmin4 Up 39 hours
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 39 hours
+hmn-redis 6ab0b6e73817 Up 39 hours (healthy)
+hmn-postgres e013e867e712 Up 39 hours (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 39 hours
+gpu_uuid, pid, used_gpu_memory [MiB]
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 20305, 66 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 720068, 11456 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 13476, 480 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 4137447, 397 MiB
+index, clocks.applications.graphics [MHz], clocks.applications.memory [MHz], clocks.default_applications.graphics [MHz], clocks.default_applications.memory [MHz]
+1, [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated]
+2, [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated]
+cpu_power_cap_uW: 225000000 (amd_hsmp_hwmon)
