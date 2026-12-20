@@ -1,0 +1,6 @@
+2026-12-19T23:55:02-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [H P]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-19T23:55:03-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
+2026-12-19T23:56:43-08:00 H ended without holding: production: DOWN 

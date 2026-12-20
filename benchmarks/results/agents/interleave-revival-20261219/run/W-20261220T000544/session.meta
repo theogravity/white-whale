@@ -1,0 +1,5 @@
+start 2026-12-20T00:05:44-08:00 image=white-whale:3b7f12b image_id=sha256:6e73e5253bfc579b1c9d19fa2635e67bb8628914f593014b299ba0b1b8eef52c prime=none prefix_dir=/home/theo/src/ww-interleave/benchmarks/results/agents/interleave-revival-20261219/run/W-20261220T000544/prefix-scratch (0 files, 0 bytes)
+phases=c6,c1,25k session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_STEP_TIMING=1 wt=/home/theo/src/ww-interleave prod_up=0 xid_before=0
+boot_start 2026-12-20T00:05:45-08:00
+serving 2026-12-20T00:07:03-08:00 boot_s=78
+xid_after=0 cores=0 rc=0 end 2026-12-20T00:42:16-08:00

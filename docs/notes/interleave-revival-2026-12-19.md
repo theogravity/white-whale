@@ -1,8 +1,12 @@
-<!-- status: open
-conclusion: Decode-priority prefill interleave (WW_PREFILL_INTERLEAVE) revived on candidate/prefill-round2. Session F's hash difference was the head-parallel gate (WW_HEAD_PARALLEL_MIXED unset then): the diverging request's unsliced chunk ran beside a decoder in the flag-off arm and alone in the flag-on arm; production pins MIXED=1 since 2026-12-11. The broken GPU test runner (empty WW_PREFIX_DIR, missing production settings, container cold-plan path) is fixed. Session F's 45-58 % fallback rate came from a per-prompt delay cap spent inside the first chunk at ROWS 1024 and from the one-prompt-per-step rule: the cap is now per chunk and several prompts may slice while paused chunks hold at most one chunk of rows. CPU-built and tested; GPU identity test and bracket pending. Modelled gain at C3 with turn steps: about +0.5-1.5 % per client, inside the noise band.
+<!-- status: measured
+conclusion: Measured 2026-12-19/20 (session interleave-revival, image 3b7f12b, round-2 levers on): not kept, parked. Identity holds (GPU test incl. the round-2 levers and two prompts sliced together; C3 planning H1 greedy 12/12 with WW_HEAD_PARALLEL_MIXED=1, so session F's difference was the head-parallel gate). Fallback rate 0 on the T = 1 bracket (0.11 greedy without turn steps; session F ~0.5). Planning C3 T = 1, two samples against three controls: per-client decode +1.6 % (inside the 4.9 % control spread), aggregate -4.9 % (one sample -10.6 %), TTFT of prefilling requests +20 %. The time-share is too small to measure, as modelled; reopen only as decode rows in the prompt forward.
 link: ../../benchmarks/harness/plans/interleave-revival.md
 -->
 # Interleave revival: decode-priority prefill interleave on the prefill round-2 candidate (2026-12-19)
+
+> **GPU result (2026-12-20, [session report](../../benchmarks/reports/interleave-revival-20261219.md)):** not kept,
+> parked. Identity holds (GPU test, C3 greedy 12 / 12 with `WW_HEAD_PARALLEL_MIXED=1`). Fallback rate 0 at T = 1.
+> Per-client decode +1.6 % (inside the 4.9 % control spread), aggregate −4.9 %, TTFT of prefilling requests +20 %.
 
 Design note for whoever measures or promotes `WW_PREFILL_INTERLEAVE`. Branch `experiment/interleave-revival` from
 `candidate/prefill-round2` (`20ff0775`). CPU work only: built and unit-tested on the CPU; nothing here ran on a GPU.

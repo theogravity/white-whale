@@ -1,4 +1,13 @@
-2026-12-19T23:55:02-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [H P]
-2026-12-19T23:55:03-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
-2026-12-19T23:56:43-08:00 H ended without holding: production: DOWN 
+2026-12-20T00:05:44-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [H P]
+2026-12-20T00:05:44-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
+2026-12-20T00:07:04-08:00 H holding; WW_HEAD_PARALLEL_MIXED=1 WW_HEAD_PARALLEL_PREFILL=1 WW_HOT_BEFORE_COLD=1 WW_PREFIX_TURN_STEPS=0 WW_PROMPT_FUSE_CHAIN=1 WW_PROMPT_SYNC_DIET=1 WW_ROUTE_READ_SM=1 
+2026-12-20T00:07:04-08:00 begin P (T = 1 bracket, turn steps on)
+2026-12-20T00:12:54-08:00 P0-prime rc=0 s=349 per-client 109.8 (104.0 / 108.1 / 117.3) agg 277.0 overlap 5.2 % prefilling TTFT 1.90 s chunks 0/0 yields 0 fallback rate – sha c8acfe704a36
+2026-12-20T00:19:09-08:00 P-C1 rc=0 s=375 per-client 105.9 (108.3 / 103.5 / 106.0) agg 289.9 overlap 4.4 % prefilling TTFT 0.94 s chunks 0/0 yields 0 fallback rate – sha 1844c13f8953
+2026-12-20T00:25:18-08:00 P-X1 rc=0 s=368 per-client 113.0 (107.3 / 113.6 / 117.9) agg 259.1 overlap 4.1 % prefilling TTFT 1.20 s chunks 15/15 yields 93 fallback rate 0.00 sha 4481b558f29a
+2026-12-20T00:31:26-08:00 P-C2 rc=0 s=367 per-client 111.2 (110.0 / 120.1 / 103.6) agg 289.0 overlap 3.5 % prefilling TTFT 0.99 s chunks 0/0 yields 0 fallback rate – sha f87b42b7cb08
+2026-12-20T00:36:39-08:00 P-X2 rc=0 s=312 per-client 106.3 (105.3 / 113.1 / 100.5) agg 286.7 overlap 4.9 % prefilling TTFT 1.18 s chunks 16/16 yields 82 fallback rate 0.00 sha 39ce65aba0ed
+2026-12-20T00:42:05-08:00 P-C3 rc=0 s=325 per-client 106.6 (101.2 / 107.4 / 111.2) agg 282.4 overlap 4.8 % prefilling TTFT 1.04 s chunks 0/0 yields 0 fallback rate – sha 8e008b5d7bcd
+2026-12-20T00:42:16-08:00 warm_bracket exit rc=0
+2026-12-20T00:42:16-08:00 session end xid 0
 production: up

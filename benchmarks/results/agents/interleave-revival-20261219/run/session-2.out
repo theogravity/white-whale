@@ -1,0 +1,4 @@
+2026-12-19T23:55:02-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [H P]
+2026-12-19T23:55:03-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
+2026-12-19T23:56:43-08:00 H ended without holding: production: DOWN 
+production: up
