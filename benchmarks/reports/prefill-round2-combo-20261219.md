@@ -60,6 +60,24 @@ Seconds; seeds a / b and their mean. Δ against the neighbouring controls.
 - vLLM reference, session cmp-1214 (2026-12-15, not re-run): 3.88 / 12.89 / 36.06 s. XA is +6.4 % at 60k, +0.6 % at
   196k and −4.1 % at 505k against it ([BENCHMARKS.md, Since the comparison](../../BENCHMARKS.md#since-the-comparison)).
 
+### 2a. Cold prefill rate (addendum, 2026-12-19 21:30 PST)
+
+Prompt tokens ÷ TTFT per prompt (the token counts of the cmp-1214 prompts: 60,050 / 60,165, 195,738 / 195,668, 504,976),
+then the mean of seeds a / b. Computed from the same `bracket/*.jsonl` rows as section 2.
+
+| Arm | 60k tok/s | 196k tok/s | 505k tok/s |
+|---|---:|---:|---:|
+| C1 | 13,067 | 13,660 | — |
+| **XA** | **14,557** | **15,087** | **14,607** |
+| XB | 13,942 | 14,536 | — |
+| C2 | 13,144 | 13,567 | 12,517 |
+| XR | 13,075 | 13,395 | — |
+| XH | 13,498 | 13,879 | — |
+| C3 | 13,026 | 13,026 | — |
+
+- XA against the C1 / C2 mean (13,106 / 13,614 / 12,517 tok/s): +11.1 % / +10.8 % / +16.7 %.
+- vLLM, session cmp-1214 (not re-run): 15,501 / 15,188 / 14,013 tok/s; XA is −6.1 % / −0.7 % / +4.2 % against it.
+
 ## 3. Verdict per lever
 
 | Lever | Alone | In the combination | Verdict |

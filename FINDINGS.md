@@ -1250,8 +1250,9 @@ Where vLLM leads, and why:
   isolated here. White Whale still reaches the last first token of a six-client 404k prime first (−3 %): concurrency
   hides less of its prefill than vLLM's single-prompt path does.
   - Since 2026-12-19 (Phase L, [session prefill-round2-combo](benchmarks/reports/prefill-round2-combo-20261219.md)):
-    the four prefill round-2 flags bring White Whale's cold single prompts to 4.13 / 12.97 / 34.57 s. Against
-    cmp-1214's vLLM numbers that is +6.4 % at 60k, parity at 196k (+0.6 %) and −4.1 % (White Whale faster) at 505k.
+    the four prefill round-2 flags bring White Whale's cold single prompts to 14.6k / 15.1k / 14.6k tok/s
+    (4.13 / 12.97 / 34.57 s). Against cmp-1214's vLLM numbers (15.5k / 15.2k / 14.0k tok/s) that is −6 % at 60k,
+    parity at 196k (−0.7 %) and +4 % (White Whale faster) at 505k.
   - These come from the harness bracket on cold boots, not from a comparison session: vLLM was not re-run, and the
     table above keeps the cmp-1214 values.
 - **Planning decode, C1 and C3.** vLLM verifies 5 drafts per step and accepts 2.0–2.6 of them; at C1 White Whale's
@@ -1277,7 +1278,7 @@ Remaining levers ([open items](benchmarks/experiment-ledger.md#open-items-2026-1
 
 | Lever | Estimated value | Status |
 |---|---|---|
-| Cold single-prompt prefill against vLLM at 225 W | vLLM led 10–18 % (session cmp-1214); since the round-2 flags (2026-12-19, harness bracket) +6.4 % at 60k, parity at 196k, White Whale −4 % at 505k | Open; the page-cache question of session V is answered (vLLM is faster at a 64–75 % resident cache) ([BENCHMARKS.md](BENCHMARKS.md#vllm-prefill-and-the-page-cache)) |
+| Cold single-prompt prefill against vLLM at 225 W | vLLM led 10–18 % (session cmp-1214); since the round-2 flags (2026-12-19, harness bracket) 14.6k / 15.1k / 14.6k against vLLM's 15.5k / 15.2k / 14.0k tok/s: −6 % at 60k, parity at 196k, White Whale +4 % at 505k | Open; the page-cache question of session V is answered (vLLM is faster at a 64–75 % resident cache) ([BENCHMARKS.md](BENCHMARKS.md#vllm-prefill-and-the-page-cache)) |
 | Acceptance / tokens per step at planning contexts | 2.66–2.73 against 3.17 tokens per step; at equal depth ~0.06 of the gap is the head, ~0.12–0.18 engine-side ([session I](benchmarks/reports/session-i-20261211.md)) | Open; a cheaper step also lets the gate go deeper |
 | Adaptive expert-cache cap (g2) | −0.2 to −0.5 ms per planning step | Killed by the room probe; reopen when ≥ 4 GiB per GPU can be freed |
 | Shared expert on the idle card (d2) | −0.10 to −0.25 ms per planning step | Open, not built |

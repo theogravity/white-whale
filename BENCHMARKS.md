@@ -31,8 +31,9 @@ first client of a six-prompt burst.
 
 vLLM wins on these ([details](#where-vllm-still-wins)):
 
-- cold single prompts 60k / 196k / 505k: 3.88 / 12.89 / 36.06 against 4.57 / 14.71 / 39.59 s (pre-promotion: since
-  2026-12-19 White Whale measures 4.13 / 12.97 / 34.57 s, [Since the comparison](#since-the-comparison));
+- cold single prompts 60k / 196k / 505k: 15.5k / 15.2k / 14.0k against 13.1k / 13.3k / 12.8k tok/s (pre-promotion;
+  since 2026-12-19 White Whale measures 14.6k / 15.1k / 14.6k tok/s, i.e. −6 % / −1 % / +4 % against the same vLLM
+  numbers, [Since the comparison](#since-the-comparison));
 - planning decode: T = 0 −4.6 %, T = 1 −1.5 % / −10.3 %, C3 aggregate −20.2 %;
 - tool-turn TTFT: 0.174 against 0.191 s;
 - the first client of the six-prompt burst: 37.7 against 180.0 s (mean 112.5 against 180.1 s): prompt order, not
@@ -208,11 +209,26 @@ Session cmp-1214 (2026-12-15), as in the header table. Rates are aggregate token
 flags promoted together (`WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`, `WW_ROUTE_READ_SM`, `WW_HOT_BEFORE_COLD`;
 image `white-whale:d457236`).
 
-| Cold TTFT (s) | Control (same session) | White Whale, four flags | vLLM (cmp-1214, not re-run) | Δ against vLLM |
-|---|---:|---:|---:|---:|
-| 60k (mean of seed sets a and b) | 4.57 | **4.13** | 3.88 | +6.4 % |
-| 196k | 14.43 | **12.97** | 12.89 | +0.6 % |
-| 505k (one prompt) | 40.34 | **34.57** | 36.06 | −4.1 % |
+Cold single-prompt prefill rate (prompt tokens ÷ TTFT, mean of seed sets a and b; the control is the mean of the
+neighbouring arms C1 and C2 of the same session):
+
+| Prompt | Control (same session) | White Whale, four flags | vLLM (cmp-1214, not re-run) | Δ against control | Δ against vLLM |
+|---|---:|---:|---:|---:|---:|
+| 60k (60,050 / 60,165 tokens) | 13,106 tok/s | **14,557 tok/s** | 15,501 tok/s | +11.1 % | −6.1 % |
+| 196k (195,738 / 195,668 tokens) | 13,614 tok/s | **15,087 tok/s** | 15,188 tok/s | +10.8 % | −0.7 % |
+| 505k (504,976 tokens, one prompt) | 12,517 tok/s | **14,607 tok/s** | 14,013 tok/s | +16.7 % | +4.2 % |
+
+The same measurements as time to first token:
+
+| Prompt | Control (same session) | White Whale, four flags | vLLM (cmp-1214, not re-run) | Δ against control | Δ against vLLM |
+|---|---:|---:|---:|---:|---:|
+| 60k | 4.59 s | **4.13 s** | 3.88 s | −10.1 % | +6.4 % |
+| 196k | 14.38 s | **12.97 s** | 12.89 s | −9.8 % | +0.6 % |
+| 505k | 40.34 s | **34.57 s** | 36.06 s | −14.3 % | −4.1 % |
+
+Per lever, cold prefill rate at 60k / 196k (same session, mean of both seeds): sync diet + fusion 13,942 / 14,536
+tok/s; hot-before-cold alone 13,498 / 13,879; route read-back by SM stores alone 13,075 / 13,395 (flat against the
+controls); all four 14,557 / 15,087.
 
 - Method: the harness bracket, not a comparison session. One cold boot per arm on the same prompts and seeds as
   cmp-1214, empty prefix tier, production settings; controls before and after; 225 W CPU cap, stock GPU clocks.
@@ -409,8 +425,9 @@ each engine's OpenAI endpoint, then the harness needles.
 
 1. **Cold prefill** (single prompts +18 / +14 / +10 % at 60k / 196k / 505k; second cold 6 x 404k +2.0 %; the essays'
    cold prime +8.7 %; six cold 25.6k edits sharing a prefix 2.28 against 2.68 s).
-   - Since 2026-12-19 the single prompts are +6.4 % / +0.6 % / −4.1 % against the same vLLM numbers
-     ([Since the comparison](#since-the-comparison)); the other cold rows were not re-measured.
+   - Since 2026-12-19 the single prompts run at 14.6k / 15.1k / 14.6k tok/s against vLLM's 15.5k / 15.2k / 14.0k
+     (−6 % / −1 % / +4 %; TTFT +6.4 % / +0.6 % / −4.1 %) ([Since the comparison](#since-the-comparison)); the other
+     cold rows were not re-measured.
    - New since session V: vLLM's prefill is 2.2–2.6x faster than then, most likely from the CPU cap (180 → 225 W; its
      NVMe Engram gather runs on host threads). Not isolated.
    - White Whale still reaches the last first token of a six-client 404k prime first (180.2 against 186.3 s).

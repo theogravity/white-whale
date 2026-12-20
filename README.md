@@ -7,7 +7,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 - **Faster decode than vLLM:** on the same two GPUs and the same checkpoint, White Whale generates 25–118 % more tokens per
   second than a tuned vLLM stack at every tested concurrency (1–6 sessions) and context (4k–400k tokens): 419–602 tok/s
   for one session, 682–896 tok/s aggregate for six ([decode table](#headline-benchmarks)). Cached prompts also return
-  2–4x sooner; vLLM still leads cold prefill and planning text ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
+  2–4x sooner; vLLM still leads cold prefill at 60k and planning text ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, and RAM/disk KV offload.
 - **Image input:** the model's own vision encoder reads images sent as OpenAI, Anthropic or Responses image blocks;
@@ -89,6 +89,7 @@ sizes (untested; [details](BENCHMARKS.md#vllm-at-c5)).
 | Measure | White Whale | vLLM | Δ |
 |---|---:|---:|---:|
 | Cold single-prompt prefill rate, 60k / 196k / 505k tokens\* | 13.1k / 13.3k / 12.8k tok/s | 15.5k / 15.2k / 14.0k tok/s | −15 / −12 / −9 % |
+| Same, since the 2026-12-19 prompt-path flags ([since the comparison](BENCHMARKS.md#since-the-comparison); vLLM not re-run) | 14.6k / 15.1k / 14.6k tok/s | 15.5k / 15.2k / 14.0k tok/s | −6 / −1 / +4 % |
 | Six-client 404k cold prime, aggregate prefill rate | 13.5k tok/s | 13.0k tok/s | +3 % |
 | Cold single-prompt TTFT, 60k / 196k / 505k tokens\* | 4.57 / 14.71 / 39.59 s | 3.88 / 12.89 / 36.06 s | +18 / +14 / +10 % |
 | Cold six-client 404k prime, to the last first token† | 180.2 s | 186.3 s | −3 % |
@@ -124,7 +125,7 @@ Where vLLM leads ([details](BENCHMARKS.md#where-vllm-still-wins)):
 
 | Case | White Whale | vLLM | Note |
 |---|---:|---:|---|
-| Cold single-prompt prefill | Cold-TTFT row above | | New on 1214 at 225 W; White Whale still reaches the last first token of a six-client prime first |
+| Cold single-prompt prefill at 60k | 14.6k tok/s | 15.5k tok/s | Since 2026-12-19; parity at 196k and +4 % at 505k ([since the comparison](BENCHMARKS.md#since-the-comparison)); White Whale still reaches the last first token of a six-client prime first |
 | Planning decode at ~40–55k context | Planning rows above | | |
 | Tool-turn TTFT | Agent-turn row above | | |
 | First client of a six-prompt burst | 180.0 s | 37.7 s | Prompt order, not prefill speed (†); White Whale's last first token comes 6 s sooner |
