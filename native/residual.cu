@@ -1210,6 +1210,17 @@ extern "C" cudaEvent_t ds_chain_slice_event(int device, int k) {
   if (device < 0 || device >= 16 || k < 0 || k >= chain_slice_max) return nullptr;
   return chain_slice_events[device][k];
 }
+// Tests only (tests/moe_pressure.cu `x-push-early`): record slice k's event on `device`'s legacy stream now, as the
+// expand does after slice k's launch.
+extern "C" int ds_chain_slice_mark(int device, int k) {
+  if (device < 0 || device >= 16 || k < 0 || k >= chain_slice_max) return cudaErrorInvalidValue;
+  if (auto status = cudaSetDevice(device); status != cudaSuccess) return status;
+  if (!chain_slice_events[device][k])
+    if (auto status = cudaEventCreateWithFlags(&chain_slice_events[device][k], cudaEventDisableTiming);
+        status != cudaSuccess)
+      return status;
+  return cudaEventRecord(chain_slice_events[device][k], ds_stream());
+}
 extern "C" int ds_hc_expand_prepare_chain(int device, void *h, const float *x, const float *mix,
                                           const float *norm, float *out, float *h_inv, int batch,
                                           int parallel_rms, void *half_out, int *used, int slice_events,

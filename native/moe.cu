@@ -3939,6 +3939,8 @@ extern "C" int ds_moe_peer_end(PeerEvents *p) {
 }
 
 extern "C" size_t ds_moe_peer_capacity(const PeerEvents *p) { return p->capacity; }
+// Tests (`prompt_fuse::probe_raw`, `WW_X_PUSH_EARLY`): the peer's early x landing buffer.
+extern "C" const void *ds_moe_peer_x_early(const PeerEvents *p) { return p ? p->x_early : nullptr; }
 
 // Like ds_moe_peer_stage, but the input is an opaque byte range (a half
 // activation); the output region starts 256-byte aligned after it.

@@ -552,6 +552,7 @@ unsafe extern "C" {
     ) -> i32;
     fn ds_moe_peer_mark_compact(link: *mut c_void) -> i32;
     fn ds_moe_peer_end(link: *mut c_void) -> i32;
+    fn ds_moe_peer_x_early(link: *mut c_void) -> *const c_void;
     fn ds_moe_peer_stage_chain(
         link: *mut c_void,
         input: *const c_void,
@@ -9599,6 +9600,12 @@ fn forward<const E: usize, const K: usize>(
             }
             if !x_slices_used {
                 cuda(unsafe { ds_moe_peer_stage_early(work.0, xh.as_ptr().cast(), x.len() * 2) })?;
+            }
+            // Tests only (`WW_X_PUSH_EARLY` identity): the bytes the peer's experts will read.
+            if let Layer::Backbone(index) = layer {
+                crate::prompt_fuse::probe_raw(peer_id, rt.device, unsafe { ds_moe_peer_x_early(work.0) }, x.len() * 2, || {
+                    format!("ffn {index} peer x")
+                })?;
             }
         }
     }

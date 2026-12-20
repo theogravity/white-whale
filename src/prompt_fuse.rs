@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn ds_tp_defer_disarm(dev: i32);
     fn ds_tp_deferred_cancel(dev: i32);
     fn ds_debug_digest64(device: i32, ptr: *const std::ffi::c_void, bytes: usize, out: *mut u64) -> i32;
+    fn cudaSetDevice(device: i32) -> i32;
 }
 
 /// The boot reader's parse (exactly `"1"`), shared with `/admin/flags` (`runtime_flags::one`).
@@ -174,6 +175,26 @@ pub(crate) fn probe(rt: &crate::runtime::Runtime, label: impl FnOnce() -> String
     anyhow::ensure!(code == 0, "probe digest failed: CUDA error {code}");
     PROBE.lock().unwrap_or_else(|e| e.into_inner()).push((label(), digest));
     let _ = rt;
+    Ok(())
+}
+
+/// `probe` of a raw device range on `device` (after everything queued on its legacy stream), then back to
+/// `current`; for buffers that are not a `Dev` (the peer's x landing, `WW_X_PUSH_EARLY`). `bytes` is a multiple of 8.
+pub(crate) fn probe_raw(
+    device: i32,
+    current: i32,
+    ptr: *const std::ffi::c_void,
+    bytes: usize,
+    label: impl FnOnce() -> String,
+) -> anyhow::Result<()> {
+    if !PROBE_ON.load(Relaxed) {
+        return Ok(());
+    }
+    let mut digest = 0u64;
+    let code = unsafe { ds_debug_digest64(device, ptr, bytes, &mut digest) };
+    let back = unsafe { cudaSetDevice(current) };
+    anyhow::ensure!(code == 0 && back == 0, "probe digest failed: CUDA error {code} / {back}");
+    PROBE.lock().unwrap_or_else(|e| e.into_inner()).push((label(), digest));
     Ok(())
 }
 
