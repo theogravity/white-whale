@@ -10,6 +10,11 @@
 //!   The cold group's start event is recorded before the hot kernels, so the two overlap; the legacy stream joins the
 //!   cold group after the hot kernels. Today the hot kernels wait for the cold uploads (the join comes first). Every
 //!   route writes its own output slot (`recipe_scatter`), so the order does not change a byte.
+//! - `WW_X_PUSH_EARLY=1|2` (docs/notes/router-early-fp8-push-2026-12-19.md): with `WW_PROMPT_FUSE_CHAIN`, the FP16 x
+//!   push to the peer copies each token slice as soon as the sliced fused expand wrote it (an event per slice), so
+//!   three quarters of the 125.8 MB cross the link while the owner still waits for the last `wo_b` result slice.
+//!   `2` also starts the push after the previous layer's last reader of the peer's landing buffer instead of the
+//!   peer stream's position at issue time. Same bytes, same destination, the peer waits for the last slice.
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::OnceLock;
 
@@ -62,6 +67,78 @@ pub(crate) fn hot_before_cold() -> bool {
     *BOOT.get_or_init(|| crate::env::var("WW_HOT_BEFORE_COLD").as_deref() == Ok("1"))
 }
 
+/// `WW_X_PUSH_EARLY`: `0` (today), `1` per-slice source events, `2` also the early free.
+pub(crate) fn valid_x_push_early(v: &str) -> bool {
+    matches!(v, "0" | "1" | "2")
+}
+
+pub(crate) fn encode_x_push_early(v: Option<&str>) -> u64 {
+    match v {
+        Some("1") => 1,
+        Some("2") => 2,
+        _ => 0,
+    }
+}
+
+/// The mode (0, 1, 2); read once per prompt layer by the fused FFN expand (`residual::expand_prepare_chain`).
+pub(crate) fn x_push_early() -> u8 {
+    if let Some(code) = crate::runtime_flags::X_PUSH_EARLY.get() {
+        return code.min(2) as u8;
+    }
+    static BOOT: OnceLock<u8> = OnceLock::new();
+    *BOOT.get_or_init(|| encode_x_push_early(crate::env::var("WW_X_PUSH_EARLY").ok().as_deref()) as u8)
+}
+
+/// The slice events the fused FFN expand recorded for its FP16 copy of the layer's input (`WW_X_PUSH_EARLY`):
+/// slice `k` covers rows [`slice_rows`] of `rows`, and the native event `k` of the owner device follows its writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct XSlices {
+    /// Address of the FP16 copy the events belong to.
+    pub half: usize,
+    pub rows: usize,
+    pub count: usize,
+    pub per: usize,
+    /// 1 or 2 (`WW_X_PUSH_EARLY`).
+    pub mode: u8,
+}
+
+impl XSlices {
+    /// `None` unless the expand recorded a usable set: mode on, 1..=8 slices of `per` rows covering every row (the
+    /// native call refuses the same shapes).
+    pub(crate) fn recorded(half: usize, rows: usize, count: usize, per: usize, mode: u8) -> Option<Self> {
+        let usable = matches!(mode, 1 | 2)
+            && half != 0
+            && rows > 0
+            && (1..=8).contains(&count)
+            && per > 0
+            && count.checked_mul(per).is_some_and(|n| n >= rows);
+        usable.then_some(Self { half, rows, count, per, mode })
+    }
+
+    /// The MoE staging of `rows` rows from the FP16 copy at `half` may use these events.
+    pub(crate) fn matches(&self, half: usize, rows: usize) -> bool {
+        self.half == half && self.rows == rows
+    }
+}
+
+/// Rows `[begin, end)` of slice `k` (mirror of native/moe.cu `ds_x_push_early_slice` and of the expand's split in
+/// native/residual.cu `ds_hc_expand_prepare_chain`). Tests only: the engine passes `per` to the native call.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn slice_rows(rows: usize, per: usize, k: usize) -> (usize, usize) {
+    let begin = (k * per).min(rows);
+    (begin, (begin + per).min(rows))
+}
+
+unsafe extern "C" {
+    fn ds_x_push_early_counters(out: *mut u64);
+}
+
+fn x_push_counters() -> [u64; 3] {
+    let mut out = [0u64; 3];
+    unsafe { ds_x_push_early_counters(out.as_mut_ptr()) };
+    out
+}
+
 // ---- counters (`/metrics`, present once a lever ran or while a flag is on) ----
 
 pub(crate) static ROUTE_READS_SM: AtomicU64 = AtomicU64::new(0);
@@ -79,21 +156,38 @@ pub(crate) struct Stats {
     pub route_read_sm_mismatches: u64,
     /// Wide prompt groups whose hot experts were issued before the cold ones.
     pub hot_before_cold_groups: u64,
+    /// Prompt x stagings copied per fused-expand slice (`WW_X_PUSH_EARLY`).
+    pub x_push_early: u64,
+    /// Their slice copies.
+    pub x_push_early_slices: u64,
+    /// Of the stagings, those that waited for the previous layer's last landing reader (`WW_X_PUSH_EARLY=2`).
+    pub x_push_early_free: u64,
+    /// Layers with recorded slice events whose staging took the unsliced copy instead.
+    pub x_push_early_declined: u64,
 }
 
+/// `WW_X_PUSH_EARLY`: recorded slice events that the layer's staging could not use (another staging path, a shape
+/// the native call refused).
+pub(crate) static X_PUSH_DECLINED: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn raw_stats() -> Stats {
+    let [x_push_early, x_push_early_slices, x_push_early_free] = x_push_counters();
     Stats {
         route_read_sm: ROUTE_READS_SM.load(Relaxed),
         route_read_sm_verified: ROUTE_VERIFIED.load(Relaxed),
         route_read_sm_mismatches: ROUTE_MISMATCHES.load(Relaxed),
         hot_before_cold_groups: HOT_FIRST_GROUPS.load(Relaxed),
+        x_push_early,
+        x_push_early_slices,
+        x_push_early_free,
+        x_push_early_declined: X_PUSH_DECLINED.load(Relaxed),
     }
 }
 
 pub(crate) fn stats() -> Option<Stats> {
     let s = raw_stats();
     let used = s != Stats::default();
-    (used || route_read() != RouteRead::Copy || hot_before_cold()).then_some(s)
+    (used || route_read() != RouteRead::Copy || hot_before_cold() || x_push_early() != 0).then_some(s)
 }
 
 /// `verify`: compare the bytes the stores delivered with a copy-engine read of the same device buffer.
@@ -124,6 +218,60 @@ mod tests {
         assert_eq!(decode_route_read(encode_route_read_sm(Some("0"))), RouteRead::Copy);
         assert_eq!(decode_route_read(encode_route_read_sm(Some("1"))), RouteRead::Sm);
         assert_eq!(decode_route_read(encode_route_read_sm(Some("verify"))), RouteRead::Verify);
+    }
+
+    #[test]
+    fn x_push_early_parse_is_strict() {
+        for good in ["0", "1", "2"] {
+            assert!(valid_x_push_early(good), "{good:?}");
+        }
+        for bad in ["", "3", "on", " 1", "1,2"] {
+            assert!(!valid_x_push_early(bad), "{bad:?}");
+        }
+        assert_eq!(encode_x_push_early(None), 0);
+        assert_eq!(encode_x_push_early(Some("0")), 0);
+        assert_eq!(encode_x_push_early(Some("1")), 1);
+        assert_eq!(encode_x_push_early(Some("2")), 2);
+    }
+
+    /// The slices partition the rows in row order, exactly as the expand launches them (empty trailing slices
+    /// included), for every slice count the `wo_b` split can report.
+    #[test]
+    fn x_push_early_slices_partition_rows() {
+        unsafe extern "C" {
+            fn ds_x_push_early_slice(rows: usize, per: usize, k: i32, begin: *mut usize, end: *mut usize);
+        }
+        for rows in [1usize, 7, 128, 2047, 2048, 12_288, 12_289] {
+            for count in 1..=8usize {
+                let per = rows.div_ceil(count);
+                let mut next = 0;
+                for k in 0..count {
+                    let (a, b) = slice_rows(rows, per, k);
+                    let (mut na, mut nb) = (0usize, 0usize);
+                    unsafe { ds_x_push_early_slice(rows, per, k as i32, &mut na, &mut nb) };
+                    assert_eq!((a, b), (na, nb), "native mirror rows {rows} count {count} k {k}");
+                    assert!(a <= b && b <= rows);
+                    if b > a {
+                        assert_eq!(a, next, "contiguous");
+                        next = b;
+                    }
+                }
+                assert_eq!(next, rows, "rows {rows} count {count}: every row once");
+            }
+        }
+    }
+
+    #[test]
+    fn x_slices_record_and_match() {
+        assert_eq!(XSlices::recorded(0x1000, 12_288, 4, 3072, 0), None, "mode off");
+        assert_eq!(XSlices::recorded(0, 12_288, 4, 3072, 1), None, "no buffer");
+        assert_eq!(XSlices::recorded(0x1000, 12_288, 9, 3072, 1), None, "more slices than events");
+        assert_eq!(XSlices::recorded(0x1000, 12_288, 4, 3071, 1), None, "rows not covered");
+        assert_eq!(XSlices::recorded(0x1000, 12_288, 4, 0, 2), None, "no slice rows");
+        let s = XSlices::recorded(0x1000, 12_288, 4, 3072, 2).unwrap();
+        assert!(s.matches(0x1000, 12_288));
+        assert!(!s.matches(0x2000, 12_288), "another buffer");
+        assert!(!s.matches(0x1000, 12_000), "another row count");
     }
 
     #[test]

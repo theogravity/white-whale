@@ -840,6 +840,176 @@ static void copy_hide_x_staging() {
     device = owner;
 }
 
+// WW_X_PUSH_EARLY (docs/notes/router-early-fp8-push-2026-12-19.md): the x staging per fused-expand slice. Each
+// slice copy must follow its own slice's writer on the owner (the event the expand recorded after it) and the peer's
+// earlier readers of the landing buffer; the copies run in row order on the link's stage stream without holding the
+// owner, tile the source and the early buffer exactly, and the peer waits for the last one. Mode 2 waits for the
+// previous link use's last reader (recorded by `ds_moe_peer_end`) instead of the peer's current position, and only
+// while that record is valid. Refused shapes return -2 with nothing issued.
+extern "C" int ds_moe_peer_stage_chain(PeerEvents *, const void *, size_t, size_t, int, size_t, int);
+extern "C" int ds_moe_peer_stage_early(PeerEvents *, const void *, size_t);
+extern "C" int ds_chain_slice_mark(int, int);
+extern "C" void ds_x_push_early_counters(unsigned long long *);
+static void x_push_early() {
+    using namespace mock;
+    constexpr int owner = 0, peer = 1;
+    const size_t rows = 13, row_bytes = 64, bytes = rows * row_bytes;
+    std::vector<unsigned char> x(bytes);
+    PeerEvents *link = nullptr;
+    device = owner;
+    size_t needed = 0;
+    assert(ds_moe_peer_begin(&link, owner, peer) == 0);
+    assert(ds_moe_peer_prepare(link, 1, nullptr, bytes, 0, &needed) == 0);
+    assert(ds_moe_peer_prepare(link, 2, x.data(), bytes, rows, &needed) == 0);
+    std::vector<CopyIssue> log;
+    std::vector<PeerRange> ranges;
+    copy_log = &log;
+    range_log = &ranges;
+    unsigned long long before[3], after[3];
+    ds_x_push_early_counters(before);
+    // The expand's slices: slice k's writer ends at owner clock `marks[k]` (marked as the expand does).
+    auto mark = [&](int ns, int base) {
+        std::vector<int> marks;
+        for (int k = 0; k < ns; ++k) {
+            clocks[owner] = base + 10 * k;
+            assert(ds_chain_slice_mark(owner, k) == 0);
+            marks.push_back(clocks[owner]);
+        }
+        device = owner;
+        return marks;
+    };
+    cudaStream_t stage = nullptr;
+    void *early = nullptr;
+    int expected_copies = 0, stagings = 0, frees = 0;
+    auto check = [&](int ns, size_t per, const std::vector<int> &marks, int reader_bound, int owner_now) {
+        size_t n = 0;
+        for (int k = 0; k < ns; ++k) {
+            const size_t a = std::min(size_t(k) * per, rows), b = std::min(a + per, rows);
+            if (b <= a) continue;
+            const auto &c = log.at(n);
+            const auto &r = ranges.at(n);
+            assert(c.device == peer && c.stream != nullptr);
+            if (!stage) stage = c.stream;
+            assert(c.stream == stage);                          // the link's stage stream
+            assert(c.clock >= marks[k]);                        // after slice k's writer ...
+            assert(c.clock >= reader_bound);                    // ... and the landing buffer's earlier readers
+            if (n) assert(c.clock > log[n - 1].clock);          // row order
+            if (!early) early = r.dst;
+            assert(r.dst == static_cast<char *>(early) + a * row_bytes);
+            assert(r.src == x.data() + a * row_bytes);
+            assert(r.bytes == (b - a) * row_bytes);
+            assert(r.dst_dev == peer && r.src_dev == owner);
+            ++n;
+        }
+        assert(log.size() == n && ranges.size() == n);
+        assert(clocks[owner] == owner_now);                    // the owner is not held
+        assert(clocks[peer] > log.back().clock);               // the peer waits for the last slice
+        expected_copies += int(n);
+        ++stagings;
+    };
+    // Mode 1, several slice counts (empty trailing slices included: 13 rows in 8 slices of 2).
+    int round = 0;
+    for (auto [ns, per] : {std::pair{4, size_t(4)}, std::pair{1, size_t(13)}, std::pair{8, size_t(2)}}) {
+        log.clear();
+        ranges.clear();
+        const auto marks = mark(ns, 1000 * ++round);
+        const int owner_now = clocks[owner];
+        clocks[peer] = 1000 * round + 5;  // the peer's queued work (its readers) at issue time
+        assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, ns, per, 1) == 0);
+        assert(device == owner);
+        check(ns, per, marks, 1000 * round + 5, owner_now);
+        // The consumer hands out the early copy: no further copy.
+        void *px = nullptr;
+        float *out = nullptr;
+        log.clear();
+        assert(ds_moe_peer_stage_bytes(link, x.data(), bytes, rows, &px, &out) == 0);
+        assert(log.empty() && px == early);
+    }
+    // Mode 2: the use ends (its readers end at peer clock 5100); the next use's peer stream has moved on to 5900
+    // (its own `wo_b` work) when the staging is issued. Slice 0 is written at 5200: the copy may start at 5200,
+    // not 5900.
+    log.clear();
+    ranges.clear();
+    {
+        const auto marks = mark(4, 5000);
+        clocks[peer] = 5050;
+        assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 2) == 0);  // no valid record yet: as mode 1
+        check(4, 4, marks, 5050, clocks[owner]);
+        clocks[peer] = 5100;
+        assert(ds_moe_peer_end(link) == 0);  // records the last reader at 5100
+        device = owner;
+    }
+    for (int use = 0; use < 2; ++use) {
+        log.clear();
+        ranges.clear();
+        assert(ds_moe_peer_begin(&link, owner, peer) == 0);
+        const auto marks = mark(4, 5200 + 1000 * use);
+        clocks[peer] = 5900 + 1000 * use;
+        const int reader_end = use == 0 ? 5100 : 6100;  // the previous use's `ds_moe_peer_end`
+        assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 2) == 0);
+        check(4, 4, marks, reader_end, clocks[owner]);
+        assert(log[0].clock < 5900 + 1000 * use);      // not behind the peer's newer work
+        assert(log[0].clock >= marks[0]);
+        ++frees;
+        clocks[peer] = std::max(clocks[peer], 6100 + 1000 * use);
+        assert(ds_moe_peer_end(link) == 0);
+        device = owner;
+    }
+    // Any other staging of the landing buffer drops the record: the next mode-2 staging waits like mode 1.
+    assert(ds_moe_peer_begin(&link, owner, peer) == 0);
+    clocks[peer] = 7500;
+    assert(ds_moe_peer_stage_early(link, x.data(), bytes) == 0);
+    assert(ds_moe_peer_end(link) == 0);
+    device = owner;
+    assert(ds_moe_peer_begin(&link, owner, peer) == 0);
+    log.clear();
+    ranges.clear();
+    {
+        const auto marks = mark(4, 7600);
+        clocks[peer] = 7900;
+        assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 2) == 0);
+        check(4, 4, marks, 7900, clocks[owner]);
+    }
+    // Negative control: a slice event recorded before its writer finished (here: slice 2 marked before slice 1's
+    // writer clock) lets that copy start too early; the per-slice check above must catch it.
+    log.clear();
+    ranges.clear();
+    {
+        std::vector<int> marks = mark(4, 9000);
+        marks[2] = 9500;  // the real writer of slice 2 ends later than its recorded event
+        clocks[peer] = 10;
+        assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 1) == 0);
+        assert(log.size() == 4 && log[2].clock < marks[2]);
+        expected_copies += 4;
+        ++stagings;
+    }
+    // Refusals: -2 and nothing issued.
+    log.clear();
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 3, 1) == -2);         // slices miss rows
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 9, 2, 1) == -2);         // more than 8 slices
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 0) == -2);         // mode off
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes + 1, rows, 4, 4, 1) == -2);     // not whole rows
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes + row_bytes, rows + 1, 4, 4, 1) == -2);  // capacity
+    assert(ds_moe_peer_stage_chain(link, nullptr, bytes, rows, 4, 4, 1) == -2);
+    assert(log.empty() && device == owner);
+    // A failed slice drains the stage stream before returning.
+    const int drained = drains;
+    mark(4, 11000);
+    fail_logged_copy = 3;
+    assert(ds_moe_peer_stage_chain(link, x.data(), bytes, rows, 4, 4, 1) == cudaErrorInvalidValue);
+    fail_logged_copy = -1;
+    assert(log.size() == 3 && drains == drained + 1 && device == owner);
+    ds_x_push_early_counters(after);
+    assert(int(after[0] - before[0]) == stagings);
+    assert(int(after[1] - before[1]) == expected_copies);
+    assert(int(after[2] - before[2]) == frees);
+    copy_log = nullptr;
+    range_log = nullptr;
+    assert(ds_moe_peer_end(link) == 0);
+    ds_moe_peer_free(link);
+    device = owner;
+}
+
 // The layer-20 hand-off: with stream tracking, slices on a registered
 // destination stream after both legacy streams, the destination waits for the
 // last slice, no host wait, and the all-stream fence a dropped source's reuse
@@ -2539,6 +2709,11 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "prefill copy hide: x staging ok, hand-off %s, mirror %s\n",
                      ds_track_streams() ? "async ok" : "declined (no stream tracking) ok",
                      mirror ? "ok" : "not built");
+        return 0;
+    }
+    if (argc > 1 && std::strcmp(argv[1], "x-push-early") == 0) {
+        x_push_early();
+        std::fprintf(stderr, "x push early: slice ordering, early free, refusals ok\n");
         return 0;
     }
     if (argc > 1 && std::strcmp(argv[1], "plain-retirement") == 0) {

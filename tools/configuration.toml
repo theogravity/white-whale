@@ -4452,6 +4452,16 @@ source = "native/moe.cu"
 doc = "The peer's reduced MoE output is copied back on a non-blocking transfer stream after the compact buffer is marked, overlapping the owner's expert kernels."
 note = "See native/moe.cu@@if (p->compact_marked && p->xfer) {@@ and :2534. Production profile sets 1."
 
+[flags.WW_X_PUSH_EARLY]
+group = "prefill"
+kind = "enum"
+values = "0, 1, 2"
+default = "0 (one copy after the whole expand)"
+status = "experimental"
+source = "src/owner_window.rs"
+doc = "With WW_PROMPT_FUSE_CHAIN=1, the FP16 x push of a prompt layer to the peer is copied per fused-expand token slice, each slice as soon as the expand wrote it (1), so most of the 125.8 MB cross the link while the owner still waits for the last wo_b result slice. 2: also starts the push after the previous layer's last reader of the peer's landing buffer instead of the peer stream's position at issue time. Same bytes into the same buffer; the peer still waits for the last slice."
+note = "Accepts 0, 1 or 2; read once per prompt layer by the fused FFN expand (src/residual.rs@@let push_mode = crate::owner_window::x_push_early();@@), which records one event per slice; the same layer's early staging uses them (native/moe.cu@@const bool early_free = mode == 2 && p->x_reads_valid && p->x_reads_done;@@), else the unsliced copy (/metrics x_push_early_declined). Needs WW_EARLY_STAGE=1 and the sliced wo_b halves (WW_WOB_SLICES > 1 for more than one slice). Not a prefix-namespace flag: it moves a copy, not arithmetic. Runtime-switchable via /admin/flags. /metrics x_push_early, x_push_early_slices, x_push_early_free. Design: docs/notes/router-early-fp8-push-2026-12-19.md."
+
 [flags.WW_Y_BF16]
 group = "decode"
 kind = "bool"

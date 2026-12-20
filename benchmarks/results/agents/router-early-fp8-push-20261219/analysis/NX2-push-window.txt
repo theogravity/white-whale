@@ -1,0 +1,6 @@
+NX2.sqlite: 166 layers matched (t = 0 at route_topk end on GPU 0, ms)
+  expand_end       median  -0.804  p10  -0.841  p90  -0.794
+  wob_last         median  -1.072  p10  -1.110  p90  -1.062
+  push_first       median  -2.048  p10  -2.084  p90  -2.027
+  push_last        median   0.648  p10   0.586  p90  12.458
+  peer_first_rows  median   1.571  p10   1.375  p90   1.885

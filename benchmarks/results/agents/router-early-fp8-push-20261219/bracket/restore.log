@@ -1,0 +1,19 @@
+2026-12-19T21:16:48-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-router/benchmarks/results/agents/router-early-fp8-push-20261219/bracket/production-stopped
+2026-12-19T21:21:37-08:00 arm.sh 1997198: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:24:16-08:00 arm.sh 2015041: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:26:21-08:00 arm.sh 2037962: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:29:01-08:00 arm.sh 2055704: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:36:49-08:00 arm.sh 2078675: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:38:41-08:00 arm.sh 2136663: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:40:33-08:00 arm.sh 2152405: end of run (exit 0): nested under 1972472, which applies the restore rule at its end
+2026-12-19T21:40:33-08:00 session.sh 1972472: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-19T21:40:33-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-19T21:41:50-08:00 session.sh 1972472: restore outcome: production running
+2026-12-19T21:41:50-08:00 session.sh 1972472: post-check production: up

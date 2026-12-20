@@ -552,6 +552,16 @@ unsafe extern "C" {
     ) -> i32;
     fn ds_moe_peer_mark_compact(link: *mut c_void) -> i32;
     fn ds_moe_peer_end(link: *mut c_void) -> i32;
+    fn ds_moe_peer_x_early(link: *mut c_void) -> *const c_void;
+    fn ds_moe_peer_stage_chain(
+        link: *mut c_void,
+        input: *const c_void,
+        bytes: usize,
+        rows: usize,
+        slices: i32,
+        per: usize,
+        mode: i32,
+    ) -> i32;
     fn ds_moe_peer_free(link: *mut c_void);
     #[cfg(test)]
     fn ds_moe_peer_capacity(link: *mut c_void) -> usize;
@@ -9487,6 +9497,10 @@ fn forward<const E: usize, const K: usize>(
     let fused_half = rt.fuse_x_half.take().filter(|(ptr, half)| {
         *ptr == x.as_ptr() as usize && half.len() == x.len().div_ceil(2) && half.device() == rt.device
     });
+    // `WW_X_PUSH_EARLY` (src/owner_window.rs): the expand's slice events for exactly that copy; taken on every call.
+    let x_slices = rt.fuse_x_slices.take().filter(|s| {
+        fused_half.as_ref().is_some_and(|(_, half)| s.matches(half.as_ptr() as usize, batch))
+    });
     let x_half_dev = if half_stage {
         if let Some((_, buffer)) = fused_half {
             crate::prompt_fuse::HALF_REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -9555,6 +9569,7 @@ fn forward<const E: usize, const K: usize>(
         && x_half_dev.is_some();
     // `WW_EARLY_STAGE=1`: send the half-precision activation to the peer now,
     // so the copy overlaps the router and shared expert instead of following them.
+    let mut x_slices_used = false;
     if let (Some(work), Some(xh)) = (&peer_work, &x_half_dev) {
         if early_stage() && !hidden_stage {
             rt.moe_cache.device(peer_id)?.prepare_peer(
@@ -9564,8 +9579,37 @@ fn forward<const E: usize, const K: usize>(
                 x.len() * 2,
                 0,
             )?;
-            cuda(unsafe { ds_moe_peer_stage_early(work.0, xh.as_ptr().cast(), x.len() * 2) })?;
+            // `WW_X_PUSH_EARLY`: copy each slice as soon as the fused expand wrote it (a refused shape returns -2
+            // with nothing queued: then the unsliced copy below).
+            if let Some(s) = x_slices.filter(|s| s.half == xh.as_ptr() as usize) {
+                let rc = unsafe {
+                    ds_moe_peer_stage_chain(
+                        work.0,
+                        xh.as_ptr().cast(),
+                        x.len() * 2,
+                        batch,
+                        s.count as i32,
+                        s.per,
+                        i32::from(s.mode),
+                    )
+                };
+                if rc != -2 {
+                    cuda(rc)?;
+                    x_slices_used = true;
+                }
+            }
+            if !x_slices_used {
+                cuda(unsafe { ds_moe_peer_stage_early(work.0, xh.as_ptr().cast(), x.len() * 2) })?;
+            }
+            // Tests only (`WW_X_PUSH_EARLY` identity): the bytes the peer's experts will read.
+            if let Layer::Backbone(index) = layer {
+                let landing = unsafe { ds_moe_peer_x_early(work.0) };
+                crate::prompt_fuse::probe_raw(peer_id, rt.device, landing, x.len() * 2, || format!("ffn {index} peer x"))?;
+            }
         }
+    }
+    if x_slices.is_some() && !x_slices_used {
+        crate::owner_window::X_PUSH_DECLINED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     // A prelaunched router for exactly this call: reuse its logits (and
     // packed routes); its read-back is already in flight.

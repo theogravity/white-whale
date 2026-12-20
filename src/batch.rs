@@ -1678,6 +1678,125 @@ mod tests {
         Ok(())
     }
 
+    /// `WW_X_PUSH_EARLY` identity (docs/notes/router-early-fp8-push-2026-12-19.md): with `WW_PROMPT_FUSE_CHAIN` on,
+    /// the same 3 x 12288 + 77-token prompt with the x push mode 0, 1, 2, 0 (runtime cell, one model, after one
+    /// discarded pass) must give the same digest of the peer's x landing after every layer's staging (the bytes its
+    /// experts read), of h and x at every fused boundary (which carry the peer's expert outputs), the same greedy
+    /// tokens and the same KV + DSpark snapshots. Modes 1 and 2 must have staged per slice (mode 2 also from the
+    /// early free); mode 0 must leave the counters alone. Run with production settings (GPU agent):
+    /// set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
+    /// WW_COLD_PLAN=<subset plan> CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 \
+    ///   WW_TEST_PACK=<pack> cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_x_push_early_matches -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
+    fn cuda_x_push_early_matches() -> Result<()> {
+        use crate::owner_window::{raw_stats, Stats};
+        use crate::prefix::PrefixCache;
+        use crate::prompt_fuse::{probe_record, probe_take};
+        use crate::runtime_flags::{PROMPT_FUSE_CHAIN, X_PUSH_EARLY};
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        for (name, want) in [
+            ("WW_H_BF16", "1"),
+            ("WW_Y_BF16", "1"),
+            ("WW_FUSE_RESIDUAL", "1"),
+            ("WW_WOB_SLICES", "4"),
+            ("WW_EARLY_STAGE", "1"),
+            ("WW_HALF_STAGE", "1"),
+        ] {
+            ensure!(crate::env::var(name).as_deref() == Ok(want), "set {name}={want} (production.env)");
+        }
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json")).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, Vec<(String, u64)>, Stats, Stats);
+        PROMPT_FUSE_CHAIN.set(Some(1));
+        let mut arm = |mode: u64| -> Result<Arm> {
+            X_PUSH_EARLY.set(Some(mode));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = raw_stats();
+            probe_record(true);
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            probe_record(false);
+            Ok((tokens, snapshots, probe_take(), before, raw_stats()))
+        };
+        let warm = arm(0);
+        let arms = [0u64, 1, 2, 0].map(|mode| (mode, arm(mode)));
+        X_PUSH_EARLY.set(None);
+        PROMPT_FUSE_CHAIN.set(None);
+        probe_record(false);
+        warm?;
+        let mut out = Vec::new();
+        for (mode, r) in arms {
+            out.push((mode, r?));
+        }
+        let (a, c) = (&out[0].1, &out[3].1);
+        ensure!(a.0 == c.0 && a.1 == c.1 && a.2 == c.2, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
+        let peer_points = a.2.iter().filter(|(l, _)| l.ends_with("peer x")).count();
+        ensure!(peer_points >= 3 * 17, "too few peer x probe points: {peer_points}");
+        for (mode, (tokens, snaps, digests, before, after)) in &out {
+            ensure!(digests.len() == a.2.len(), "probe count differs (mode {mode}): {} vs {}", digests.len(), a.2.len());
+            for ((la, da), (lb, db)) in a.2.iter().zip(digests) {
+                ensure!(la == lb, "probe order differs (mode {mode}): {la} vs {lb}");
+                ensure!(da == db, "{la} differs (mode {mode}): {da:016x} vs {db:016x}");
+            }
+            ensure!(*tokens == a.0, "tokens differ (mode {mode}): {tokens:?} vs {:?}", a.0);
+            ensure!(snaps.len() == a.1.len(), "checkpoint count differs (mode {mode})");
+            for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
+                ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa} (mode {mode})");
+                ensure!(da == db, "DSpark snapshot differs at {pa} (mode {mode})");
+            }
+            let d = |f: fn(&Stats) -> u64| f(after) - f(before);
+            eprintln!(
+                "x push early mode {mode}: probes {}, stagings {}, slices {}, early free {}, declined {}",
+                digests.len(),
+                d(|s| s.x_push_early),
+                d(|s| s.x_push_early_slices),
+                d(|s| s.x_push_early_free),
+                d(|s| s.x_push_early_declined)
+            );
+            match mode {
+                0 => ensure!(d(|s| s.x_push_early) == 0 && d(|s| s.x_push_early_declined) == 0, "mode 0 staged per slice"),
+                1 => ensure!(d(|s| s.x_push_early) > 0 && d(|s| s.x_push_early_free) == 0, "mode 1 did not stage per slice"),
+                _ => ensure!(d(|s| s.x_push_early) > 0 && d(|s| s.x_push_early_free) > 0, "mode 2 did not use the early free"),
+            }
+        }
+        Ok(())
+    }
+
     /// docs/notes/prompt-owner-rebalance-2026-12-08.md: A/B identity of the three
     /// prompt flags on one model (weights), production flags (fused residual,
     /// BF16 streams, TP dense with the BF16 wire, overlapped Engram, stream

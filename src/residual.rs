@@ -125,6 +125,8 @@ extern "C" {
         fast: c_int,
         half_out: *mut c_void,
         used: *mut c_int,
+        slice_events: c_int,
+        per_out: *mut c_int,
     ) -> c_int;
     fn ds_tp_deferred_flush(dev: c_int) -> c_int;
     fn ds_hc_final_b(
@@ -821,6 +823,11 @@ fn expand_prepare_impl(
     if chain && b16 && !y16 && remote.is_null() {
         let mut half = rt.buffer((batch * DIM).div_ceil(2))?;
         let mut used: c_int = 0;
+        // `WW_X_PUSH_EARLY` (src/owner_window.rs): read once per prompt layer, here; the MoE staging of this layer
+        // follows the mode recorded with the events.
+        let push_mode = crate::owner_window::x_push_early();
+        let mut per: c_int = 0;
+        rt.fuse_x_slices = None;
         checked(
             unsafe {
                 ds_hc_expand_prepare_chain(
@@ -835,6 +842,8 @@ fn expand_prepare_impl(
                     fast_rms().into(),
                     half.as_mut_ptr().cast(),
                     &mut used,
+                    c_int::from(push_mode != 0),
+                    &mut per,
                 )
             },
             "fused residual expand from the wo_b halves",
@@ -843,6 +852,13 @@ fn expand_prepare_impl(
         if used > 0 {
             crate::prompt_fuse::FFN_LAYERS.fetch_add(1, Relaxed);
             crate::prompt_fuse::FFN_SLICES.fetch_add(used as u64, Relaxed);
+            rt.fuse_x_slices = crate::owner_window::XSlices::recorded(
+                half.as_ptr() as usize,
+                batch,
+                used as usize,
+                per as usize,
+                push_mode,
+            );
             rt.fuse_x_half = Some((input.as_ptr() as usize, half));
             fused = true;
         } else {

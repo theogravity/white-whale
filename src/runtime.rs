@@ -1848,6 +1848,9 @@ pub struct Runtime {
     /// `WW_PROMPT_FUSE_CHAIN` (src/prompt_fuse.rs): the FP16 copy of an FFN input written by the fused expand,
     /// keyed by that input's address; the layer's MoE staging takes it instead of converting (`moe::forward`).
     pub(crate) fuse_x_half: Option<(usize, Dev)>,
+    /// `WW_X_PUSH_EARLY` (src/owner_window.rs): the slice events the fused expand recorded for that FP16 copy (taken
+    /// with it by `moe::forward`).
+    pub(crate) fuse_x_slices: Option<crate::owner_window::XSlices>,
     /// The image rows of the prompt chunk in flight (`vision::route`): set by the model only for a chunk that
     /// holds image rows; the prompt routers then add `gate.bias_vl` on those rows.
     pub(crate) image_rows: Option<crate::vision::route::RouteMask>,
@@ -2043,6 +2046,7 @@ impl Runtime {
             sync_diet: false,
             moe_y_b16: false,
             fuse_x_half: None,
+            fuse_x_slices: None,
             image_rows: None,
             home: match crate::env::var("WW_HOME").as_deref() {
                 Ok("0") => Some(devices[0]),
@@ -5141,6 +5145,7 @@ impl Runtime {
             sync_diet: false,
             moe_y_b16: false,
             fuse_x_half: None,
+            fuse_x_slices: None,
             image_rows: None,
             tp_index: false,
             peer_prefill_boundary: false,

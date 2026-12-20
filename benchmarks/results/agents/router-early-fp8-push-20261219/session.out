@@ -1,0 +1,19 @@
+2026-12-19T21:16:58-08:00 session start: image white-whale:3688164 xid 0 power_cap 225000000 steps [G C1 XS2:WW_X_PUSH_EARLY=2,BIG=1 XS1:WW_X_PUSH_EARLY=1 C2:BIG=1 P2:WW_X_PUSH_EARLY=2,PLAN_ONLY=1 NC:NSYS=1 NX2:WW_X_PUSH_EARLY=2,NSYS=1]
+2026-12-19T21:16:58-08:00 begin G (GPU identity test cuda_x_push_early_matches)
+2026-12-19T21:19:33-08:00 end G rc=0 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s x push early mode 0: probes 1336, stagings 0, slices 0, early free 0, declined 0 x push early mode 1: probes 1336, stagings 60, slices 240, early free 0, declined 0 x push early mode 2: probes 1336, stagings 60, slices 240, early free 59, declined 0 x push early mode 0: probes 1336, stagings 0, slices 0, early free 0, declined 0 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1180 filtered out; finished in 86.37s 
+2026-12-19T21:19:33-08:00 begin C1 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-19T21:21:38-08:00 end C1 rc=0 60k:4.19s:3fc17bbcefdd 196k:13.01s:0875c8c13364 60k:4.07s:c9381c90daa7 196k:12.86s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T21:21:38-08:00 begin XS2 plan_only=0 nsys=0 big=1 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-19T21:24:16-08:00 end XS2 rc=0 60k:4.16s:3fc17bbcefdd 196k:12.80s:0875c8c13364 60k:4.07s:c9381c90daa7 196k:12.67s:9cd7e4e2545f 505k:34.10s:46cdedc48ca4 recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T21:24:16-08:00 begin XS1 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=1]
+2026-12-19T21:26:21-08:00 end XS1 rc=0 60k:4.15s:3fc17bbcefdd 196k:13.02s:0875c8c13364 60k:4.08s:c9381c90daa7 196k:12.93s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T21:26:21-08:00 begin C2 plan_only=0 nsys=0 big=1 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-19T21:29:01-08:00 end C2 rc=0 60k:4.17s:3fc17bbcefdd 196k:13.01s:0875c8c13364 60k:4.07s:c9381c90daa7 196k:12.94s:9cd7e4e2545f 505k:34.82s:46cdedc48ca4 recoveries prompts/arm ?/1 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T21:29:01-08:00 begin P2 plan_only=1 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-19T21:36:49-08:00 end P2 rc=0 plan:61da3309f2d4 recoveries prompts/arm ?/276 pooled-scratch 263 in 12 bursts (max 26)
+2026-12-19T21:36:49-08:00 begin NC plan_only=0 nsys=1 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-19T21:38:41-08:00 end NC rc=0 recoveries prompts/arm ?/0 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T21:38:41-08:00 begin NX2 plan_only=0 nsys=1 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-19T21:40:33-08:00 end NX2 rc=0 recoveries prompts/arm ?/1 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T21:40:33-08:00 session end xid 0
+production: up

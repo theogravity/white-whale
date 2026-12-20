@@ -385,9 +385,10 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `attn_layers` | u64 | C | Attention boundaries that ran the deferred BF16 finish slices with the expand |
 | `attn_declined` | u64 | C | Attention boundaries armed but finished in the collect (no sliced FP16 collect) |
 
-**`route_read_sm*`, `hot_before_cold_groups`** (top level; present while `WW_ROUTE_READ_SM` or `WW_HOT_BEFORE_COLD`
-is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
-[note](docs/notes/owner-window-critical-path-2026-12-17.md)):
+**`route_read_sm*`, `hot_before_cold_groups`, `x_push_early*`** (top level; present while `WW_ROUTE_READ_SM`,
+`WW_HOT_BEFORE_COLD` or `WW_X_PUSH_EARLY` is on, or once one ran; [CONFIGURATION.md](CONFIGURATION.md),
+[owner-window note](docs/notes/owner-window-critical-path-2026-12-17.md),
+[x push note](docs/notes/router-early-fp8-push-2026-12-19.md)):
 
 | Field | Type | Kind | Meaning |
 |---|---|---|---|
@@ -395,6 +396,10 @@ is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
 | `route_read_sm_verified` | u64 | C | Of those, compared with a copy-engine read (`WW_ROUTE_READ_SM=verify`) |
 | `route_read_sm_mismatches` | u64 | C | Comparisons that differed in any byte (must stay 0) |
 | `hot_before_cold_groups` | u64 | C | Wide prompt groups whose hot experts were issued before the cold ones |
+| `x_push_early` | u64 | C | Prompt x stagings copied per fused-expand slice (`WW_X_PUSH_EARLY`) |
+| `x_push_early_slices` | u64 | C | Their slice copies |
+| `x_push_early_free` | u64 | C | Of the stagings, those that waited for the previous layer's last landing reader (`WW_X_PUSH_EARLY=2`) |
+| `x_push_early_declined` | u64 | C | Layers whose recorded slice events the staging did not use (unsliced copy instead) |
 
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,
 [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/resident-dispatch-2026-12-13.md)):

@@ -52,6 +52,7 @@ WW_RECIPE_ASYNC_META=0 WW_ASYNC_TRANSIENTS=0 "$scratch/moe_pressure" cold-recipe
 WW_ASYNC_TRANSIENTS=0 "$scratch/moe_pressure" prompt-release
 WW_ASYNC_TRANSIENTS=0 WW_FREE_ALL_DEVICES=1 "$scratch/moe_pressure" prefill-copy-hide
 WW_ASYNC_TRANSIENTS=0 WW_FREE_ALL_DEVICES=0 "$scratch/moe_pressure" prefill-copy-hide
+WW_ASYNC_TRANSIENTS=0 "$scratch/moe_pressure" x-push-early
 WW_ASYNC_TRANSIENTS=0 WW_FREE_ALL_DEVICES=1 "$scratch/moe_pressure" engram-return
 WW_ASYNC_TRANSIENTS=0 WW_FREE_ALL_DEVICES=0 "$scratch/moe_pressure" engram-return
 WW_ASYNC_TRANSIENTS=0 WW_FREE_ALL_DEVICES=1 "$scratch/moe_pressure" prefix-store

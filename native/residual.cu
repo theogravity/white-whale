@@ -1195,11 +1195,39 @@ extern "C" int ds_hc_expand_prepare_b_to(int device, void *h, const float *x, co
 // slice count;
 // `half_out` (may be null) receives the FP16 copy of `out`. Otherwise nothing is enqueued and *used = 0: the caller
 // runs today's fused expand. `remote` (decode only) is never set on this path.
+//
+// `WW_X_PUSH_EARLY` (src/owner_window.rs, docs/notes/router-early-fp8-push-2026-12-19.md): with `slice_events` set and
+// a `half_out`, an event is recorded on this device's legacy stream right after slice k's launch (for every k < ns,
+// also an empty slice), so the x push to the peer can copy slice k's FP16 rows as soon as they are written
+// (`ds_moe_peer_stage_chain`, native/moe.cu). *per_out = the slice rows (`per`). Recording adds no kernel and changes
+// no value; with `slice_events` 0 the calls are exactly today's.
+namespace {
+constexpr int chain_slice_max = 8;  // WW_WOB_SLICES accepts 1..=8
+cudaEvent_t chain_slice_events[16][chain_slice_max] = {};
+}  // namespace
+// The event of slice k recorded by the last `ds_hc_expand_prepare_chain` with slice events on `device` (null if none).
+extern "C" cudaEvent_t ds_chain_slice_event(int device, int k) {
+  if (device < 0 || device >= 16 || k < 0 || k >= chain_slice_max) return nullptr;
+  return chain_slice_events[device][k];
+}
+// Tests only (tests/moe_pressure.cu `x-push-early`): record slice k's event on `device`'s legacy stream now, as the
+// expand does after slice k's launch.
+extern "C" int ds_chain_slice_mark(int device, int k) {
+  if (device < 0 || device >= 16 || k < 0 || k >= chain_slice_max) return cudaErrorInvalidValue;
+  if (auto status = cudaSetDevice(device); status != cudaSuccess) return status;
+  if (!chain_slice_events[device][k])
+    if (auto status = cudaEventCreateWithFlags(&chain_slice_events[device][k], cudaEventDisableTiming);
+        status != cudaSuccess)
+      return status;
+  return cudaEventRecord(chain_slice_events[device][k], ds_stream());
+}
 extern "C" int ds_hc_expand_prepare_chain(int device, void *h, const float *x, const float *mix,
                                           const float *norm, float *out, float *h_inv, int batch,
-                                          int parallel_rms, void *half_out, int *used) {
+                                          int parallel_rms, void *half_out, int *used, int slice_events,
+                                          int *per_out) {
   if (!used) return cudaErrorInvalidValue;
   *used = 0;
+  if (per_out) *per_out = 0;
   if (auto status = cudaSetDevice(device); status != cudaSuccess) return status;
   const float *parts = nullptr;
   const void *landing = nullptr;
@@ -1213,17 +1241,29 @@ extern "C" int ds_hc_expand_prepare_chain(int device, void *h, const float *x, c
                       float *, __half *);
   const Fn kernel = parallel_rms ? (ho ? expand_prepare_halves<true, true> : expand_prepare_halves<true, false>)
                                  : (ho ? expand_prepare_halves<false, true> : expand_prepare_halves<false, false>);
+  const bool record = slice_events && ho && per_out && device >= 0 && device < 16 && ns <= chain_slice_max;
+  if (record)
+    for (int k = 0; k < ns; ++k)
+      if (!chain_slice_events[device][k])
+        if (auto status = cudaEventCreateWithFlags(&chain_slice_events[device][k], cudaEventDisableTiming);
+            status != cudaSuccess)
+          return status;
   for (int k = 0; k < ns; ++k) {
     if (int rc = ds_tp_deferred_wait(device, k)) return rc;
     const int a = k * per < batch ? k * per : batch, b = a + per < batch ? a + per : batch;
-    if (b <= a) continue;
-    kernel<<<b - a, threads, 0, ds_stream()>>>(hb + size_t(a) * channels * width, parts + size_t(a) * half,
-                                              peer + size_t(a) * half, mix + size_t(a) * controls, norm,
-                                              out + size_t(a) * width, h_inv + a,
-                                              ho ? ho + size_t(a) * width : nullptr);
-    if (auto status = cudaGetLastError(); status != cudaSuccess) return status;
+    if (b > a) {
+      kernel<<<b - a, threads, 0, ds_stream()>>>(hb + size_t(a) * channels * width, parts + size_t(a) * half,
+                                                peer + size_t(a) * half, mix + size_t(a) * controls, norm,
+                                                out + size_t(a) * width, h_inv + a,
+                                                ho ? ho + size_t(a) * width : nullptr);
+      if (auto status = cudaGetLastError(); status != cudaSuccess) return status;
+    }
+    if (record)
+      if (auto status = cudaEventRecord(chain_slice_events[device][k], ds_stream()); status != cudaSuccess)
+        return status;
   }
   *used = ns;  // the slices launched (>= 1)
+  if (record) *per_out = per;
   return 0;
 }
 // Test-only digest (src/prompt_fuse.rs): host-synchronous, on this device's legacy stream after everything queued.

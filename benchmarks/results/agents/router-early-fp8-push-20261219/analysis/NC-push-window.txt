@@ -1,0 +1,6 @@
+NC.sqlite: 166 layers matched (t = 0 at route_topk end on GPU 0, ms)
+  expand_end       median  -0.808  p10  -0.842  p90  -0.796
+  wob_last         median  -1.131  p10  -1.166  p90  -1.102
+  push_first       median  -0.797  p10  -0.831  p90  -0.783
+  push_last        median   2.561  p10   1.978  p90   3.006
+  peer_first_rows  median   2.733  p10   2.338  p90   3.707
