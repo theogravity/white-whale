@@ -1,16 +1,4 @@
-2026-12-19T23:15:23-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [G H I P]
-2026-12-19T23:15:23-08:00 begin G (GPU identity test)
-2026-12-19T23:18:22-08:00 end G rc=0 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s prefill interleave: on arm 33 pauses, round-2 arm 33 pauses, two short prompts 4 pauses; checkpoints 4; WW_HEAD_PARALLEL_MIXED=Some("1") test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1192 filtered out; finished in 105.13s 
-2026-12-19T23:18:22-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
-2026-12-19T23:19:43-08:00 H holding; WW_HEAD_PARALLEL_MIXED=1 WW_HEAD_PARALLEL_PREFILL=1 WW_HOT_BEFORE_COLD=1 WW_PREFIX_TURN_STEPS=0 WW_PROMPT_FUSE_CHAIN=1 WW_PROMPT_SYNC_DIET=1 WW_ROUTE_READ_SM=1 
-2026-12-19T23:19:43-08:00 begin I (identity: H1, C3, greedy, pins)
-2026-12-19T23:26:18-08:00 IA-off-fresh rc=0 s=394 per-client 115.2 (113.2 / 117.5 / 114.9) agg 300.4 overlap 6.3 % prefilling TTFT 1.72 s chunks 0/0 yields 0 fallback rate – sha 544712702a04
-2026-12-19T23:32:00-08:00 IB-on-replay rc=0 s=342 per-client 126.2 (124.0 / 129.2 / 125.3) agg 346.2 overlap 0.6 % prefilling TTFT – s chunks 0/0 yields 0 fallback rate – sha 544712702a04
-2026-12-19T23:37:25-08:00 IC-on-fresh rc=0 s=323 per-client 115.2 (116.6 / 114.6 / 114.5) agg 285.3 overlap 7.8 % prefilling TTFT 1.52 s chunks 31/35 yields 236 fallback rate 0.11 sha 19ddddd58136
-2026-12-19T23:41:57-08:00 ID-off-replay rc=0 s=272 per-client 126.9 (127.9 / 129.3 / 123.6) agg 339.2 overlap 1.0 % prefilling TTFT – s chunks 0/0 yields 0 fallback rate – sha 19ddddd58136
-2026-12-19T23:41:58-08:00 identity: IA-off-fresh/IB-on-replay 6/6 same; IC-on-fresh/ID-off-replay 6/6 same; IC-on-fresh sliced 31 chunks, 236 yields
-2026-12-19T23:41:58-08:00 begin P (T = 1 bracket, turn steps on)
-2026-12-19T23:47:49-08:00 P0-prime rc=0 s=350 per-client 107.9 (100.8 / 101.7 / 121.3) agg 263.6 overlap 5.7 % prefilling TTFT 2.14 s chunks 0/0 yields 0 fallback rate – sha 8a54c45e8511
-2026-12-19T23:47:50-08:00 flip C1:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,WW_PREFIX_TURN_STEPS=1 failed: flip: 'C1:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,WW_PREFIX_TURN_STEPS=1': bad arm name 'C1' (letters, digits, _ . -; C<n> is reserved for controls)
-2026-12-19T23:47:50-08:00 warm_bracket exit rc=127
+2026-12-19T23:55:02-08:00 session start: image white-whale:3b7f12b xid 0 power_cap 225000000 steps [H P]
+2026-12-19T23:55:03-08:00 begin H (held cold boot, fresh tier, round-2 levers on)
+2026-12-19T23:56:43-08:00 H ended without holding: production: DOWN 
 production: up

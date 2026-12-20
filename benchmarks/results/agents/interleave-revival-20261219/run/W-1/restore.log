@@ -1,2 +1,4 @@
 2026-12-19T23:47:58-08:00 warm_bracket.sh 3047709: end of run: production DOWN, not restored: NO_RESTORE=1
 2026-12-19T23:47:58-08:00 warm_bracket.sh 3047709: post-check production: DOWN
+2026-12-19T23:56:30-08:00 warm_bracket.sh 3329093: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-19T23:56:30-08:00 warm_bracket.sh 3329093: post-check production: DOWN

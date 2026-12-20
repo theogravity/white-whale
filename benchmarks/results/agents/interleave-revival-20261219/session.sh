@@ -31,9 +31,11 @@ TS=WW_PREFIX_TURN_STEPS=1
 R2=WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1
 X0=$(xid_count)
 WB=""
+# One held-boot directory per session run (a stale RELEASE file would end a new hold at once).
+WD=$OUT/W-$(date +%Y%m%dT%H%M%S)
 release_hold() {
     [ -n "$WB" ] || return 0
-    touch "$OUT/W/RELEASE"; wait "$WB" 2>/dev/null; log "warm_bracket exit rc=$?"; WB=""
+    touch "$WD/RELEASE"; wait "$WB" 2>/dev/null; log "warm_bracket exit rc=$?"; WB=""
 }
 harness_at_exit release_hold
 [ $# -gt 0 ] || set -- G H I P
@@ -86,11 +88,11 @@ for step in "$@"; do
         log "begin H (held cold boot, fresh tier, round-2 levers on)"
         load_key || exit 2
         auth_header_file || exit 2
-        ( NO_RESTORE=1 HOLD=1 HOLD_MEASURE=0 PRIME=none WW_BENCH_OUT=$OUT/W BOOT_ENV="${R2//,/ } WW_STEP_TIMING=1" \
-            env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" > "$OUT/W.log" 2>&1 ) &
+        ( NO_RESTORE=1 HOLD=1 HOLD_MEASURE=0 PRIME=none WW_BENCH_OUT=$WD BOOT_ENV="${R2//,/ } WW_STEP_TIMING=1" \
+            env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" > "$WD.log" 2>&1 ) &
         WB=$!
-        while [ ! -e "$OUT/W/HOLDING" ]; do
-            kill -0 "$WB" 2>/dev/null || { log "H ended without holding: $(tail -3 "$OUT/W.log" | tr '\n' ' ')"; WB=""; exit 5; }
+        while [ ! -e "$WD/HOLDING" ]; do
+            kill -0 "$WB" 2>/dev/null || { log "H ended without holding: $(tail -3 "$WD.log" | tr '\n' ' ')"; WB=""; exit 5; }
             sleep 20
         done
         [ "$(xid_count)" = "$X0" ] || { log "H: Xid changed: stop"; exit 9; }

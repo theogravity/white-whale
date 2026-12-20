@@ -1,3 +1,6 @@
 2026-12-19T23:19:42-08:00 holding the engine (touch /home/theo/src/ww-interleave/benchmarks/results/agents/interleave-revival-20261219/run/W/RELEASE to finish)
 2026-12-19T23:47:55-08:00 hold ended after 1690 s (released)
 2026-12-19T23:47:58-08:00 end of run: production down; restore rule in restore.log
+2026-12-19T23:56:22-08:00 holding the engine (touch /home/theo/src/ww-interleave/benchmarks/results/agents/interleave-revival-20261219/run/W/RELEASE to finish)
+2026-12-19T23:56:22-08:00 hold ended after 0 s (released)
+2026-12-19T23:56:30-08:00 end of run: production down; restore rule in restore.log
