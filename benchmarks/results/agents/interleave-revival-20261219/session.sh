@@ -118,7 +118,8 @@ for step in "$@"; do
         n=0
         for arm in "C1:$R2,$TS" "X1:$R2,$TS,$X1024" "C2:$R2,$TS" "X2:$R2,$TS,$X1024" "C3:$R2,$TS"; do
             n=$((n + 1)); name=${arm%%:*}
-            flip "$arm"
+            # warm_bracket.py reserves C<n> names for its controls: flip as P-<name>.
+            flip "P-$arm"
             run "P-$name" 1 --tasks "$H1" --temperature 1 --seed-base $((1000 + n))
         done
         ;;
@@ -128,7 +129,7 @@ for step in "$@"; do
         n=0
         for arm in "TC1:$R2,$TS" "TX1:$R2,$TS,${TX:-$X1024}"; do
             n=$((n + 1)); name=${arm%%:*}
-            flip "$arm"
+            flip "T-$arm"
             run "T-$name" 1 --tasks "$H1" --temperature 1 --seed-base $((2000 + n)) --user-delay 2 --resend exact
         done
         ;;
