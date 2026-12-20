@@ -329,6 +329,7 @@ services:
       WW_TREE_PROBE:
       WW_WARMUP_TRIM:
       WW_WHOLE_GROUPS:
+      WW_X_PUSH_EARLY:
     volumes:
       - ${WW_CPUEXP_DIR:-${WW_MODEL_DIR:-/mnt/models/dsv41-flash-1214-exl3}/recipe/cpuexp/build}:/cpuexp:ro
     healthcheck:
