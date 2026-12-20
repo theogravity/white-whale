@@ -1,8 +1,12 @@
-<!-- status: measured
-conclusion: Measured 2026-12-19 (session router-early-fp8-push). The narrow x push is impossible bit-identically (the int8 step follows a per-expert sign/scale vector); the early router was already in place on candidate/prefill-round2; neither was built. Built instead: WW_X_PUSH_EARLY (runtime, default off). Mode 2 is bit-identical and -1.5 / -1.8 % at cold 196k, -2.1 % at 505k, flat at 60k against the four-lever controls; nsys: push end 2.56 -> 0.65 ms and the peer's experts 1.16 ms earlier per layer. Kept as a candidate for promotion; mode 1 not shown.
+<!-- status: promoted
+conclusion: Promoted 2026-12-19 (white-whale:3688164): WW_X_PUSH_EARLY=2 is the production default. Measured 2026-12-19 (session router-early-fp8-push). The narrow x push is impossible bit-identically (the int8 step follows a per-expert sign/scale vector); the early router was already in place on candidate/prefill-round2; neither was built. Built instead: WW_X_PUSH_EARLY (runtime, default off). Mode 2 is bit-identical and -1.5 / -1.8 % at cold 196k, -2.1 % at 505k, flat at 60k against the four-lever controls; nsys: push end 2.56 -> 0.65 ms and the peer's experts 1.16 ms earlier per layer. Kept as a candidate for promotion; mode 1 not shown.
 link: ../../benchmarks/reports/router-early-fp8-push-20261219.md
 -->
 # Router early, narrow x push: the owner window after round 2 (2026-12-19)
+
+> **Correction (2026-12-19, later the same day):** `WW_X_PUSH_EARLY=2` was promoted to production (image
+> `white-whale:3688164`, merged into `main`) under the net-benefit rule: a gain at 196k and 505k, flat at 60k
+> ([ledger, promotion](../../benchmarks/experiment-ledger.md#open-items-2026-12-09)). The text below is unchanged.
 
 > **GPU result (2026-12-19, [session report](../../benchmarks/reports/router-early-fp8-push-20261219.md)):**
 > `WW_X_PUSH_EARLY=2` kept as a candidate for promotion. Identity holds; cold 196k −1.5 / −1.8 %, 505k −2.1 %, 60k flat.

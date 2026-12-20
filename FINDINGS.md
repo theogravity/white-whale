@@ -1036,7 +1036,7 @@ shipping, one commit and one test per finding:
 The lesson: every limit was set by comparing with vLLM's code, not its documentation. vLLM's 256 MiB cap and its
 retries were missing from the design note's own parity table.
 
-### Phase L. Cold prefill against vLLM, two rounds (2026-12-17 to 12-19)
+### Phase L. Cold prefill against vLLM, three rounds (2026-12-17 to 12-19)
 
 **Starting point.** On the 1214 pack at 225 W vLLM led cold single prompts by +18 / +14 / +10 % at 60k / 196k / 505k
 (session cmp-1214, §6). The 196k profile showed overlap, not kernels: per 12,288-row chunk ~900 ms wall, both GPUs busy
@@ -1088,6 +1088,45 @@ One image with all four, bracketed lever by lever on cold boots
 - Open: more pooled-scratch retries on planning boots with fusion or the SM read-back (no time cost), and the
   prompt-phase VRAM floor, which was tight on the controls too
   ([ledger, open items](benchmarks/experiment-ledger.md#open-items-2026-12-09)).
+
+#### L4. Round 3: the owner window after round 2 (2026-12-19)
+
+Two design studies on top of the four flags, each with a cold-boot bracket whose controls ran the four flags too.
+
+**Collect wait** (branch `experiment/collect-wait`, image `white-whale:60f07d5`; its report, ledger entries and note
+`docs/notes/collect-wait-2026-12-19.md` are on that branch, not merged):
+
+- **The hot-group delay explained.** In production before round 2 the peer's hot group started 1.6 ms after its issue
+  because it queued behind the cold group's join. With hot-before-cold it waits for the x push instead, and the push
+  itself was 1.2 ms longer: the cold uploads started early and shared the peer's inbound PCIe link with it.
+- **`WW_COLD_AFTER_X=1`** (cold uploads wait for the push to land): bit-identical, −0.6 to −2.0 % against the
+  controls, inside the noise. Not shown; code kept, default off.
+- **`WW_PROMPT_OWNER_SHARE=0.53`** (replicated experts moved towards the owner): −2.6 to −4.0 % cold TTFT, quality
+  per item identical, but not bit-identical. The decode check cost −2.9 / −3.2 % at C6 404k: the replicas took
+  ~1.2 GiB per GPU from the expert cache, and misses rose 58–62 % (C6) and 56–70 % (C1). Parked; the next version
+  needs replicas outside the decode cache.
+
+**Router early, narrow x push**
+([note](docs/notes/router-early-fp8-push-2026-12-19.md),
+[session router-early-fp8-push](benchmarks/reports/router-early-fp8-push-20261219.md)):
+
+- **The narrow push is impossible bit-exactly.** The expert kernels quantise x per expert (a sign and scale vector,
+  then a Hadamard), so only the FP16 x is common to all experts. Not built.
+- **The early router has no gain left.** Nothing sits between the fused expand and the router, and the read-back
+  already uses SM stores. Not built.
+- **`WW_X_PUSH_EARLY=2` promoted.** The push is copied per fused-expand slice as each slice is written, and starts
+  after the previous layer's last landing reader. It ends 0.65 ms after the router top-k instead of 2.56 ms; the
+  peer starts its experts 1.16 ms earlier per layer.
+
+| Arm | 60k (s) | 196k (s) | 505k (s) |
+|---|---:|---:|---:|
+| Controls C1 / C2 (four flags) | 4.13 / 4.12 | 12.93 / 12.97 | — / 34.82 |
+| `WW_X_PUSH_EARLY=2` | 4.11 | **12.74** | **34.10** |
+| vLLM (cmp-1214, not re-run) | 3.88 | 12.89 | 36.06 |
+
+- −1.5 / −1.8 % at 196k, −2.1 % at 505k (one sample), flat at 60k (unexplained); every hash identical.
+- With the push off the critical path, the host route path (top-k → descriptors → issue) sets the peer's start: the
+  next bottleneck ([ledger, open items](benchmarks/experiment-ledger.md#open-items-2026-12-09)).
 
 ## 4. What made the difference, ranked
 
@@ -1253,6 +1292,10 @@ Where vLLM leads, and why:
     the four prefill round-2 flags bring White Whale's cold single prompts to 14.6k / 15.1k / 14.6k tok/s
     (4.13 / 12.97 / 34.57 s). Against cmp-1214's vLLM numbers (15.5k / 15.2k / 14.0k tok/s) that is −6 % at 60k,
     parity at 196k (−0.7 %) and +4 % (White Whale faster) at 505k.
+  - Since 2026-12-19 later ([L4](#l4-round-3-the-owner-window-after-round-2-2026-12-19),
+    [session router-early-fp8-push](benchmarks/reports/router-early-fp8-push-20261219.md)): `WW_X_PUSH_EARLY=2` on
+    top brings 196k to 15.4k tok/s (12.74 s) and 505k to 14.8k tok/s (34.10 s), against vLLM's 15.2k / 14.0k:
+    +1 % and +6 % (White Whale faster). 60k is unchanged at 14.6k against 15.5k tok/s (−6 %).
   - These come from the harness bracket on cold boots, not from a comparison session: vLLM was not re-run, and the
     table above keeps the cmp-1214 values.
 - **Planning decode, C1 and C3.** vLLM verifies 5 drafts per step and accepts 2.0–2.6 of them; at C1 White Whale's

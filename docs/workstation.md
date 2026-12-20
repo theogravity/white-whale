@@ -2,11 +2,11 @@
 
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
-- Current image: **`white-whale:d457236`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-19:
-  the four prefill round-2 flags `WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`, `WW_ROUTE_READ_SM` and
-  `WW_HOT_BEFORE_COLD` on, in the profile and the rotation template
-  ([session prefill-round2-combo](../benchmarks/reports/prefill-round2-combo-20261219.md)).
-  `white-whale:previous` = `c39f589` (v1.3.0).
+- Current image: **`white-whale:3688164`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-19:
+  `WW_X_PUSH_EARLY=2` ([session router-early-fp8-push](../benchmarks/reports/router-early-fp8-push-20261219.md)) on
+  top of the four prefill round-2 flags `WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`, `WW_ROUTE_READ_SM` and
+  `WW_HOT_BEFORE_COLD` ([session prefill-round2-combo](../benchmarks/reports/prefill-round2-combo-20261219.md)), in the
+  profile and the rotation template. `white-whale:previous` = `d457236`.
 - Production starts from the production checkout `/home/theo/llm/white-whale` (`main`) or the rotation tool; both
   run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.

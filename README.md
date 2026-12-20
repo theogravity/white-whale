@@ -89,7 +89,7 @@ sizes (untested; [details](BENCHMARKS.md#vllm-at-c5)).
 | Measure | White Whale | vLLM | Δ |
 |---|---:|---:|---:|
 | Cold single-prompt prefill rate, 60k / 196k / 505k tokens\* | 13.1k / 13.3k / 12.8k tok/s | 15.5k / 15.2k / 14.0k tok/s | −15 / −12 / −9 % |
-| Same, since the 2026-12-19 prompt-path flags ([since the comparison](BENCHMARKS.md#since-the-comparison); vLLM not re-run) | 14.6k / 15.1k / 14.6k tok/s | 15.5k / 15.2k / 14.0k tok/s | −6 / −1 / +4 % |
+| Same, since the 2026-12-19 prompt-path flags ([since the comparison](BENCHMARKS.md#since-the-comparison); vLLM not re-run) | 14.6k / 15.4k / 14.8k tok/s | 15.5k / 15.2k / 14.0k tok/s | −6 / +1 / +6 % |
 | Six-client 404k cold prime, aggregate prefill rate | 13.5k tok/s | 13.0k tok/s | +3 % |
 | Cold single-prompt TTFT, 60k / 196k / 505k tokens\* | 4.57 / 14.71 / 39.59 s | 3.88 / 12.89 / 36.06 s | +18 / +14 / +10 % |
 | Cold six-client 404k prime, to the last first token† | 180.2 s | 186.3 s | −3 % |
@@ -125,7 +125,7 @@ Where vLLM leads ([details](BENCHMARKS.md#where-vllm-still-wins)):
 
 | Case | White Whale | vLLM | Note |
 |---|---:|---:|---|
-| Cold single-prompt prefill at 60k | 14.6k tok/s | 15.5k tok/s | Since 2026-12-19; parity at 196k and +4 % at 505k ([since the comparison](BENCHMARKS.md#since-the-comparison)); White Whale still reaches the last first token of a six-client prime first |
+| Cold single-prompt prefill at 60k | 14.6k tok/s | 15.5k tok/s | Since 2026-12-19; +1 % at 196k and +6 % at 505k ([since the comparison](BENCHMARKS.md#since-the-comparison)); White Whale still reaches the last first token of a six-client prime first |
 | Planning decode at ~40–55k context | Planning rows above | | |
 | Tool-turn TTFT | Agent-turn row above | | |
 | First client of a six-prompt burst | 180.0 s | 37.7 s | Prompt order, not prefill speed (†); White Whale's last first token comes 6 s sooner |
