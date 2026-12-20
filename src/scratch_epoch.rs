@@ -72,6 +72,20 @@ impl<F> Epoch<F> {
         self.misses = 0;
         Ok(true)
     }
+    /// Wait for the outstanding fence (if any) and publish it: what retired before
+    /// it becomes reusable. `WW_PROMPT_SYNC_DIET` plain-scratch OOM path
+    /// (`Pool::reuse_fitting_after_oom`): the GPU reaching an earlier layer
+    /// boundary, not a drain of everything enqueued since. Returns whether a
+    /// fence was waited for; a failed wait publishes nothing.
+    pub(super) fn wait_outstanding<E>(&mut self, wait: impl FnOnce(&F) -> Result<(), E>) -> Result<bool, E> {
+        let Some(outstanding) = self.outstanding.as_ref() else {
+            return Ok(false);
+        };
+        wait(outstanding)?;
+        self.completed += 1;
+        self.outstanding = None;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +161,25 @@ mod tests {
         assert_eq!(epoch.completed(), 3);
         assert!(!epoch.has_retirements());
         assert_eq!(fences, 3);
+    }
+
+    #[test]
+    fn wait_outstanding_publishes_only_a_waited_fence() {
+        let mut epoch = Epoch::<u32>::default();
+        assert!(!epoch.wait_outstanding::<()>(|_| panic!("no fence")).unwrap());
+        assert_eq!(epoch.retire(), 1);
+        assert!(epoch.advance_now::<()>(|| Ok(7), |_| panic!()).unwrap());
+        // Retired while the fence is outstanding: needs the next one.
+        assert_eq!(epoch.retire(), 2);
+        assert!(epoch.wait_outstanding(|f| if *f == 7 { Err(()) } else { Ok(()) }).is_err());
+        assert_eq!(epoch.completed(), 0, "a failed wait publishes nothing");
+        assert!(epoch.wait_outstanding::<()>(|f| { assert_eq!(*f, 7); Ok(()) }).unwrap());
+        assert_eq!(epoch.completed(), 1);
+        assert!(epoch.has_retirements(), "the later return still waits for its own fence");
+        assert!(!epoch.wait_outstanding::<()>(|_| panic!("already published")).unwrap());
+        assert!(epoch.advance_now::<()>(|| Ok(8), |_| panic!()).unwrap());
+        assert!(epoch.wait_outstanding::<()>(|f| { assert_eq!(*f, 8); Ok(()) }).unwrap());
+        assert_eq!(epoch.completed(), 2);
     }
 
     #[test]

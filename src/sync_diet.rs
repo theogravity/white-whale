@@ -68,7 +68,8 @@ pub(crate) const PEER_INDEX_JOINS: usize = 2;
 pub(crate) const PEER_MOVES: usize = 3;
 pub(crate) const POOL_ALLOCATIONS: usize = 4;
 pub(crate) const HOST_WAITS_KEPT: usize = 5;
-static COUNTERS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+pub(crate) const OOM_REUSES: usize = 6;
+static COUNTERS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static USED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn count(index: usize, n: u64) {
@@ -87,6 +88,9 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_layer_fences: u64,
     /// New transient allocations (pool misses) inside diet chunks.
     pub prompt_sync_diet_pool_allocations: u64,
+    /// Refused allocations served by a fenced idle buffer of the same size
+    /// (`Pool::reuse_fitting_after_oom`) instead of the scratch recovery.
+    pub prompt_sync_diet_oom_reuses: u64,
     /// Uploads that went through a staging slot instead of a synchronous copy.
     pub prompt_sync_diet_staged_uploads: u64,
     /// Of those, uploads whose slot was still in flight (a host wait on an
@@ -110,13 +114,14 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_avoided_per_chunk: f64,
 }
 
-pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 4]) -> Stats {
+pub(crate) fn stats_from(rust: [u64; 7], native: [u64; 4]) -> Stats {
     let avoided = native[0] + rust[PEER_INDEX_JOINS] + rust[PEER_MOVES];
     let chunks = rust[CHUNKS];
     Stats {
         prompt_sync_diet_chunks: chunks,
         prompt_sync_diet_layer_fences: rust[LAYER_FENCES],
         prompt_sync_diet_pool_allocations: rust[POOL_ALLOCATIONS],
+        prompt_sync_diet_oom_reuses: rust[OOM_REUSES],
         prompt_sync_diet_staged_uploads: native[0],
         prompt_sync_diet_staged_waits: native[1],
         prompt_sync_diet_staged_slots: native[2],
@@ -180,16 +185,18 @@ mod tests {
 
     #[test]
     fn avoided_per_chunk_counts_uploads_joins_and_moves() {
-        let mut rust = [0u64; 6];
+        let mut rust = [0u64; 7];
         rust[CHUNKS] = 4;
         rust[PEER_INDEX_JOINS] = 12;
         rust[PEER_MOVES] = 8;
         rust[LAYER_FENCES] = 160;
+        rust[OOM_REUSES] = 3;
         let s = stats_from(rust, [20, 1, 6, 2]);
+        assert_eq!(s.prompt_sync_diet_oom_reuses, 3);
         assert_eq!(s.prompt_sync_diet_avoided_per_chunk, 10.0);
         assert_eq!(s.prompt_sync_diet_staged_waits, 1);
         assert_eq!(s.prompt_sync_diet_layer_fences, 160);
         assert_eq!(s.prompt_sync_diet_mirror_allocs, 2);
-        assert_eq!(stats_from([0; 6], [0; 4]).prompt_sync_diet_avoided_per_chunk, 0.0);
+        assert_eq!(stats_from([0; 7], [0; 4]).prompt_sync_diet_avoided_per_chunk, 0.0);
     }
 }

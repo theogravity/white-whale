@@ -368,6 +368,7 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `prompt_sync_diet_chunks` | u64 | C | Prompt chunks that ran with the diet |
 | `prompt_sync_diet_layer_fences` | u64 | C | Transient-pool fences taken at prompt layer boundaries |
 | `prompt_sync_diet_pool_allocations` | u64 | C | New transient allocations (pool misses) inside diet chunks |
+| `prompt_sync_diet_oom_reuses` | u64 | C | Refused allocations inside diet chunks served by a fenced idle buffer of the same size instead of the scratch recovery |
 | `prompt_sync_diet_staged_uploads`, `prompt_sync_diet_staged_waits`, `prompt_sync_diet_staged_slots` | u64 | C | Uploads through a pinned staging slot instead of a synchronous copy; of those, uploads that waited for a slot still in flight; slots allocated |
 | `prompt_sync_diet_peer_index_joins`, `prompt_sync_diet_peer_moves` | u64 | C | Peer-index joins and layer-20 hand-offs issued as stream waits instead of host waits |
 | `prompt_sync_diet_host_waits_kept` | u64 | C | Join or hand-off sites that kept the host wait (allocator lifetime fences off) |
