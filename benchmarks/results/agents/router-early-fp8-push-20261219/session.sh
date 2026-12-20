@@ -28,7 +28,7 @@ for step in "$@"; do
         # The production plan pins 61 GiB of cold experts, over tools/ww_build.sh's 32 GiB test cap: the 336-expert
         # subset of session owner-chain-fusion and no hot pin.
         ( set -a; . "$REPO/benchmarks/harness/production.env"; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
-          export WW_COLD_PLAN="$D/cold-test-plan.json" WW_PREFIX_TURN_STEPS=0
+          export WW_COLD_PLAN="$D/cold-test-plan.json" WW_PREFIX_TURN_STEPS=0 WW_PROMPT_SYNC_DIET=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1
           export WW_FLASHINFER_DIR="${WW_FLASHINFER_DIR:-$HOME/.cache/flashinfer-946200de-handoff}"
           cd "$REPO" && env -u SHELLOPTS bash tools/test_gpu.sh cuda_x_push_early_matches -- --nocapture ) > "$OUT/G.log" 2>&1
         rc=$?
