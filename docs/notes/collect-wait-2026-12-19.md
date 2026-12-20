@@ -1,12 +1,14 @@
 <!-- status: measured
-conclusion: Measured 2026-12-19 (session collect-wait, white-whale:60f07d5, every arm on the four round-2 flags). WW_PROMPT_OWNER_SHARE=0.53 (+ WW_BALANCE_PLAN owner-share-1214.json): cold TTFT -4.0 / -2.6 % at 60k and -3.3 / -3.1 % at 196k against both controls, owner row share 0.469 -> 0.559, GSM8K / HumanEval per item identical to N2 and the control: kept, candidate for promotion (505k, warm decode guard and planning pending). 0.56: -1.8 to -3.8 %. WW_COLD_AFTER_X=1: exact (hashes, planning 61da3309f2d4) but -0.6 to -2.0 %, inside the noise: not shown, default off.
+conclusion: Measured 2026-12-19 (session collect-wait, white-whale:60f07d5, every arm on the four round-2 flags). WW_PROMPT_OWNER_SHARE=0.53 (+ WW_BALANCE_PLAN owner-share-1214.json): cold TTFT -4.0 / -2.6 % at 60k and -3.3 / -3.1 % at 196k against both controls, owner row share 0.469 -> 0.559, GSM8K / HumanEval per item identical to N2 and the control: kept as a prefill result, but the decode bracket (session share-decode, report section 5) costs -1 to -3 % decode tok/s through +58-62 % expert-cache misses: about the prefill gain, promotion on hold. 0.56: -1.8 to -3.8 %. WW_COLD_AFTER_X=1: exact (hashes, planning 61da3309f2d4) but -0.6 to -2.0 %, inside the noise: not shown, default off.
 link: ../../benchmarks/reports/collect-wait-20261219.md
 -->
 # Collect wait: the owner GPU waits for the peer's expert collect (2026-12-19)
 
 > **GPU result (2026-12-19, [session report](../../benchmarks/reports/collect-wait-20261219.md)):**
 > `WW_PROMPT_OWNER_SHARE=0.53` is kept as a candidate for promotion (−2.6 to −4.0 % cold TTFT against both controls,
-> quality per item identical). `WW_COLD_AFTER_X=1` is exact but inside the noise: not shown. Sections 5–6 below are
+> quality per item identical). `WW_COLD_AFTER_X=1` is exact but inside the noise: not shown.
+> **Decode (same day, [report §5](../../benchmarks/reports/collect-wait-20261219.md#5-decode-impact-of-the-owner-share-2026-12-19-2145--2246-pst)):**
+> the replicas cost −1 to −3 % decode tok/s (+58–62 % expert-cache misses), about the prefill gain: promotion on hold. Sections 5–6 below are
 > the pre-measurement design; the share's estimate was low.
 
 Design study and CPU build for whoever works on cold-prefill TTFT against vLLM (cmp-1214: 60k / 196k / 505k

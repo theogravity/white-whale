@@ -1,0 +1,5 @@
+start 2026-12-19T22:35:59-08:00 image=white-whale:60f07d5 image_id=sha256:439439d42eefd1644403361e261f45b16afa71a9958a09e3ebf12734e86c5691 prime=cold prefix_dir=/home/theo/src/ww-collect/benchmarks/results/agents/share-decode-20261219/run/C2/prefix-scratch (0 files, 0 bytes)
+phases=c6,c1,plan1 session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_EXPERT_BALANCE_TIMING=1 WW_PREFIX_TURN_STEPS=0  wt=/home/theo/src/ww-collect prod_up=0 xid_before=0
+boot_start 2026-12-19T22:35:59-08:00
+serving 2026-12-19T22:37:18-08:00 boot_s=79
+xid_after=0 cores=0 rc=0 end 2026-12-19T22:46:33-08:00

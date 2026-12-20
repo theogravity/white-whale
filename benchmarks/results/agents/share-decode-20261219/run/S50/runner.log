@@ -1,0 +1,9 @@
+2026-12-19T22:11:24-08:00 session start: 1 warm arms, phases c6,c1,plan1, prime cold
+2026-12-19T22:14:02-08:00 prime prime: 158.1 s, hashes ok, prefix_reused_tokens=0
+2026-12-19T22:17:03-08:00 prime prime-coding: 180.9 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-19T22:19:33-08:00 prime prime-plan1: 150.1 s, hashes ok, prefix_reused_tokens=110592
+2026-12-19T22:19:34-08:00 arm C1: generation 1, set {}
+2026-12-19T22:20:08-08:00   c6: 33.9 s, hashes 18/18, step_ms=39.56, forward_ms=35.553, tokens_per_step=22.48, fills=16717
+2026-12-19T22:20:21-08:00   c1: 12.4 s, hashes 3/3, step_ms=18.27, tokens_per_step=5.41, fills=2339
+2026-12-19T22:22:39-08:00   plan1: 137.9 s, hashes 1/1, tok_s=267.86, tokens_per_step=4.012, fills=48766
+2026-12-19T22:22:48-08:00 end of run: production down; restore rule in restore.log

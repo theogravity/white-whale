@@ -1,0 +1,11 @@
+2026-12-19T22:24:13-08:00 session start: 1 warm arms, phases c6,c1,plan1, prime cold
+2026-12-19T22:26:52-08:00 prime prime: 159.2 s, hashes ok, prefix_reused_tokens=0
+2026-12-19T22:29:55-08:00 prime prime-coding: 183.0 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-19T22:32:06-08:00 prime prime-plan1: 130.7 s, hashes ok, prefix_reused_tokens=368640
+2026-12-19T22:32:07-08:00 arm C1: generation 1, set {}
+2026-12-19T22:32:40-08:00   c6: 33.3 s, hashes 18/18, step_ms=42.2, forward_ms=36.048, tokens_per_step=23.59, fills=16603
+2026-12-19T22:32:53-08:00   c1: 12.4 s, hashes 3/3, step_ms=18.21, tokens_per_step=5.53, fills=2156
+2026-12-19T22:34:49-08:00   plan1: 116.4 s, hashes 1/1, tok_s=183.3, tokens_per_step=2.972, fills=31790
+2026-12-19T22:34:49-08:00 holding the engine (touch /home/theo/src/ww-collect/benchmarks/results/agents/share-decode-20261219/run/S53/RELEASE to finish)
+2026-12-19T22:35:49-08:00 hold ended after 60 s (released)
+2026-12-19T22:35:58-08:00 end of run: production down; restore rule in restore.log

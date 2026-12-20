@@ -72,3 +72,64 @@ Cold TTFT, mean of the two seeds (s):
 Raw data: [results/agents/collect-wait-20261219/](../results/agents/collect-wait-20261219/) (`bracket/table.md`,
 `session.log`, per arm `.meta`, `.jsonl`, quality and needle files; server logs and VRAM samples gzipped; the scratch
 prefix tier deleted).
+
+## 5. Decode impact of the owner share (2026-12-19 21:45 – 22:46 PST)
+
+Measurement only: the promotion decision is on hold. Image `white-whale:60f07d5`, CPU cap 225 W, Xid 0 → 0 on every
+boot.
+
+- **Arms:** four boots, each a `warm_bracket.sh` run with one control arm (the boot values):
+  - C1 and C2: the four round-2 flags;
+  - S50 and S53: the same plus `WW_PROMPT_OWNER_SHARE=0.50` / `0.53` and `WW_BALANCE_PLAN=/plans/owner-share-1214.json`;
+  - every boot also has `WW_EXPERT_BALANCE_TIMING=1` (chain spans) and `WW_PREFIX_TURN_STEPS=0`.
+- **Phases:** `PRIME=cold`, then c6 (404k coding, 6 clients), c1, plan1.
+- **505k pair:** C1 and S53 held their engine after the phases for one cold 505k prompt (`160000,602043`).
+- **Share arms:** they run in record mode (`WW_REF_RECORD=1`): their own prime is the reference of their phases. A
+  first S50 attempt without it stopped at the prime on the expected hash difference (`run/S50-fault-noref/`).
+
+| Arm | C6 agg tok/s | per client | C6 step / forward ms | C1 tok/s | C1 ms/step | plan1 tok/s | VRAM floor c6, GPU 1 / 2 (MiB) | 505k TTFT s |
+|---|---:|---:|---|---:|---:|---:|---|---:|
+| C1 | 575.5 | 95.9 | 39.20 / 36.23 | 305.5 | 17.93 | 187.1 | 1560 / 2636 | 48.01 |
+| S50 | 567.5 | 94.6 | 39.56 / 35.55 | 295.7 | 18.27 | 267.9 (other text) | 1660 / 1776 | – |
+| S53 | 559.0 | 93.2 | 42.20 / 36.05 | 303.0 | 18.21 | 183.3 (other text) | 1550 / 1550 | 47.01 |
+| C2 | 577.5 | 96.2 | 39.06 / 36.49 | 307.7 | 17.80 | 187.5 | 1562 / 2638 | – |
+
+Expert-cache misses per phase (`/metrics` deltas; decode fills track them):
+
+| Arm | c6 misses | c1 misses | plan1 misses (per output token differs by text) |
+|---|---:|---:|---:|
+| C1 | 11,817 | 1,701 | 17,825 |
+| S50 | 19,144 | 2,897 | 49,092 |
+| S53 | 18,781 | 2,651 | 32,629 |
+| C2 | 11,882 | 1,702 | 17,828 |
+
+- **Controls:** C1 and C2 agree within 0.35 % (c6), 0.7 % (c1) and 0.2 % (plan1). Every hash equals the frozen
+  references (c6 18/18, c1 3/3, plan1 1/1).
+- **Hashes of the share arms:** S50's c6 and plan1 text differ from C1's (c1 equal); S53's c6, c1 and plan1 differ.
+  The decode text changes because the prompt KV changes. Each share arm is self-consistent across its passes. The
+  GSM8K / HumanEval result of §2 stands; it was not re-run.
+- **Decode cost, S53 against C1 / C2:**
+  - c6 aggregate −2.9 / −3.2 %;
+  - c1 −0.8 / −1.5 % tok/s, +1.6 / +2.3 % ms per step;
+  - plan1 −2.0 / −2.2 % (different text, so indicative only).
+- **Decode cost, S50:** c6 −1.4 / −1.7 %, c1 −3.2 / −3.9 % (+1.9 / +2.6 % ms per step).
+- **Cause:**
+  - the replicas (~1.2 GiB per GPU) displace LFU slots: expert-cache misses +58–62 % in c6 and +56–70 % in c1;
+  - hop waits are up 10–19 %;
+  - expert jobs and chain ms per device are unchanged in c6, so the expert kernels are not slower.
+- **VRAM floor:** the share arms sit ~0.9–1.1 GiB lower on GPU 2 in c6 (1,550–1,776 against 2,636 MiB). They stay
+  above the 1.4 GiB decode target, S53 at the edge (1,550 / 1,550). No OOM retry and no scratch recovery in any decode
+  phase.
+- **505k:** S53 47.01 s against C1 48.01 s (−2.1 %), one sample each.
+  - Both ran on a held engine after the decode phases, so they are not comparable to the cold-boot 505k numbers
+    (34.57 s, round-2 session).
+- **Verdict:** the owner share costs decode about as much as it gains in prefill.
+  - The cost: −1 to −3 % tok/s, +1.6 to +2.6 % C1 ms per step, from the replicas' expert-cache displacement.
+  - The gain: cold prefill −2.6 to −4.0 % at 60k / 196k, −2.1 % at 505k.
+  - For this host's decode-heavy agent workload that is no net win as built.
+  - A version worth trying: replicas that do not shrink the decode cache, for example placed only for prompt chunks
+    or counted outside `WW_MOE_CACHE_GIB`, or a smaller replica set at 0.50. Not a promotion candidate in its current
+    form.
+
+Raw data: [results/agents/share-decode-20261219/](../results/agents/share-decode-20261219/) (`run/table.md`, per boot
+the `warm_bracket` output; scratch tiers deleted).
