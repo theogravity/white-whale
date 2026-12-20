@@ -1,6 +1,7 @@
 """Whole-request timing of cold prompts on one held engine, runtime arms (session request-fixed-cost, plan §6).
 
-usage: probe.py --base URL --out FILE ARM:FLAG ...    (FLAG 0/1 = WW_DEFER_CHECKPOINT_DECODER through /admin/flags)
+usage: probe.py --base URL --out FILE ARM:FLAG ...    (FLAG 0/1 = WW_DEFER_CHECKPOINT_DECODER through /admin/flags;
+       "-" = leave the boot's value: cold-boot arms, where the same ARM names give the same prompts in every arm)
        probe.py --base URL --out FILE --pair ARM:FLAG ...   two concurrent cold ~60k prompts per arm
 
 Per arm: a ~60k prompt with max_tokens 512 and a ~196k prompt with max_tokens 2048, greedy, streamed. The word lists
@@ -83,7 +84,8 @@ def main():
     with open(a.out, "a") as out:
         for spec in a.arms:
             arm, flag = spec.split(":")
-            set_flag(a.base, key, flag == "1")
+            if flag != "-":
+                set_flag(a.base, key, flag == "1")
             if a.pair:
                 jobs = [(f"{arm}-p{i}", 19000, 602041, 64) for i in range(2)]
             else:
@@ -105,7 +107,7 @@ def main():
             after = counters(a.base, key)
             delta = {k: round(after.get(k, 0) - before.get(k, 0), 3) for k in after}
             for tag, _, seed, limit in jobs:
-                row = dict(arm=arm, flag=int(flag), tag=tag, seed=seed, max_tokens=limit, pair=a.pair,
+                row = dict(arm=arm, flag=flag, tag=tag, seed=seed, max_tokens=limit, pair=a.pair,
                            **results[tag], counters=delta)
                 out.write(json.dumps(row) + "\n")
                 out.flush()

@@ -1,0 +1,7 @@
+2026-12-20T11:55:43-08:00 hold start image white-whale:9cf33cb xid 0 power_cap 225000000
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T11:57:02-08:00 booted xid 0
+2026-12-20T11:59:26-08:00 probe rc=0
+2026-12-20T11:59:55-08:00 pair rc=0
+2026-12-20T12:00:03-08:00 hold end xid 0

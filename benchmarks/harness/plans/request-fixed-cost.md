@@ -94,3 +94,10 @@ Asked before a promotion: whole-request time, agent turns and a concurrency chec
 - Promotion rule (coordinator): total request time not worse than both controls outside noise and TTFT better;
   agent-turn session wall not worse. Flat total time is a streaming win; worse total time blocks the promotion.
 - Budget: A ~10 min, B ~35 min.
+
+## 7. Amendment (2026-12-20 12:25, before its GPU time): total time on identical text
+
+Part A's arms used a different first prompt line per arm, so their outputs (and the drafter's acceptance) differed:
+total request time spread 6.28–7.21 s across the three 60k controls, too wide to judge. Part A': cold boots LC1 /
+LX / LC2 (one per arm, `LONG=1`), each running the same two prompt sets (`cold1`, `cold2`: 60k with 512 tokens and
+196k with 2,048) on a fresh tier, so every arm generates the same text. ~10 min.

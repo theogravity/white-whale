@@ -1,0 +1,11 @@
+2026-12-20T12:01:25-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-fixed/benchmarks/results/agents/request-fixed-cost-20261220/part-b/production-stopped
+2026-12-20T12:08:55-08:00 arm.sh 1623713: end of run (exit 0): nested under 1622562, which applies the restore rule at its end
+2026-12-20T12:16:18-08:00 arm.sh 1678903: end of run (exit 0): nested under 1622562, which applies the restore rule at its end
+2026-12-20T12:23:41-08:00 arm.sh 1734159: end of run (exit 0): nested under 1622562, which applies the restore rule at its end
+2026-12-20T12:23:41-08:00 session.sh 1622562: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T12:23:41-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 

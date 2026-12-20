@@ -50,6 +50,11 @@ if [ "${NSYS:-0}" = 1 ]; then
     docker exec "$SERVICE" $NS stop --session=ds4 >> "$OUT/$label.nsys.log" 2>&1
     echo "nsys_stop $(date -Is)" >> "$M"
     wait $cp
+elif [ "${LONG:-0}" = 1 ]; then
+    # Plan §7: whole-request time on identical text across cold-boot arms (two prompt sets, cold, no restore).
+    measure_begin "$label-long"
+    python3 "$D/probe.py" --base "$BASE" --out "$OUT/$label-long.jsonl" cold1:- cold2:- 2>> "$OUT/$label.err" || echo "long_failed" >> "$M"
+    measure_end
 elif [ "${AGENT:-0}" = 1 ]; then
     # Plan §6 part B: the comparison's closed-loop agent turns (two planning halves, greedy, 2 s think time, exact
     # re-send, 40k history), cold tier: every request is in the real-session regime.
