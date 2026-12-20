@@ -49,6 +49,33 @@ class BalancePlan(unittest.TestCase):
         self.assertEqual(chosen[0], [0, 2, 1, 3])
         self.assertEqual((summary["replicas_dev0"], summary["replicas_dev1"]), (2, 2))
 
+    def test_prompt_owner_share_takes_the_heaviest_odd_hot_experts_then_slack(self):
+        prompt = [[0] * mbp.EXPERTS for _ in range(mbp.LAYERS)]
+        # Layer 0: owner (even) 40 rows, odd experts 1, 3, 5, 7 with 30, 20, 6, 4 rows; expert 3 is cold.
+        prompt[0][0] = 40
+        prompt[0][1], prompt[0][3], prompt[0][5], prompt[0][7] = 30, 20, 6, 4
+        doc = {"layers": mbp.LAYERS, "experts": mbp.EXPERTS, "decode": prompt, "prompt": prompt}
+        chosen, summary = mbp.from_prompt_share([doc], {(0, 3)}, share=0.5, slack=1, gib_per_device=1.0,
+                                                per_layer=8, slot_mib=12.68)
+        # 40/100 -> +30 (1) = 70/100 >= 0.5, then one slack replica (5); cold 3 never.
+        self.assertEqual(chosen[0], [1, 5])
+        self.assertEqual(summary["owner_share_parity_min_med_max"], [0.4, 0.4, 0.4])
+        self.assertEqual(summary["owner_share_reachable_min_med_max"], [0.76, 0.76, 0.76])
+        # Layer 0's odd replicas sit on device 0, the layer owner.
+        self.assertEqual((summary["replicas_dev0"], summary["replicas_dev1"]), (2, 0))
+        chosen, _ = mbp.from_prompt_share([doc], {(0, 3)}, share=0.5, slack=0, gib_per_device=1.0, per_layer=8,
+                                          slot_mib=12.68)
+        self.assertEqual(chosen[0], [1])
+
+    def test_prompt_owner_share_cli_refuses_out_of_range(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.json"
+            p.write_text(json.dumps(stats({(0, 1): 5})))
+            cold = Path(d) / "cold.json"
+            cold.write_text(json.dumps({"cold": {}}))
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                mbp.main([str(p), "--cold", str(cold), "--prompt-owner-share", "0.8", "--out", str(Path(d) / "o")])
+
     def test_wrong_shape_is_refused(self):
         with self.assertRaises(ValueError):
             mbp.from_stats({"layers": 43, "experts": 384, "decode": []}, set(), 1.0, 4, 12.68)

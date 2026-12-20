@@ -1362,9 +1362,12 @@ struct Metrics {
     /// (docs/prompt-owner-rebalance-2026-12-08.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     prompt_rebalance: Option<crate::prompt_rebalance::Stats>,
-    /// `route_read_sm*`, `hot_before_cold_groups` (top level); present once
-    /// `WW_ROUTE_READ_SM` or `WW_HOT_BEFORE_COLD` ran or while one is on
-    /// (docs/notes/owner-window-critical-path-2026-12-17.md).
+    /// `route_read_sm*`, `hot_before_cold_groups`, `cold_after_x_*`,
+    /// `owner_share_*` (top level); present once `WW_ROUTE_READ_SM`,
+    /// `WW_HOT_BEFORE_COLD`, `WW_COLD_AFTER_X` or `WW_PROMPT_OWNER_SHARE` ran
+    /// or while one of the first three is on
+    /// (docs/notes/owner-window-critical-path-2026-12-17.md,
+    /// docs/notes/collect-wait-2026-12-19.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     owner_window: Option<crate::owner_window::Stats>,
     /// Requests that ended in an error response, by class (src/api/request_errors.rs).

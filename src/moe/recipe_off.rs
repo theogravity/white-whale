@@ -55,6 +55,9 @@ pub(super) unsafe fn ds_recipe_group_cold_marked(
 pub(super) unsafe fn ds_cold_mark_ready(_stream: *mut c_void) -> i32 {
     NOT_SUPPORTED
 }
+pub(super) unsafe fn ds_cold_copy_wait(_stream: *mut c_void, _event: *mut c_void) -> i32 {
+    NOT_SUPPORTED
+}
 pub(super) unsafe fn ds_recipe_group_dev(
     _scratch: *mut *mut c_void,
     _capacity: *mut usize,

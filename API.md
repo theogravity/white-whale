@@ -385,9 +385,11 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `attn_layers` | u64 | C | Attention boundaries that ran the deferred BF16 finish slices with the expand |
 | `attn_declined` | u64 | C | Attention boundaries armed but finished in the collect (no sliced FP16 collect) |
 
-**`route_read_sm*`, `hot_before_cold_groups`** (top level; present while `WW_ROUTE_READ_SM` or `WW_HOT_BEFORE_COLD`
-is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
-[note](docs/notes/owner-window-critical-path-2026-12-17.md)):
+**`route_read_sm*`, `hot_before_cold_groups`, `cold_after_x_*`, `owner_share_*`** (top level; present while
+`WW_ROUTE_READ_SM`, `WW_HOT_BEFORE_COLD` or `WW_COLD_AFTER_X` is on, or once any of them or
+`WW_PROMPT_OWNER_SHARE` ran; [CONFIGURATION.md](CONFIGURATION.md),
+[owner-window note](docs/notes/owner-window-critical-path-2026-12-17.md),
+[collect-wait note](docs/notes/collect-wait-2026-12-19.md)):
 
 | Field | Type | Kind | Meaning |
 |---|---|---|---|
@@ -395,6 +397,12 @@ is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
 | `route_read_sm_verified` | u64 | C | Of those, compared with a copy-engine read (`WW_ROUTE_READ_SM=verify`) |
 | `route_read_sm_mismatches` | u64 | C | Comparisons that differed in any byte (must stay 0) |
 | `hot_before_cold_groups` | u64 | C | Wide prompt groups whose hot experts were issued before the cold ones |
+| `cold_after_x_groups` | u64 | C | Wide prompt groups whose cold uploads waited for the x push to land (`WW_COLD_AFTER_X`) |
+| `cold_after_x_inert` | u64 | C | Groups the flag applied to without a landing event (the push ran on the peer's legacy stream) |
+| `owner_share_layers` | u64 | C | Prompt layers placed by `WW_PROMPT_OWNER_SHARE` |
+| `owner_share_rows` | u64 | C | Their routed rows |
+| `owner_share_primary_rows_parity`, `owner_share_primary_rows` | u64 | C | The primary's rows of those layers by the parity rule, and after the placement (share = rows / `owner_share_rows`) |
+| `owner_share_moved_rows`, `owner_share_moved_experts` | u64 | C | Rows and experts that changed side |
 
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,
 [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/resident-dispatch-2026-12-13.md)):

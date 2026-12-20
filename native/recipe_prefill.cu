@@ -489,6 +489,16 @@ extern "C" int ds_cold_mark_ready(ColdStream *c) {
     CHECK(cudaEventRecord(c->ready, ds_stream()));
     return 0;
 }
+// `WW_COLD_AFTER_X` (src/owner_window.rs, docs/notes/collect-wait-2026-12-19.md): the cold copy stream waits
+// for `event` (the layer's x push landing on the peer, `ds_moe_peer_x_landed`) before its next upload, so the
+// cold uploads no longer share the link with the push. Only when uploads start moves: the ring slots, the
+// kernels and their inputs are the same. Current device must be c->device (the event may be the peer's).
+extern "C" int ds_cold_copy_wait(ColdStream *c, void *event) {
+    if (!c || !event) return int(cudaErrorInvalidValue);
+    if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
+    CHECK(cudaStreamWaitEvent(c->copy, static_cast<cudaEvent_t>(event), 0));
+    return 0;
+}
 extern "C" int ds_recipe_group_cold_marked(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
                                            const void *x, int x_half, float *weighted, int max_ctas, int staged) {
     return recipe_group_cold(c, jobs, nj, routes, rows, x, x_half, weighted, max_ctas, staged, true);

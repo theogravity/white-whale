@@ -653,7 +653,7 @@ default = "unset (no plan)"
 status = "experimental"
 source = "src/moe/balance.rs"
 doc = "Decode expert-balance plan: JSON {\"replicate\": {\"<layer>\": [expert ids]}}. At startup each listed hot expert is also loaded and pinned on the GPU the parity rule does not give it (about 12.4 MiB of VRAM per replica, out of the expert cache budget), so WW_EXPERT_BALANCE can place it on either GPU per decode pass. Cold-plan experts in the plan are skipped. Built from WW_EXPERT_STATS counts by tools/make_balance_plan.py."
-note = "Boot-only: the replicas are loaded and pinned into VRAM with the hot set at startup (src/moe.rs@@if let Some(plan) = balance::load()? {@@); a change would have to load or free ~12 MiB per expert. Needs WW_HOT_PIN=1 (boot fails otherwise) and WW_COLD_PLAN; a file that does not parse fails the boot (layers 0-39, experts 0-383, no duplicates). The boot log prints balance plan: N hot experts replicated .... Prompts never read a replica (they keep the parity rule). Design and measurements: docs/notes/expert-balance-2026-12-12.md."
+note = "Boot-only: the replicas are loaded and pinned into VRAM with the hot set at startup (src/moe.rs@@let plan = balance::load()?;@@); a change would have to load or free ~12 MiB per expert. Needs WW_HOT_PIN=1 (boot fails otherwise) and WW_COLD_PLAN; a file that does not parse fails the boot (layers 0-39, experts 0-383, no duplicates). The boot log prints balance plan: N hot experts replicated .... Prompts read a replica only under WW_PROMPT_OWNER_SHARE (then the plan path is part of the prefix-tier key); otherwise they keep the parity rule. Design and measurements: docs/notes/expert-balance-2026-12-12.md."
 
 [flags.WW_BATCH_DRAFT]
 group = "draft"
@@ -718,6 +718,16 @@ status = "active"
 source = "src/prompt_lookup.rs"
 doc = "With a single client, lets output lookup propose the repeated/extrapolated-output sequence from recent output, as the repeated mode does for multiple clients."
 note = "Only 0 or 1 accepted; see src/prompt_lookup.rs@@let (prior, matched) = prior_output_proposal(recent, width);@@. A runtime change applies from the next admitted request."
+
+[flags.WW_COLD_AFTER_X]
+group = "experts"
+kind = "enum"
+values = "0, 1, peer"
+default = "0 (cold uploads start when issued)"
+status = "experimental"
+source = "src/owner_window.rs"
+doc = "A wide prompt group's cold-expert uploads wait for the layer's x push (the FP16 FFN input) to land on the peer: on both GPUs (1) or on the peer only (peer). The peer's cold uploads otherwise share its inbound link with the 125.8 MB push and delay it, and the peer's experts cannot start before the push lands. Only when uploads start moves: same kernels, inputs and ring slots, so outputs are bit-identical."
+note = "Read once per prompt MoE layer (src/moe.rs@@crate::owner_window::cold_after_x()@@); inert (counted in /metrics cold_after_x_inert) when the push did not run on its own stream (WW_STAGE_STREAM=1 or WW_PREFILL_COPY_HIDE=1 needed). Pays off with WW_HOT_BEFORE_COLD=1, whose hot group no longer waits for the cold uploads. Runtime-switchable via /admin/flags. /metrics cold_after_x_groups. Design: docs/notes/collect-wait-2026-12-19.md."
 
 [flags.WW_COLD_CTAS]
 group = "prefill"
@@ -3460,6 +3470,15 @@ status = "experimental"
 source = "src/prompt_order.rs"
 doc = "Chooses which prefilling sessions run a prompt chunk per step: rr runs every session, arrival runs only the earliest-admitted one, with optional fairness guard and short-prompt bypass."
 note = "Empty also means rr; bad values fail boot (Order::parse, src/prompt_order.rs@@pub(crate) fn parse(value: Option<&str>) -> Result<Self> {@@). short defaults to 16384 tokens, burst to 2. Changes defaults of WW_HEAD_PARALLEL_MIXED and WW_PREFIX_PENDING_PIN. Runtime-switchable (since 2026-12-13, same grammar): the scheduler reads the order once per step (src/prompt_order.rs@@pub(crate) fn current() -> Order {@@), so a flip applies from the next step boundary to every prompt still prefilling and restarts the arrival:N streak and the short burst; outputs do not depend on the order, so a flip inside a burst is safe. Refused when it differs from the boot order while WW_HEAD_PARALLEL_MIXED is unset or the boot did not set WW_PREFIX_PENDING_PIN (their defaults follow the boot order), and for a short bypass beside WW_PROMPT_LANES=2. /metrics prompt_order reports the order in effect and order_flips (the block appears at the first flip to an arrival order). Ledger: arrival variants not promoted; burst-order plan: benchmarks/harness/plans/burst-order-bracket.md."
+
+[flags.WW_PROMPT_OWNER_SHARE]
+group = "experts"
+kind = "float"
+default = "unset (the parity rule)"
+status = "experimental"
+source = "src/moe/owner_share.rs"
+doc = "Expert-parallel prompt layers (128 rows and more) move WW_BALANCE_PLAN replicas, which both GPUs hold pinned, between the two sides so that the layer owner's share of the routed rows comes as close to this value as the replicas allow (0.30-0.70; most rows first). Every other expert keeps its parity GPU, and no link byte is added. Not bit-identical: the peer pre-sums its rows per token in FP16 before the collect, so the side of an expert changes how a token's outputs are grouped and rounded. Quality-gated."
+note = "Boot-only: the per-layer placement depends on the boot's replica set (WW_BALANCE_PLAN, loaded and pinned at startup) and the value is part of the prefix-tier key (PROMPT_NUMERICS_FLAGS, with WW_BALANCE_PLAN as its gate), so a runtime change would store snapshots of other arithmetic under the boot's key. A decimal 0.d to 0.ddd in 0.30..=0.70 or the boot fails; needs WW_BALANCE_PLAN (boot fails otherwise; tools/make_balance_plan.py --prompt-owner-share builds one from WW_EXPERT_STATS prompt counts). Read at src/moe.rs@@let Some(share) = owner_share::share()? else { return Ok(None) };@@. Decode is unchanged. /metrics owner_share_*. Design: docs/notes/collect-wait-2026-12-19.md."
 
 [flags.WW_PROMPT_PEER_WORK]
 group = "prefill"

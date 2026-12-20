@@ -68,6 +68,7 @@ The image (`0.1.1` and later) bundles every `plans/*.json` of its release at `/p
 | `cold-agent30-1214.json` | The 1214 recipe's agent plan (`plan-1214-agent30-c512.json`), backbone layers 0–39, 5,296 cold experts (`tools/convert_recipe_plan.py`); not used in production (more cold routings than `cold-planning-1214.json` on every 1214 workload) | `WW_COLD_PLAN` |
 | `cold-agent30.json` | The 1017 recipe's agent plan (`plan-1017-agent30-c512.json`), backbone layers 0–39; not used in production | `WW_COLD_PLAN` |
 | `balance-planning.json` | Decode expert balance: the most-routed experts of a planning run, 1.0 GiB per device (built against `cold-local.json`); off in production | `WW_BALANCE_PLAN` |
+| `owner-share-1214.json` | Prompt owner share: per layer the most prompt-routed odd hot experts of the 1214 statistics (coding + two planning runs) until a 0.56 owner row share, plus 2; 193 replicas, 1.29 / 1.10 GiB on devices 0 / 1 (`tools/make_balance_plan.py --prompt-owner-share`); experimental, off in production ([collect-wait note](notes/collect-wait-2026-12-19.md)) | `WW_BALANCE_PLAN` with `WW_PROMPT_OWNER_SHARE` |
 
 - **Ranked on 1017:** every plan but `cold-planning-1214.json` and `cold-agent30-1214.json` was ranked on the 1017 pack's routing; they still load on 1214 ([1214 pack note](notes/pack-1214-2026-12-14.md#cold-plans)).
 - **Switch plans:** set `WW_COLD_PLAN=/plans/<file>` in `deploy/.env`, then `up -d`. The plan is read at boot only.

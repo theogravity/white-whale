@@ -3180,6 +3180,8 @@ struct PeerEvents {
     // also held back the primary's null stream until it finished.
     cudaStream_t x_stream = nullptr;
     cudaEvent_t x_src_ready = nullptr, x_free = nullptr, x_staged = nullptr;
+    // The source of the last copy that recorded `x_staged` (`ds_moe_peer_x_landed`).
+    const void *x_staged_src = nullptr;
     // `WW_COLLECT_SLICES=n`: the peer reduces its sums in n token slices
     // (event per slice), the transfer stream copies each slice as soon as it
     // is reduced, and the primary finishes each slice as soon as it lands.
@@ -3949,6 +3951,7 @@ extern "C" int ds_moe_peer_stage_early(PeerEvents *p, const void *input, size_t 
         CHECK(cudaMemcpyPeerAsync(p->x_early, p->peer, input, p->primary, bytes, p->x_stream));
         CHECK(cudaEventRecord(p->x_staged, p->x_stream));
         CHECK(cudaStreamWaitEvent(ds_stream(), p->x_staged, 0));
+        p->x_staged_src = input;
         transfer.joined();
     } else {
         // Peer null stream: ordered after the link's ready event (the primary's
@@ -4055,12 +4058,23 @@ extern "C" int ds_moe_peer_stage_sliced(PeerEvents *p, const void *input, size_t
         CHECK(cudaEventRecord(p->x_staged, p->x_stream));
         CHECK(cudaStreamWaitEvent(ds_stream(), p->x_staged, 0));
     }
+    p->x_staged_src = input;
     transfer.joined();
     p->x_early_bytes = bytes;
     p->x_early_src = input;
     ds_copy_hide_add(0, 1);
     ds_copy_hide_add(1, unsigned(n));
     return 0;
+}
+
+// `WW_COLD_AFTER_X` (docs/notes/collect-wait-2026-12-19.md): the event that marks the x push from `input` as
+// landed on the peer, when the last early staging of this link copied `input` on its own stream
+// (`WW_STAGE_STREAM=1` or `WW_PREFILL_COPY_HIDE=1`); null otherwise (the copy ran on the peer's legacy stream, or
+// another source). A pooled `input` that an earlier layer staged too names an event that already completed or
+// completes earlier on the same stream, so a wait on it orders nothing new.
+extern "C" void *ds_moe_peer_x_landed(const PeerEvents *p, const void *input) {
+    if (!p || !input || !p->x_staged || p->x_staged_src != input) return nullptr;
+    return p->x_staged;
 }
 
 extern "C" int ds_moe_peer_stage_bytes(PeerEvents *p, const void *input, size_t bytes,

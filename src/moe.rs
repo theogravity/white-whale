@@ -16,6 +16,7 @@ use crate::{
 mod adaptive_cap;
 mod balance;
 mod dispatch;
+mod owner_share;
 mod draft_pinned;
 pub(crate) mod meminfo;
 pub(crate) mod peer_ring;
@@ -310,6 +311,10 @@ unsafe extern "C" {
     ) -> i32;
     #[cfg(feature = "recipe-prefill")]
     fn ds_cold_mark_ready(stream: *mut c_void) -> i32;
+    #[cfg(feature = "recipe-prefill")]
+    fn ds_cold_copy_wait(stream: *mut c_void, event: *mut c_void) -> i32;
+    /// `WW_COLD_AFTER_X`: the landing event of the last early x staging from `input` (null when none).
+    fn ds_moe_peer_x_landed(link: *const c_void, input: *const c_void) -> *mut c_void;
     #[cfg(feature = "recipe-prefill")]
     fn ds_cold_scratch_prepare(stream: *mut c_void, bytes: usize) -> i32;
     #[cfg(feature = "recipe-prefill")]
@@ -3878,7 +3883,16 @@ pub(crate) fn load_hot_set(rt: &mut Runtime) -> Result<()> {
     // `WW_BALANCE_PLAN` (docs/notes/expert-balance-2026-12-12.md): each
     // replicated hot expert also on the device the parity rule does not give
     // it, pinned like the hot set. Cold-plan experts are not replicated.
-    if let Some(plan) = balance::load()? {
+    let owner_share = owner_share::share()?;
+    let plan = balance::load()?;
+    ensure!(
+        owner_share.is_none() || plan.is_some(),
+        "WW_PROMPT_OWNER_SHARE needs a WW_BALANCE_PLAN: it moves only replicated experts (docs/notes/collect-wait-2026-12-19.md)"
+    );
+    if let Some(share) = owner_share {
+        eprintln!("prompt owner share {share}: prompt layers place the plan's replicas towards that row share on the primary");
+    }
+    if let Some(plan) = plan {
         let (mut replicas, mut skipped) = (0usize, 0usize);
         for layer in 0..balance::LAYERS {
             let owner = if layer < 20 { devices[0] } else { devices[1] };
@@ -6941,6 +6955,53 @@ fn balance_pass(
     Ok(Some((pass, items)))
 }
 
+/// `WW_PROMPT_OWNER_SHARE` on an expert-parallel prompt layer: the experts
+/// whose side flips (`owner_share::place`), or `None` (unset, a drafter
+/// layer, or no plan replica on this layer). An expert is movable only when
+/// it is a `WW_BALANCE_PLAN` replica and both devices hold its slot now, so a
+/// moved expert never fetches.
+fn prompt_owner_share(
+    rt: &mut Runtime,
+    layer: Layer,
+    routes: &[Route],
+    peer_id: i32,
+) -> Result<Option<balance::Bits>> {
+    let Layer::Backbone(index) = layer else { return Ok(None) };
+    let Some(share) = owner_share::share()? else { return Ok(None) };
+    let Some(plan) = balance::plan() else { return Ok(None) };
+    let primary_id = rt.device;
+    let mut experts: Vec<usize> = routes.iter().map(|r| r.expert).collect();
+    experts.sort_unstable();
+    let mut items = Vec::new();
+    for run in experts.chunk_by(|a, b| a == b) {
+        let expert = run[0];
+        let key = layer.full(expert);
+        let movable = plan.contains(index, expert)
+            && rt.moe_cache.device(primary_id)?.slots.contains_key(&key)
+            && rt.moe_cache.device(peer_id)?.slots.contains_key(&key);
+        items.push(owner_share::Item {
+            expert,
+            rows: run.len(),
+            primary: primary_has(rt, layer, expert),
+            movable,
+        });
+    }
+    let before = items.iter().filter(|i| i.primary).map(|i| i.rows).sum();
+    let placed = owner_share::place(&items, share);
+    owner_share::record(&placed, before);
+    Ok((placed.moved_experts > 0).then_some(placed.flipped))
+}
+
+/// `WW_PROMPT_OWNER_SHARE` counters since boot (`owner_share::counters`).
+pub(crate) fn prompt_owner_share_counters() -> [u64; 6] {
+    owner_share::counters()
+}
+
+/// `WW_PROMPT_OWNER_SHARE` boot check (`env_registry::PARSED`).
+pub(crate) fn prompt_owner_share_parse(v: Option<&str>) -> std::result::Result<Option<f64>, String> {
+    owner_share::parse(v)
+}
+
 /// The builders' side masks of one balanced pass, armed on both devices for
 /// this thread; disarmed on drop.
 struct SideMaskGuard([i32; 2]);
@@ -8434,6 +8495,9 @@ struct Dispatch<'a> {
     top_k: usize,
     recipe_eligible: bool,
     cuda_graph: bool,
+    /// `WW_COLD_AFTER_X` (src/owner_window.rs): the layer's value and the x push's landing event (null: none).
+    cold_after_x: crate::owner_window::ColdAfterX,
+    x_landed: *mut c_void,
 }
 // The pointers address buffers that outlive the dispatch; the two device
 // placements only read them (kernel arguments), so one dispatch can drive
@@ -8536,6 +8600,16 @@ impl Dispatch<'_> {
         device.ensure_cold_stream(group_start)?;
         let (x_ptr, x_half) = self.input(staged, recipe);
         let out_ptr = staged.map_or(self.weighted, |p| p.output);
+        // `WW_COLD_AFTER_X`: the uploads below start once the x push has landed (the cold kernels wait for it
+        // anyway, through the legacy stream's `ready`); the push then has the link to itself.
+        if !cold.is_empty() && self.cold_after_x.applies(staged.is_some()) {
+            if self.x_landed.is_null() {
+                crate::owner_window::COLD_AFTER_X_INERT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                cuda(unsafe { ds_cold_copy_wait(device.cold_stream, self.x_landed) })?;
+                crate::owner_window::COLD_AFTER_X_GROUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         // Batches of at most a ring's worth of experts: DMA them into the
         // ring on the copy stream, then run their S8B group from VRAM on
         // the side stream; the next batch's copies overlap this batch's kernels.
@@ -9820,13 +9894,22 @@ fn forward<const E: usize, const K: usize>(
         tp2::dispatch(rt, index, x, &mut weighted, &mut shared_out, &routes)?;
         return Ok(shared_out);
     }
+    // `WW_PROMPT_OWNER_SHARE` (src/moe/owner_share.rs): the experts whose side this prompt layer flips.
+    let flipped = if parallel && stage_copy && rt.target_prefill && batch >= 128 {
+        prompt_owner_share(rt, layer, &routes, peer_id)?
+    } else {
+        None
+    };
+    let on_primary_here = |rt: &Runtime, expert: usize| {
+        owner_share::on_primary(primary_has(rt, layer, expert), flipped.as_ref(), expert)
+    };
     let peer_rows;
     let primary_rows;
     let (local, remote): (&[Route], &[Route]) = if parallel {
         (primary_rows, peer_rows) = routes
             .iter()
             .copied()
-            .partition::<Vec<Route>, _>(|r| primary_has(rt, layer, r.expert));
+            .partition::<Vec<Route>, _>(|r| on_primary_here(rt, r.expert));
         (&primary_rows, &peer_rows)
     } else {
         (&routes, &[])
@@ -9916,6 +9999,19 @@ fn forward<const E: usize, const K: usize>(
     } else {
         None
     };
+    // `WW_COLD_AFTER_X` (src/owner_window.rs): read once per prompt layer; the landing event of this layer's
+    // early x staging (the half copy the peer reads).
+    let cold_after_x = if rt.target_prefill && batch >= 128 && matches!(layer, Layer::Backbone(_)) {
+        crate::owner_window::cold_after_x()
+    } else {
+        crate::owner_window::ColdAfterX::Off
+    };
+    let x_landed = match (&peer_work, &x_half_dev) {
+        (Some(work), Some(xh)) if cold_after_x != crate::owner_window::ColdAfterX::Off => unsafe {
+            ds_moe_peer_x_landed(work.0, xh.as_ptr().cast())
+        },
+        _ => ptr::null_mut(),
+    };
     let dispatch = Dispatch {
         weights: &rt.weights,
         layer,
@@ -9927,6 +10023,8 @@ fn forward<const E: usize, const K: usize>(
         top_k: K,
         recipe_eligible: rt.target_prefill && batch >= 128 && matches!(layer, Layer::Backbone(_)),
         cuda_graph,
+        cold_after_x,
+        x_landed,
     };
     // Logical groups (fixed arithmetic boundaries) with each device's share.
     let verify = rt.verification && matches!(layer, Layer::Backbone(_));
@@ -9950,7 +10048,7 @@ fn forward<const E: usize, const K: usize>(
         let nr = if peer.is_some() {
             routes[begin..begin + count]
                 .iter()
-                .filter(|r| !primary_has(rt, layer, r.expert))
+                .filter(|r| !on_primary_here(rt, r.expert))
                 .count()
         } else {
             0

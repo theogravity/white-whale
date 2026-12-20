@@ -13,7 +13,8 @@
 //! that are kept on **both** devices. With `WW_EXPERT_BALANCE=1` (runtime) a
 //! waiting decode pass puts each replicated expert present in its routes on
 //! the device with fewer jobs ([`assign`]); every other expert keeps its
-//! parity device. Prompts keep the parity rule and never read a replica.
+//! parity device. Prompts keep the parity rule and never read a replica,
+//! unless `WW_PROMPT_OWNER_SHARE` places them (src/moe/owner_share.rs).
 //!
 //! Exactness: placement only. Each routed row's output is written to its
 //! rank slot (token * K + rank) on the primary, directly or through the peer

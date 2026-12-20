@@ -1839,3 +1839,28 @@ fn owner_window_and_slice_flags_switch_at_runtime() {
         (None, None, None)
     );
 }
+
+/// `WW_COLD_AFTER_X` (docs/notes/collect-wait-2026-12-19.md): queued until the boundary, applied with sessions
+/// resident, back to the boot value on reset; an invalid value is refused with the store's text.
+#[test]
+fn cold_after_x_switches_at_runtime() {
+    use crate::owner_window::{cold_after_x, ColdAfterX};
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    let boot = cold_after_x();
+    for bad in ["2", "both", "Peer", " 1"] {
+        let err = s.parse(&set(&[("WW_COLD_AFTER_X", bad)])).unwrap_err();
+        assert!(err.contains("invalid"), "{bad:?}: {err}");
+    }
+    let Change::Set(c) = s.parse(&set(&[("WW_COLD_AFTER_X", "peer")])).unwrap() else { unreachable!() };
+    assert_eq!(cold_after_x(), boot, "queued until the boundary");
+    assert!(matches!(s.adopt(Change::Set(c), true), Outcome::Applied { .. }), "not idle-only");
+    assert_eq!(cold_after_x(), ColdAfterX::Peer);
+    assert!(matches!(adopt_global(&[("WW_COLD_AFTER_X", "1")], false), Outcome::Applied { .. }));
+    assert_eq!(cold_after_x(), ColdAfterX::Both);
+    assert!(matches!(adopt_global(&[("WW_COLD_AFTER_X", "")], false), Outcome::Applied { .. }));
+    assert_eq!(cold_after_x(), ColdAfterX::Off, "\"\" = unset: off");
+    assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(cold_after_x(), boot);
+    assert_eq!(COLD_AFTER_X.get(), None);
+}

@@ -752,6 +752,8 @@ pub(crate) static DECODE_GRAPH: Override = Override::new();
 /// (src/owner_window.rs; read per prompt MoE layer / wide prompt group).
 pub(crate) static ROUTE_READ_SM: Override = Override::new();
 pub(crate) static HOT_BEFORE_COLD: Override = Override::new();
+/// `WW_COLD_AFTER_X`: 0 off, 1 peer, 2 both (`owner_window::encode_cold_after_x`).
+pub(crate) static COLD_AFTER_X: Override = Override::new();
 /// `WW_ENGRAM_RETURN_SLICES`: the slice count (src/prompt_rebalance.rs; read per sliced Engram projection).
 pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
@@ -914,7 +916,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 110] = [
+pub(crate) static FLAGS: [Flag; 111] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1338,6 +1340,11 @@ pub(crate) static FLAGS: [Flag; 110] = [
            target: Target::Cell(&ROUTE_READ_SM), idle_only: false },
     Flag { name: "WW_HOT_BEFORE_COLD", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&HOT_BEFORE_COLD), idle_only: false },
+    // `WW_COLD_AFTER_X` (docs/notes/collect-wait-2026-12-19.md): read once per
+    // prompt MoE layer; moves only when the cold uploads start.
+    Flag { name: "WW_COLD_AFTER_X", accepts: "0, 1 or peer", valid: crate::owner_window::valid_cold_after_x,
+           encode: crate::owner_window::encode_cold_after_x,
+           target: Target::Cell(&COLD_AFTER_X), idle_only: false },
     // Copy slice counts of the prompt exchanges (`wo_b` halves, the peer's FP16
     // collect, the Engram return): read per call (the collect: per layer's
     // reduce, which records the count its collect follows); every buffer is
