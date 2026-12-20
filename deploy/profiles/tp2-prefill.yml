@@ -310,6 +310,10 @@ services:
       WW_PROMPT_FUSE_CHAIN: "${WW_PROMPT_FUSE_CHAIN:-1}"
       WW_ROUTE_READ_SM: "${WW_ROUTE_READ_SM:-1}"
       WW_HOT_BEFORE_COLD: "${WW_HOT_BEFORE_COLD:-1}"
+      # Prompt-path x push per fused-expand slice, mode 2 (2026-12-19, image white-whale:3688164): bit-identical (engine
+      # default 0; runtime-switchable). Cold TTFT against the four-lever controls: 196k -1.5 / -1.8 %, 505k -2.1 %
+      # (one sample), 60k flat; every cold and planning hash identical. benchmarks/reports/router-early-fp8-push-20261219.md
+      WW_X_PUSH_EARLY: "${WW_X_PUSH_EARLY:-2}"
       # Pass-through, not a production setting (engine default off; built 2026-12-13, not measured): decode MoE layers
       # without the per-layer route read-back (device-side residency, misses read from pinned host memory in the same
       # pass); bit-identical by construction, runtime-switchable on an idle engine.

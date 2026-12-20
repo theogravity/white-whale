@@ -191,6 +191,7 @@ services:
       WW_WIDE_STAGE: "${WW_WIDE_STAGE:-1}"
       WW_WOB_SLICES: "${WW_WOB_SLICES:-4}"
       WW_XFER_COLLECT: "${WW_XFER_COLLECT:-1}"
+      WW_X_PUSH_EARLY: "${WW_X_PUSH_EARLY:-2}"
       WW_Y_BF16: "${WW_Y_BF16:-1}"
       WW_ACT_TRACE:
       WW_ADMIN_FLAGS:
@@ -329,7 +330,6 @@ services:
       WW_TREE_PROBE:
       WW_WARMUP_TRIM:
       WW_WHOLE_GROUPS:
-      WW_X_PUSH_EARLY:
     volumes:
       - ${WW_CPUEXP_DIR:-${WW_MODEL_DIR:-/mnt/models/dsv41-flash-1214-exl3}/recipe/cpuexp/build}:/cpuexp:ro
     healthcheck:

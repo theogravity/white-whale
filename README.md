@@ -368,6 +368,7 @@ services:
       WW_PROMPT_FUSE_CHAIN: "${WW_PROMPT_FUSE_CHAIN:-1}"  # fused owner-GPU prompt elementwise chain
       WW_ROUTE_READ_SM: "${WW_ROUTE_READ_SM:-1}"  # prompt route read-back by SM stores
       WW_HOT_BEFORE_COLD: "${WW_HOT_BEFORE_COLD:-1}"  # hot prompt experts queued before cold ones
+      WW_X_PUSH_EARLY: "${WW_X_PUSH_EARLY:-2}"  # x push to the peer per fused-expand slice
       WW_QKV_PREP_FUSE: "${WW_QKV_PREP_FUSE:-1}"  # fused window-key norm, rotation and packing
       WW_SPLIT_ARGMAX: "${WW_SPLIT_ARGMAX:-1}"  # target token from per-GPU vocabulary halves
       WW_VERIFY_MX_TILES_UPTO: "${WW_VERIFY_MX_TILES_UPTO:-48}"  # one token tile for small verifications
