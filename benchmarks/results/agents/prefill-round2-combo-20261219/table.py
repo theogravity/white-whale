@@ -123,6 +123,9 @@ def summary(out, label):
     parts.append(f"recoveries prompts/arm {c['prompts'].get('scratch_recoveries', '?')}/{c['arm'].get('scratch_recoveries', '?')}")
     n, b, m = recovery_bursts(out, label)
     parts.append(f"pooled-scratch {n} in {b} bursts (max {m})")
+    mism = c["owner_window"].get("route_read_sm_mismatches", 0)
+    if mism:
+        parts.append(f"route_read_sm_mismatches:{mism}:DIFFER")
     return " ".join(parts)
 
 

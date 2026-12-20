@@ -12,7 +12,7 @@ recovery fix, `verify` only in identity runs, slice counts fixed, `WW_HOT_BEFORE
 | `WW_ROUTE_READ_SM=1` | `experiment/owner-window-critical-path` | with `WW_HOT_BEFORE_COLD`: −3.3 % on one 196k capture; no per-lever bracket yet ([report](../../reports/owner-window-critical-path-20261217.md)) |
 | `WW_HOT_BEFORE_COLD=1` | `experiment/owner-window-critical-path` | as above |
 
-- **Image:** `white-whale:__TAG__` (`LATEST` not set), built from `__SHA__`, which carries the review's fusion fix:
+- **Image:** `white-whale:d457236` (`LATEST` not set), built from `d457236a`, which carries the review's fusion fix:
   `retired_shared` is released right after the attention-boundary expand
   ([review A](../../../docs/notes/prefill-round2-combo-review-2026-12-19.md#a-the-fusion-branchs-scratch-recovery-jump)).
   Later commits change only the harness, tests and records. `white-whale:e03fc74` (the merge without the fix) is
@@ -59,7 +59,7 @@ Warm decode: W = `warm_bracket.sh C XA C` on one boot, `PHASES=c1`.
 - `WW_WOB_SLICES`, `WW_COLLECT_SLICES` and `WW_ENGRAM_RETURN_SLICES` stay at production's 4 / 4 / 4 in every arm.
   The fusion's deferral depends on them, and nothing flips them at runtime. `arm.sh` checks the three values against
   `production.env` after each boot (exit 6 on a difference).
-- Every arm: warm-up 5k (`5000,602047`), then the timed prompts of session cmp-1214, in `prompts.sh` item form
+- Every timed arm: warm-up 5k (`5000,602047`), then the timed prompts of session cmp-1214, in `prompts.sh` item form
   (`<words>,<seed>`): ~60k `19000,602041` and `19000,5817`, ~196k `62000,602042` and `62000,5818`. With `BIG=1`,
   ~505k `160000,602043` too. `tools/cold_prefill.py --timing-only`, inside `measure_begin` / `measure_end`.
 - **Planning:** `app_build.py --tasks planning` on the P boots only. It is not timed: it is the identity check and
@@ -109,7 +109,7 @@ production checkout's env file (its `WW_ENV_FILE` line) and stops and restores p
 ```bash
 cd /home/theo/src/ww-combo
 R=benchmarks/results/agents/prefill-round2-combo-20261219
-WW_IMAGE=white-whale:__TAG__ nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
+WW_IMAGE=white-whale:d457236 nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
 ```
 
 - No arguments run the full order of section 1; single steps run as `session.sh C1 'XA:WW_PROMPT_SYNC_DIET=1,...,BIG=1'`.

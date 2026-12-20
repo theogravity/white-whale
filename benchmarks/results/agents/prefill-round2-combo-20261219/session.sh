@@ -9,7 +9,7 @@ D=$(cd "$(dirname "$0")" && pwd)
 _prod=${WW_PROD_REPO:-$(git -C "$D" worktree list --porcelain | sed -n '1s/^worktree //p')}
 [ -n "${WW_ENV_FILE:-}" ] || export WW_ENV_FILE=$(sed -n 's/^WW_ENV_FILE=//p' "$_prod/deploy/.env" 2>/dev/null | head -1)
 export WW_BENCH_OUT=${WW_BENCH_OUT:-$D/bracket} STOP_PRODUCTION=1
-: "${WW_IMAGE:?set WW_IMAGE (white-whale:e03fc74)}"
+: "${WW_IMAGE:?set WW_IMAGE (white-whale:d457236)}"
 mkdir -p "$WW_BENCH_OUT"
 source "$D/../../../harness/lib.sh"
 log() { echo "$(date -Is) $*" | tee -a "$OUT/session.log"; }
@@ -45,8 +45,11 @@ for step in "$@"; do
     log "begin $label plan=$plan plan_only=$only verify=$verify big=$big env=[${args[*]}]"
     PLAN=$plan PLAN_ONLY=$only BIG=$big VERIFY=$verify env -u SHELLOPTS bash "$D/arm.sh" "$label" "${args[@]}"
     rc=$?
-    log "end $label rc=$rc $(python3 "$D/table.py" --summary "$OUT" "$label" 2>/dev/null)"
+    summ=$(python3 "$D/table.py" --summary "$OUT" "$label" 2>/dev/null)
+    log "end $label rc=$rc $summ"
     [ $rc = 0 ] || { log "$label failed (rc $rc): stop"; exit 5; }
+    # Identity gate: a cold or planning hash off the references, or a verify mismatch, stops the session.
+    case $summ in *DIFFER*) log "$label: identity gate failed: stop"; exit 5 ;; esac
 done
 log "session end xid $(xid_count)"
 python3 "$D/table.py" "$OUT" C1 XA XB C2 XR XH C3 PC PA PB PR PH > "$OUT/table.md" 2>&1
