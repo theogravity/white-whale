@@ -113,6 +113,20 @@ extern "C" {
         y_bf16: c_int,
         remote: *mut f32,
     ) -> c_int;
+    fn ds_hc_expand_prepare_chain(
+        device: c_int,
+        h: *mut c_void,
+        x: *const f32,
+        mix: *const f32,
+        norm: *const f32,
+        out: *mut f32,
+        h_inv: *mut f32,
+        batch: c_int,
+        fast: c_int,
+        half_out: *mut c_void,
+        used: *mut c_int,
+    ) -> c_int;
+    fn ds_tp_deferred_flush(dev: c_int) -> c_int;
     fn ds_hc_final_b(
         device: c_int,
         h: *const c_void,
@@ -758,6 +772,38 @@ pub(crate) fn expand_prepare_to(
     batch: usize,
     remote: *mut f32,
 ) -> Result<Dev> {
+    expand_prepare_impl(rt, stem, branch, h, y, mix, batch, remote, false)
+}
+
+/// `WW_PROMPT_FUSE_CHAIN` (src/prompt_fuse.rs), FFN boundary: `expand_prepare_to` whose fused kernel reads the
+/// layer's deferred `wo_b` halves directly, per landed token slice, and also writes the FP16 copy of its output
+/// for the MoE staging (`Runtime::fuse_x_half`). Without a deferred interleave for `y` it is `expand_prepare_to`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn expand_prepare_chain(
+    rt: &mut Runtime,
+    stem: &str,
+    branch: &str,
+    h: &mut Dev,
+    y: &Dev,
+    mix: &mut Dev,
+    batch: usize,
+    remote: *mut f32,
+) -> Result<Dev> {
+    expand_prepare_impl(rt, stem, branch, h, y, mix, batch, remote, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand_prepare_impl(
+    rt: &mut Runtime,
+    stem: &str,
+    branch: &str,
+    h: &mut Dev,
+    y: &Dev,
+    mix: &mut Dev,
+    batch: usize,
+    remote: *mut f32,
+    chain: bool,
+) -> Result<Dev> {
     hc_join()?;
     let b16 = is_b16(h, batch);
     // A half-length `y` is a BF16 branch output (`WW_Y_BF16`, BF16 streams only).
@@ -771,10 +817,13 @@ pub(crate) fn expand_prepare_to(
     let norm = rt.vector_ptr(&format!("{stem}.{branch}_norm.weight"), DIM)?;
     let mut input = rt.buffer(batch * DIM)?;
     let mut h_inv = rt.buffer(batch)?;
-    checked(
-        unsafe {
-            if b16 {
-                ds_hc_expand_prepare_b_to(
+    let mut fused = false;
+    if chain && b16 && !y16 && remote.is_null() {
+        let mut half = rt.buffer((batch * DIM).div_ceil(2))?;
+        let mut used: c_int = 0;
+        checked(
+            unsafe {
+                ds_hc_expand_prepare_chain(
                     rt.device,
                     h.as_mut_ptr().cast(),
                     y.as_ptr(),
@@ -784,26 +833,61 @@ pub(crate) fn expand_prepare_to(
                     h_inv.as_mut_ptr(),
                     batch.try_into()?,
                     fast_rms().into(),
-                    y16.into(),
-                    remote,
+                    half.as_mut_ptr().cast(),
+                    &mut used,
                 )
-            } else {
-                ds_hc_expand_prepare_to(
-                    rt.device,
-                    h.as_mut_ptr(),
-                    y.as_ptr(),
-                    mix.as_ptr(),
-                    norm,
-                    input.as_mut_ptr(),
-                    h_inv.as_mut_ptr(),
-                    batch.try_into()?,
-                    fast_rms().into(),
-                    remote,
-                )
-            }
-        },
-        "expand residual branch and prepare the next",
-    )?;
+            },
+            "fused residual expand from the wo_b halves",
+        )?;
+        use std::sync::atomic::Ordering::Relaxed;
+        if used > 0 {
+            crate::prompt_fuse::FFN_LAYERS.fetch_add(1, Relaxed);
+            crate::prompt_fuse::FFN_SLICES.fetch_add(used as u64, Relaxed);
+            rt.fuse_x_half = Some((input.as_ptr() as usize, half));
+            fused = true;
+        } else {
+            crate::prompt_fuse::FFN_DECLINED.fetch_add(1, Relaxed);
+        }
+    }
+    if chain && !fused {
+        // Nothing may read `y` while its interleave is pending (none is, unless the chain declined above).
+        checked(unsafe { ds_tp_deferred_flush(rt.device) }, "flush the deferred wo_b interleave")?;
+    }
+    if !fused {
+        checked(
+            unsafe {
+                if b16 {
+                    ds_hc_expand_prepare_b_to(
+                        rt.device,
+                        h.as_mut_ptr().cast(),
+                        y.as_ptr(),
+                        mix.as_ptr(),
+                        norm,
+                        input.as_mut_ptr(),
+                        h_inv.as_mut_ptr(),
+                        batch.try_into()?,
+                        fast_rms().into(),
+                        y16.into(),
+                        remote,
+                    )
+                } else {
+                    ds_hc_expand_prepare_to(
+                        rt.device,
+                        h.as_mut_ptr(),
+                        y.as_ptr(),
+                        mix.as_ptr(),
+                        norm,
+                        input.as_mut_ptr(),
+                        h_inv.as_mut_ptr(),
+                        batch.try_into()?,
+                        fast_rms().into(),
+                        remote,
+                    )
+                }
+            },
+            "expand residual branch and prepare the next",
+        )?;
+    }
     // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
     // chunks): the projection and mix update go to the side stream; only
     // the next residual op (which joins first) reads `mix` or writes `h`.

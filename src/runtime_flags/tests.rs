@@ -294,6 +294,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_PREFIX_SHARE_MIN_TOKENS", &["1", "4096", "4097", "524288"]),
         ("WW_COLD_RESIDENT_FIRST", &["0", "1", "probe"]),
         ("WW_PROMPT_SYNC_DIET", &["0", "1"]),
+        ("WW_PROMPT_FUSE_CHAIN", &["0", "1"]),
         // `check` only in `pdl-check` builds (src/pdl.rs `CHECK_BUILT`; refused otherwise, see the PDL test below).
         ("WW_PDL", if crate::pdl::CHECK_BUILT { &["0", "1", "check"][..] } else { &["0", "1"][..] }),
         ("WW_DECODE_FUSE", &["prep", "hop", "entry", "prep,hop", "hop,entry", "prep,hop,entry", "entry,prep"]),
@@ -555,7 +556,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &IDLE_TOOL_PREFILL_MAX_TOKENS, &PROMPT_LOOKUP, &LOOKUP_K, &ADAPTIVE_LOOKUP, &OUTPUT_LOOKUP,
         &C1_OUTPUT_CONSENSUS, &EXTEND_REPETITION, &HEAD_PARALLEL_PREFILL, &HEAD_PARALLEL_MIXED, &PREFIX_SHARE,
         &PREFIX_SHARE_WINDOW_MS, &PREFIX_SHARE_MIN_TOKENS,
-        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &COLD_RESIDENT_FIRST, &FETCH_EARLY, &FETCH_LATE_ONE,
+        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &COLD_RESIDENT_FIRST, &PROMPT_FUSE_CHAIN, &FETCH_EARLY, &FETCH_LATE_ONE,
         &IDLE_OWN_OUTPUT, &IDLE_OWN_OUTPUT_MAX_ROWS, &PREFIX_OWN_OUTPUT_KV,
         &IDLE_OWN_OUTPUT_FIRST, &IDLE_OWN_OUTPUT_STEP_ROWS, &IDLE_OWN_OUTPUT_RAM_WATERMARK, &PDL, &DECODE_FUSE,
         &EXPERT_BALANCE, &EXPERT_BALANCE_BIAS, &EXPERT_BALANCE_TIMING, &DECODE_GRAPH, &RESIDENT_DISPATCH,
@@ -1468,6 +1469,29 @@ fn transient_floor_switches_at_runtime() {
     assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!(now(), boot);
     assert_eq!(TRANSIENT_FLOOR_MIB.get(), None);
+}
+
+/// `WW_PROMPT_FUSE_CHAIN` reaches its reader (src/prompt_fuse.rs `enabled`) as the boot parse would, with
+/// sessions resident (not idle-only); unset = off; a reset returns to the boot value; invalid values are refused.
+#[test]
+fn prompt_fuse_chain_switches_at_runtime() {
+    use crate::prompt_fuse::enabled as now;
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let boot = now();
+    assert!(matches!(adopt_global(&[("WW_PROMPT_FUSE_CHAIN", "1")], true), Outcome::Applied { .. }), "not idle-only");
+    assert!(now());
+    assert_eq!(PROMPT_FUSE_CHAIN.get(), Some(1));
+    assert!(matches!(adopt_global(&[("WW_PROMPT_FUSE_CHAIN", "0")], true), Outcome::Applied { .. }));
+    assert!(!now());
+    assert!(matches!(adopt_global(&[("WW_PROMPT_FUSE_CHAIN", "")], false), Outcome::Applied { .. }));
+    assert!(!now(), "unset = off");
+    for bad in ["2", "-1", "01", "on", " 1", "true"] {
+        let e = global().parse(&set(&[("WW_PROMPT_FUSE_CHAIN", bad)])).unwrap_err();
+        assert!(e.starts_with(&format!("WW_PROMPT_FUSE_CHAIN={bad:?} is invalid")), "{e}");
+    }
+    assert!(matches!(global().adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(now(), boot);
+    assert_eq!(PROMPT_FUSE_CHAIN.get(), None);
 }
 
 // ---- docs/notes/burst-ttft-and-share-extents-2026-12-13.md ----------------

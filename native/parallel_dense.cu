@@ -7,6 +7,7 @@
 #include <cuda_bf16.h>
 #include <new>
 #include <cstdlib>
+#include <cstdio>
 #include <mutex>
 #include <vector>
 #include <algorithm>
@@ -216,6 +217,71 @@ extern "C" int ds_tp_halves_rows(int batch, int packed) {
   return ns > 1 ? (batch + ns - 1) / ns : batch;
 }
 
+// `WW_PROMPT_FUSE_CHAIN=1` (docs/notes/owner-chain-fusion-2026-12-17.md §3.1): a prompt layer's sliced
+// concurrent halves call (`WW_WOB_SLICES` > 1, BF16 wire) may leave its final `interleave` pending. The fused
+// residual expand of the FFN boundary (native/residual.cu `ds_hc_expand_prepare_chain`) then reads the two halves
+// directly, slice by slice as each peer result slice lands, and `out` is never written. Armed once per call by the
+// caller (src/batch.rs) and disarmed after the attention; with nothing armed the call is exactly as before.
+// One issuing thread per owner device. The halves and the landing are the link's persistent buffers (`home_parts`),
+// rewritten only by the next call on this link, which the host issues after the consumer.
+struct TpDeferred {
+  bool armed = false, pending = false;
+  const float *parts = nullptr;             // the owner's half, [batch][half] fp32
+  const __nv_bfloat16 *landing = nullptr;   // the peer's half, [batch][half] bf16 (the packed return)
+  float *out = nullptr;                     // the interleaved output today's path writes
+  int half = 0, batch = 0, ns = 0, per = 0, next = 0;
+  cudaEvent_t hs_last = nullptr, od[8] = {};
+};
+static TpDeferred tp_deferred[16];
+extern "C" void ds_tp_defer_interleave_once(int dev) { if (dev >= 0 && dev < 16) tp_deferred[dev].armed = true; }
+extern "C" void ds_tp_defer_disarm(int dev) { if (dev >= 0 && dev < 16) tp_deferred[dev].armed = false; }
+// 1 when the interleave into `out` is pending on `dev`: the halves, their width and the slice plan.
+extern "C" int ds_tp_deferred_take(int dev, const float *out, const float **parts, const void **landing,
+                                   int *half, int *batch, int *ns, int *per) {
+  if (dev < 0 || dev >= 16) return 0;
+  const auto &d = tp_deferred[dev];
+  if (!d.pending || d.out != out || d.next != 0) return 0;
+  *parts = d.parts; *landing = d.landing; *half = d.half; *batch = d.batch; *ns = d.ns; *per = d.per;
+  return 1;
+}
+// Before slice k's reader, on the current device's `ds_stream()` (in order): slice 0 also waits for the owner's
+// input push (today's `hs[ns-1]` wait before `interleave`), every slice for its landed peer result (`od[k]`).
+extern "C" int ds_tp_deferred_wait(int dev, int k) {
+  if (dev < 0 || dev >= 16) return int(cudaErrorInvalidValue);
+  auto &d = tp_deferred[dev];
+  if (!d.pending || k != d.next) return int(cudaErrorInvalidValue);
+  if (k == 0) TRY(cudaStreamWaitEvent(ds_stream(), d.hs_last));
+  TRY(cudaStreamWaitEvent(ds_stream(), d.od[k]));
+  if (++d.next == d.ns) d = TpDeferred{};
+  return 0;
+}
+// Another reader of `out` (or a consumer that declined): today's waits and `interleave`, so `out` is complete.
+extern "C" int ds_tp_deferred_flush(int dev) {
+  if (dev < 0 || dev >= 16 || !tp_deferred[dev].pending) return 0;
+  auto d = tp_deferred[dev];
+  tp_deferred[dev] = TpDeferred{};
+  TRY(cudaSetDevice(dev));
+  TRY(cudaStreamWaitEvent(ds_stream(), d.hs_last));
+  TRY(cudaStreamWaitEvent(ds_stream(), d.od[d.ns - 1]));
+  const int n = d.batch * d.half;
+  interleave<<<(n + 255) / 256, 256, 0, ds_stream()>>>(d.parts, d.out, d.half, n, true);
+  return int(cudaGetLastError());
+}
+// Error unwind (the caller's `out` may already be gone): no kernel; the host waits until nothing queued for this
+// call still moves the link's buffers, then forgets it.
+extern "C" void ds_tp_deferred_cancel(int dev) {
+  if (dev < 0 || dev >= 16) return;
+  auto d = tp_deferred[dev];
+  tp_deferred[dev] = TpDeferred{};
+  if (!d.pending) return;
+  auto a = cudaEventSynchronize(d.hs_last), b = cudaEventSynchronize(d.od[d.ns - 1]);
+  if (a != cudaSuccess || b != cudaSuccess) {
+    std::fprintf(stderr, "Deferred wo_b interleave on device %d could not retire transfers (%d/%d); terminating worker\n",
+                 dev, int(a), int(b));
+    ds_release_trace_exit(__FILE__, __LINE__);
+  }
+}
+
 // Head-parallel prefill: the input arrives as two column halves, x_home on
 // the owner and x_peer_half on the peer (each [batch, cols/2]). Assemble the
 // full input on both devices with exact fp32 copies, then compute and gather
@@ -319,6 +385,17 @@ extern "C" int ds_tp_project_halves(Link *l, Context *home_ctx, Context *peer_ct
             if (ds_project(home_ctx, w_home, x_full + size_t(a) * cols, parts_home + size_t(a) * half, half, cols, b - a, 1,
                            mode, round_output, prefill, mx_tiles, rows)) return -1;
           }
+        }
+        // `WW_PROMPT_FUSE_CHAIN=1`: leave the interleave to the FFN boundary's fused expand (above).
+        if (home >= 0 && home < 16 && tp_deferred[home].armed && half == 2560 && ns <= 8) {
+          auto &d = tp_deferred[home];
+          d = TpDeferred{};
+          d.pending = true;
+          d.parts = parts_home; d.landing = landing; d.out = out;
+          d.half = half; d.batch = batch; d.ns = ns; d.per = per;
+          d.hs_last = l->hs[ns - 1];
+          for (int k = 0; k < ns; ++k) d.od[k] = l->od[k];
+          return 0;
         }
         TRY(cudaStreamWaitEvent(ds_stream(), l->hs[ns - 1]));
         TRY(cudaStreamWaitEvent(ds_stream(), l->od[ns - 1]));

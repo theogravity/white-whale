@@ -12,6 +12,7 @@ mod chat;
 mod copy_hide;
 mod sync_diet;
 mod cuda_fault;
+mod prompt_fuse;
 mod prompt_rebalance;
 mod prefix_store;
 mod decode_fuse;

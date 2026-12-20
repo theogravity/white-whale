@@ -1,0 +1,10 @@
+label=N2 mode=n image=white-whale:b3cad39 env=[WW_PROMPT_FUSE_CHAIN=1] plan=0 big=0 start=2026-12-17T19:34:02-08:00
+power_cap=225000000 xid_before=0
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T19:35:26-08:00 xid=0 flag=1
+engine WW_PROMPT_FUSE_CHAIN=[1] want=[1]
+prompts_start 2026-12-17T19:35:28-08:00
+nsys_start 2026-12-17T19:35:33-08:00
+nsys_stop 2026-12-17T19:35:44-08:00
+done 2026-12-17T19:35:52-08:00 xid_after=0

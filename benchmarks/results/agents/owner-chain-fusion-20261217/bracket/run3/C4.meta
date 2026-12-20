@@ -1,0 +1,9 @@
+label=C4 mode=t image=white-whale:b3cad39 env=[WW_PROMPT_FUSE_CHAIN=0] plan=0 big=1 start=2026-12-17T19:31:14-08:00
+power_cap=225000000 xid_before=0
+1, 2610 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T19:32:34-08:00 xid=0 flag=0
+engine WW_PROMPT_FUSE_CHAIN=[0] want=[0]
+prompts_start 2026-12-17T19:32:35-08:00
+prompts_end 2026-12-17T19:33:54-08:00
+done 2026-12-17T19:34:01-08:00 xid_after=0

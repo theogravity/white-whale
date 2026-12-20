@@ -925,6 +925,28 @@ impl Model {
             }
             moe::lookahead_route(&mut self.rt, layer, &x, rows)?;
             moe::prefetch_start(&mut self.rt, layer, &x, rows)?;
+            // `WW_PROMPT_FUSE_CHAIN` (src/prompt_fuse.rs): read once per prompt layer. The FFN boundary's
+            // fused expand takes the attention's `wo_b` halves directly (the guard arms that call's deferral;
+            // dropped at the end of the layer, it retires one nobody consumed).
+            let chain_layer = crate::prompt_fuse::Layer {
+                on: self.rt.target_prefill && crate::prompt_fuse::enabled(),
+                target_prefill: self.rt.target_prefill,
+                h_bf16: residual::h_bf16(&self.rt),
+                fuse: fuse && graph_bucket.is_none(),
+                fuse_next: false,
+                y_bf16: false,
+                lane_or_graph: graph_bucket.is_some()
+                    || crate::runtime::lanes::current() >= 0
+                    || crate::decode_graph::capturing(),
+                traced: crate::runtime::act_trace_on() || crate::runtime::debug_sync_on(),
+                defer_finish: moe::defer_finish(),
+            };
+            let interleave = crate::prompt_fuse::plan(chain_layer)
+                .ffn
+                .then(|| crate::prompt_fuse::InterleaveGuard::arm(self.rt.device));
+            if interleave.is_some() {
+                crate::prompt_fuse::note_used();
+            }
             let t = crate::runtime::phase::start();
             // `=2`: attention and the FFN entry in one call; its result is the
             // FFN input (`staged`) and there is no separate attention output.
@@ -963,6 +985,9 @@ impl Model {
                     attend(rt, items, &mut errors, layer, &x)
                 })?)
             };
+            if let Some(guard) = &interleave {
+                guard.disarm();
+            }
             moe::prefetch_issue(&mut self.rt, layer)?;
             crate::runtime::phase::add(crate::runtime::phase::ATTENTION, t);
             self.rt
@@ -999,16 +1024,15 @@ impl Model {
             } else if fuse {
                 let y = y.context("missing attention output")?;
                 let remote = moe::staging_x_target(&mut self.rt, rows)?;
-                fused_ffn = Some(residual::expand_prepare_to(
-                    &mut self.rt,
-                    &stem,
-                    "ffn",
-                    &mut h,
-                    &y,
-                    &mut mix,
-                    rows,
-                    remote,
-                )?);
+                let expand = if interleave.is_some() {
+                    residual::expand_prepare_chain
+                } else {
+                    residual::expand_prepare_to
+                };
+                let input = expand(&mut self.rt, &stem, "ffn", &mut h, &y, &mut mix, rows, remote)?;
+                crate::prompt_fuse::probe(&self.rt, || format!("ffn {layer} h"), &h)?;
+                crate::prompt_fuse::probe(&self.rt, || format!("ffn {layer} x"), &input)?;
+                fused_ffn = Some(input);
                 ffn_remote = !remote.is_null();
                 drop((x, y));
             } else {
@@ -1069,11 +1093,25 @@ impl Model {
                 && next != 20
                 && !(matches!(next, 1 | 14) && (engram_rows.is_some() || gathered.is_some()));
             let defer = fuse_next && moe::defer_finish() && residual::h_bf16(&self.rt);
+            // `WW_PROMPT_FUSE_CHAIN`: the same deferral for the BF16 output (`WW_Y_BF16`).
+            let defer_y16 = crate::prompt_fuse::plan(crate::prompt_fuse::Layer {
+                fuse_next,
+                y_bf16: crate::runtime::y_bf16(),
+                ..chain_layer
+            })
+            .attn;
+            if defer_y16 {
+                crate::prompt_fuse::note_used();
+            }
             let t = crate::runtime::phase::start();
             // Declare the output first: on every exit, cancel unsubmitted
             // slices before y can drop and its address can be recycled.
             let y;
-            let finish = defer.then(|| moe::DeferredFinishGuard::arm(self.rt.device));
+            let finish = if defer {
+                Some(moe::DeferredFinishGuard::arm(self.rt.device))
+            } else {
+                defer_y16.then(|| moe::DeferredFinishGuard::arm_y16(self.rt.device))
+            };
             self.rt.moe_y_b16 = fuse_next
                 && residual::h_bf16(&self.rt)
                 && crate::runtime::y_bf16();
@@ -1088,6 +1126,14 @@ impl Model {
             }
             self.rt.moe_y_b16 = false;
             y = result?;
+            if defer_y16 {
+                let counter = if moe::deferred_y16_pending(&self.rt, &y) {
+                    &crate::prompt_fuse::ATTN_LAYERS
+                } else {
+                    &crate::prompt_fuse::ATTN_DECLINED
+                };
+                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             crate::runtime::phase::add(crate::runtime::phase::MOE, t);
             if crate::runtime::act_trace_on() || crate::runtime::debug_sync_on() {
                 moe::flush_deferred_finish(&self.rt)?;
@@ -1106,8 +1152,12 @@ impl Model {
                     &mut mix,
                     rows,
                 )?);
-                if defer {
+                if defer || defer_y16 {
                     moe::flush_deferred_finish(&self.rt)?;
+                }
+                if let Some(x) = &prepared {
+                    crate::prompt_fuse::probe(&self.rt, || format!("attn {next} h"), &h)?;
+                    crate::prompt_fuse::probe(&self.rt, || format!("attn {next} x"), x)?;
                 }
             } else {
                 residual::expand(&self.rt, &mut h, &y, &mix, rows)?;
@@ -1503,6 +1553,123 @@ mod tests {
             b.1.len()
         );
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every diet site: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// `WW_PROMPT_FUSE_CHAIN` model identity (docs/notes/owner-chain-fusion-2026-12-17.md §4): the same
+    /// 3 x 12288 + 77-token prompt with the flag off, on, off (runtime cell, one model, after one discarded pass)
+    /// must give the same digest of h and of the branch input x at every fused boundary of every chunk (the
+    /// `prompt_fuse::probe` points: FFN boundary and attention boundary of each layer), the same greedy tokens and
+    /// the same KV + DSpark snapshot at every prefix checkpoint. The on arm must have run the sliced halves expand,
+    /// reused the FP16 copy and deferred the BF16 finish; the off arms must leave those counters alone. Fresh RAM
+    /// prefix cache per arm. Run with production settings, no disk prefix directory (GPU agent):
+    /// set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
+    /// WW_COLD_PLAN=<subset plan> CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 \
+    ///   WW_TEST_PACK=<pack> cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_prompt_fuse_chain_matches -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
+    fn cuda_prompt_fuse_chain_matches() -> Result<()> {
+        use crate::prefix::PrefixCache;
+        use crate::prompt_fuse::{probe_record, probe_take, raw_stats, Stats};
+        use crate::runtime_flags::PROMPT_FUSE_CHAIN;
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        // tools/test_gpu.sh exports WW_PREFIX_DIR= (empty: no disk tier).
+        ensure!(
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        for (name, want) in [("WW_H_BF16", "1"), ("WW_Y_BF16", "1"), ("WW_FUSE_RESIDUAL", "1"), ("WW_WOB_SLICES", "4")] {
+            ensure!(crate::env::var(name).as_deref() == Ok(want), "set {name}={want} (production.env)");
+        }
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json")).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, Vec<(String, u64)>, Stats, Stats);
+        let mut arm = |on: bool| -> Result<Arm> {
+            PROMPT_FUSE_CHAIN.set(Some(on.into()));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = raw_stats();
+            probe_record(true);
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            probe_record(false);
+            Ok((tokens, snapshots, probe_take(), before, raw_stats()))
+        };
+        // One discarded pass first: the first prompt after the load can take another expert path (session
+        // cold-prefetch-copy-hide's first run of its identity test).
+        let warm = arm(false);
+        let arms = [false, true, false].map(|on| (on, arm(on)));
+        PROMPT_FUSE_CHAIN.set(None);
+        probe_record(false);
+        warm?;
+        let mut out = Vec::new();
+        for (on, r) in arms {
+            out.push((on, r?));
+        }
+        let (a, c) = (&out[0].1, &out[2].1);
+        ensure!(a.0 == c.0 && a.1 == c.1 && a.2 == c.2, "the two off arms differ: the harness is not deterministic");
+        ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
+        ensure!(a.2.len() >= 3 * 2 * 2 * 17, "too few probe points: {}", a.2.len());
+        for (on, (tokens, snaps, digests, before, after)) in &out {
+            ensure!(digests.len() == a.2.len(), "probe count differs (on={on}): {} vs {}", digests.len(), a.2.len());
+            for ((la, da), (lb, db)) in a.2.iter().zip(digests) {
+                ensure!(la == lb, "probe order differs (on={on}): {la} vs {lb}");
+                ensure!(da == db, "{la} differs (on={on}): {da:016x} vs {db:016x}");
+            }
+            ensure!(*tokens == a.0, "tokens differ (on={on}): {tokens:?} vs {:?}", a.0);
+            ensure!(snaps.len() == a.1.len(), "checkpoint count differs (on={on})");
+            for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
+                ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa} (on={on})");
+                ensure!(da == db, "DSpark snapshot differs at {pa} (on={on})");
+            }
+            let d = |f: fn(&Stats) -> u64| f(after) - f(before);
+            eprintln!(
+                "fuse chain on={on}: probes {}, ffn_layers {}, ffn_slices {}, ffn_declined {}, half_reused {}, attn_layers {}, attn_declined {}",
+                digests.len(),
+                d(|s| s.ffn_layers),
+                d(|s| s.ffn_slices),
+                d(|s| s.ffn_declined),
+                d(|s| s.half_reused),
+                d(|s| s.attn_layers),
+                d(|s| s.attn_declined)
+            );
+            if *on {
+                ensure!(
+                    d(|s| s.ffn_layers) > 0 && d(|s| s.half_reused) > 0 && d(|s| s.attn_layers) > 0,
+                    "the on arm did not run the fused paths"
+                );
+            } else {
+                ensure!(*before == *after, "an off arm counted fused work");
+            }
+        }
         Ok(())
     }
 

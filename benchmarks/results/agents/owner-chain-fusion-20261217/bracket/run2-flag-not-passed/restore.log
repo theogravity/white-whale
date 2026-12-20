@@ -1,0 +1,16 @@
+2026-12-17T18:26:45-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-fuse-chain/benchmarks/results/agents/owner-chain-fusion-20261217/bracket/production-stopped
+2026-12-17T18:31:32-08:00 arm.sh 580310: end of run (exit 0): nested under 535929, which applies the restore rule at its end
+2026-12-17T18:40:35-08:00 arm.sh 598241: end of run (exit 0): nested under 535929, which applies the restore rule at its end
+2026-12-17T18:43:23-08:00 arm.sh 667291: end of run (exit 0): nested under 535929, which applies the restore rule at its end
+2026-12-17T18:44:49-08:00 arm.sh 691251: end of run (exit 6): nested under 535929, which applies the restore rule at its end
+2026-12-17T18:44:49-08:00 session.sh 535929: end of run: production DOWN, restoring: production host (/home/theo/src/ww-fuse-chain/deploy/.env)
+2026-12-17T18:44:49-08:00 restore_production: /home/theo/src/ww-fuse-chain/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T18:46:11-08:00 session.sh 535929: restore outcome: production running
+2026-12-17T18:46:11-08:00 session.sh 535929: post-check production: up
