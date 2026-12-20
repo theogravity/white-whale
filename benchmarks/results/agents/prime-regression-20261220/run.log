@@ -1,0 +1,20 @@
+2026-12-20T05:36:24-08:00 session start pid 2033087 xid 0 cpu_cap_uW 225000000 harness 6fcedb06
+2026-12-20T05:36:24-08:00 begin C1 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T05:42:12-08:00 end C1 rc=0 prime_wall_s=224.159140727 fatal=0 xid_after=0
+2026-12-20T05:42:12-08:00 begin OFF mode=prime image=white-whale:3688164 env=[WW_PROMPT_SYNC_DIET=0 WW_PROMPT_FUSE_CHAIN=0 WW_ROUTE_READ_SM=0 WW_HOT_BEFORE_COLD=0 WW_X_PUSH_EARLY=0] xid=0
+2026-12-20T05:46:50-08:00 end OFF rc=0 prime_wall_s=181.280280493 fatal=0 xid_after=0
+2026-12-20T05:46:50-08:00 begin nSD mode=prime image=white-whale:3688164 env=[WW_PROMPT_SYNC_DIET=0] xid=0
+2026-12-20T05:51:16-08:00 end nSD rc=0 prime_wall_s=169.715178505 fatal=0 xid_after=0
+2026-12-20T05:51:16-08:00 begin nFC mode=prime image=white-whale:3688164 env=[WW_PROMPT_FUSE_CHAIN=0] xid=0
+2026-12-20T05:55:42-08:00 end nFC rc=0 prime_wall_s=169.415237747 fatal=0 xid_after=0
+2026-12-20T05:55:42-08:00 begin C2 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:01:00-08:00 end C2 rc=0 prime_wall_s=226.677020809 fatal=0 xid_after=0
+2026-12-20T06:01:00-08:00 begin nRS mode=prime image=white-whale:3688164 env=[WW_ROUTE_READ_SM=0] xid=0
+2026-12-20T06:06:17-08:00 end nRS rc=0 prime_wall_s=226.020161049 fatal=0 xid_after=0
+2026-12-20T06:06:17-08:00 begin nHB mode=prime image=white-whale:3688164 env=[WW_HOT_BEFORE_COLD=0] xid=0
+2026-12-20T06:11:39-08:00 end nHB rc=0 prime_wall_s=230.397660045 fatal=0 xid_after=0
+2026-12-20T06:11:39-08:00 begin nXP mode=prime image=white-whale:3688164 env=[WW_X_PUSH_EARLY=0] xid=0
+2026-12-20T06:16:57-08:00 end nXP rc=0 prime_wall_s=226.069171561 fatal=0 xid_after=0
+2026-12-20T06:16:57-08:00 begin C3 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:22:13-08:00 end C3 rc=0 prime_wall_s=224.469349344 fatal=0 xid_after=0
+2026-12-20T06:22:13-08:00 arms done; Xid 0 (start 0)
