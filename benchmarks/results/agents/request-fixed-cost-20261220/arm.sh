@@ -50,6 +50,17 @@ if [ "${NSYS:-0}" = 1 ]; then
     docker exec "$SERVICE" $NS stop --session=ds4 >> "$OUT/$label.nsys.log" 2>&1
     echo "nsys_stop $(date -Is)" >> "$M"
     wait $cp
+elif [ "${AGENT:-0}" = 1 ]; then
+    # Plan §6 part B: the comparison's closed-loop agent turns (two planning halves, greedy, 2 s think time, exact
+    # re-send, 40k history), cold tier: every request is in the real-session regime.
+    measure_begin "$label-agent"
+    for h in ud1:plan-configurator-state,plan-fastapi-review ud2:plan-rust-async,plan-dashboard-spec; do
+        n=${h%%:*}
+        timeout 900 python3 -I "$REPO/tools/app_build.py" --base "$BASE" --log-cmd "docker logs -t --since {since} $SERVICE" \
+            --tasks "${h#*:}" --user-delay 2 --resend exact --history 40000 --transcripts "$OUT/$label-tr-$n" \
+            > "$OUT/$label-$n.jsonl" 2> "$OUT/$label-$n.err" || echo "agent_failed $n" >> "$M"
+    done
+    measure_end
 elif [ "${PLAN_ONLY:-0}" = 1 ]; then
     echo "plan_start $(date -Is)" >> "$M"
     python3 "$REPO/tools/app_build.py" --base "$BASE" --tasks planning > "$OUT/$label-plan.jsonl" 2> "$OUT/$label-plan.err" || echo "plan_failed" >> "$M"

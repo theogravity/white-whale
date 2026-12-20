@@ -78,3 +78,19 @@ PV (lever on) showed a VRAM floor of 42 MiB on GPU 1 and 76 scratch recoveries; 
 arm on the same image to compare. PC: one planning boot, flag off, same image
 (`session.sh PC:PLAN_ONLY=1,WARM=0`, ~8 min). Also G was re-run with a fourth arm that forces the inline completion
 (`bracket-g2/`).
+
+## 6. Amendment (2026-12-20, before its GPU time): is it only moving work past the first token?
+
+Asked before a promotion: whole-request time, agent turns and a concurrency check. Image `white-whale:9cf33cb`.
+
+| Part | What | Driver |
+|---|---|---|
+| A | One held boot (production settings, pins, `ALL5`), runtime arms C1 X1 C2 X2 C3 through `/admin/flags`: per arm a ~60k prompt with `max_tokens` 512 and a ~196k prompt with 2,048, greedy, streamed; the first prompt line names the arm (a new prefix, no restore; the same words and task as cmp-1214's `19000,602041` / `62000,602042`). TTFT, time to tokens 2 and 32, total request time | `hold.sh` → `probe.py` |
+| A2 | Same boot: PC1 / PX / PC2, two concurrent cold ~60k prompts (`max_tokens` 64): the lever must stay inert (`defer_decoder_steps` unchanged) | `probe.py --pair` |
+| B | Cold boots AC1 / AX / AC2 with production's turn settings (`WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1`) and the comparison's closed-loop agent turns (`ud1`, `ud2`: planning halves, greedy, 2 s think time, exact re-send, 40k history) on a fresh tier | `session.sh AC1:...,AGENT=1 AX:... AC2:...` |
+
+- Part B uses one boot per arm instead of a held engine: a greedy re-run on a held engine restores every prompt, and
+  T = 1 seeds would change the text between arms.
+- Promotion rule (coordinator): total request time not worse than both controls outside noise and TTFT better;
+  agent-turn session wall not worse. Flat total time is a streaming win; worse total time blocks the promotion.
+- Budget: A ~10 min, B ~35 min.

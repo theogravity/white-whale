@@ -47,13 +47,13 @@ for step in "$@"; do
         continue
     fi
     label=${step%%:*}; envs=""; [ "$label" = "$step" ] || envs=${step#*:}
-    args=(); big=0; only=0; nsys=0
+    args=(); big=0; only=0; nsys=0; agent=0
     IFS=, read -ra items <<< "$ALL5,$envs"
     for kv in "${items[@]}"; do
-        case $kv in WARM=*) export WARM=${kv#WARM=} ;; BIG=1) big=1 ;; PLAN_ONLY=1) only=1 ;; NSYS=1) nsys=1 ;; "") ;; *) args+=("$kv") ;; esac
+        case $kv in WARM=*) export WARM=${kv#WARM=} ;; BIG=1) big=1 ;; PLAN_ONLY=1) only=1 ;; AGENT=1) agent=1 ;; NSYS=1) nsys=1 ;; "") ;; *) args+=("$kv") ;; esac
     done
     log "begin $label plan_only=$only nsys=$nsys big=$big env=[${args[*]}]"
-    PLAN_ONLY=$only BIG=$big NSYS=$nsys env -u SHELLOPTS bash "$D/arm.sh" "$label" "${args[@]}"
+    AGENT=$agent PLAN_ONLY=$only BIG=$big NSYS=$nsys env -u SHELLOPTS bash "$D/arm.sh" "$label" "${args[@]}"
     rc=$?
     summ=$(python3 "$D/table.py" --summary "$OUT" "$label" 2>/dev/null)
     log "end $label rc=$rc $summ"
