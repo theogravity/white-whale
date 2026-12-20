@@ -1133,6 +1133,15 @@ example = "Output cap for OpenAI chat / Responses requests that set none (empty:
 example_value = "65536"
 example_mode = "set"
 
+[flags.WW_DEFER_CHECKPOINT_DECODER]
+group = "prefill"
+kind = "bool"
+default = "off; only \"1\" enables"
+status = "active"
+source = "src/defer_decoder.rs"
+doc = "A prompt step that ends at a prefix store point runs the decoder layers (20-39) on its last 128 rows only for the stored snapshot when the next step has more than 128 rows. With 1 that step runs as a skip step and keeps the rows' layer-20 inputs; its store image is held, and the pass runs after the request's first token on a scratch state, patches the image's decoder windows, adds the DSpark sidecar and publishes it. Same snapshots and outputs; the pass leaves the first-token path."
+note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_DEFER_CHECKPOINT_DECODER\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; read once per prompt step. Applies to a request alone in its step (no prefix share, lanes, images, idle replays, own-output domain) with WW_PREFILL_BOUNDED_REPLAY=1 and WW_PREFIX_STORE_ASYNC=1; held images count against a 2 GiB bound (beyond it a step keeps its pass). A store that cannot be held (key already stored or in flight, a synchronous store, another request joined) runs the pass at the store point instead (/metrics defer_decoder_inline). A request cancelled or rotated before its pass drops those stores (defer_decoder_dropped); a request admitted between a first token and the pass does not see them yet. Not a prompt-numerics flag: the same kernels on the same rows, only later. /metrics defer_decoder_*. Design: docs/notes/request-fixed-cost-2026-12-20.md. This installation: 1 since 2026-12-20, session request-fixed-cost (deploy/profiles/tp2-prefill.yml, production.env, the workstation's rotation template): every snapshot and output identical (GPU test cuda_defer_checkpoint_decoder_matches, every cold and planning hash); cold TTFT 60k -4.5 %, 196k -2.0 to -2.2 % against both controls; whole-request time on identical text -0.1 to -1.1 %, token 2 -0.1 to -1.1 %; agent-turn session wall flat (benchmarks/reports/request-fixed-cost-20261220.md)."
+
 [flags.WW_DEFER_FINISH]
 group = "decode"
 kind = "bool"

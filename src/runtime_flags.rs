@@ -756,6 +756,8 @@ pub(crate) static HOT_BEFORE_COLD: Override = Override::new();
 pub(crate) static X_PUSH_EARLY: Override = Override::new();
 /// `WW_ENGRAM_RETURN_SLICES`: the slice count (src/prompt_rebalance.rs; read per sliced Engram projection).
 pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
+/// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): read once per prompt step.
+pub(crate) static DEFER_CHECKPOINT_DECODER: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
 static STABLE_DOT_WS_TB: Override = Override::new();
 
@@ -916,7 +918,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 111] = [
+pub(crate) static FLAGS: [Flag; 112] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1359,6 +1361,11 @@ pub(crate) static FLAGS: [Flag; 111] = [
     Flag { name: "WW_ENGRAM_RETURN_SLICES", accepts: "1..=8", valid: crate::prompt_rebalance::valid_engram_slices,
            encode: |v| crate::prompt_rebalance::encode_slices(v, crate::prompt_rebalance::DEFAULT_ENGRAM_SLICES as u64),
            target: Target::Cell(&ENGRAM_RETURN_SLICES), idle_only: false },
+    // A store-point step's decoder pass after the first token: read once per prompt step. A stash taken under the
+    // flag completes whatever the flag is later (the pass, or inline at the store point), so a flip mid-prompt is
+    // safe and sessions may be resident.
+    Flag { name: "WW_DEFER_CHECKPOINT_DECODER", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&DEFER_CHECKPOINT_DECODER), idle_only: false },
 ];
 
 /// Serializes the tests that set the process-wide cells (the registry test

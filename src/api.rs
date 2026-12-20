@@ -1352,6 +1352,10 @@ struct Metrics {
     /// is on or once a chunk ran with it (docs/notes/prompt-sync-diet-2026-12-17.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     prompt_sync_diet: Option<crate::sync_diet::Stats>,
+    /// `defer_decoder_*` (top level); present once `WW_DEFER_CHECKPOINT_DECODER`
+    /// deferred a step (docs/notes/request-fixed-cost-2026-12-20.md).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    defer_decoder: Option<crate::defer_decoder::Stats>,
     /// `prompt_fuse_chain` (object); present once `WW_PROMPT_FUSE_CHAIN` was in effect for a prompt layer
     /// (docs/notes/owner-chain-fusion-2026-12-17.md).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1578,6 +1582,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.decode_fuse = crate::decode_fuse::stats();
     sample.prefill_copy_hide = crate::copy_hide::stats();
     sample.prompt_sync_diet = crate::sync_diet::stats();
+    sample.defer_decoder = crate::defer_decoder::stats();
     sample.prompt_fuse_chain = crate::prompt_fuse::stats();
     sample.prompt_rebalance = crate::prompt_rebalance::stats();
     sample.owner_window = crate::owner_window::stats();

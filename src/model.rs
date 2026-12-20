@@ -1109,6 +1109,9 @@ pub(crate) struct Session {
     /// Vision: the prompt's image spans and the encoded rows of the spans in
     /// progress (src/vision/session.rs). Empty for a text prompt.
     images: crate::vision::session::SessionImages<Dev>,
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): store-point steps
+    /// whose decoder pass waits for the end of the prompt, in step order.
+    decoder_stash: Vec<crate::defer_decoder::DecoderStash>,
 }
 
 /// One prompt chunk's shape and replay decisions (`Model::prefill_prepare`).
@@ -1480,6 +1483,17 @@ pub struct Model {
     /// the pinned slots are freed; `prefix` above lands its workers first.)
     store_pending: Vec<crate::prefix_store::GpuPending>,
     store_stager: crate::prefix_store::Stager,
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): this step's
+    /// prompt may defer (a single session, no share); the request to the
+    /// forward to stash a store-point step's decoder inputs and its result;
+    /// the held store images waiting for their pass.
+    defer_lone: bool,
+    defer_stash_request: bool,
+    defer_stash_out: Option<crate::defer_decoder::DecoderStash>,
+    defer_held: Vec<crate::defer_decoder::Held>,
+    /// Tests: every deferred store point completes inline (`store_point`).
+    #[cfg(test)]
+    defer_force_inline: bool,
     /// `WW_VISION=1` (default): the pinned vision encoder (src/vision/encoder.rs);
     /// `None` with `WW_VISION=0`, when no image span ever reaches the model.
     vision: Option<Arc<crate::vision::encoder::Encoder>>,
@@ -1652,6 +1666,12 @@ impl Model {
             prompt_release_collect: 0,
             store_stager: Default::default(),
             store_pending: Vec::new(),
+            defer_lone: false,
+            defer_stash_request: false,
+            defer_stash_out: None,
+            defer_held: Vec::new(),
+            #[cfg(test)]
+            defer_force_inline: false,
             vision: None,
         };
         // Pin the token embedding table before serving so the first prompt
@@ -2412,6 +2432,7 @@ impl Model {
                 ..Restore::admission(restore_line.map(|(kind, _)| kind), pos, restore_line.map_or(0, |(_, saved)| saved))
             },
             images,
+            decoder_stash: Vec::new(),
         })
     }
 
@@ -2516,7 +2537,9 @@ impl Model {
     /// token ids are what the client re-sends. `others`: another session was
     /// resident or waiting. With both own-output flags off this is
     /// `finished_tool` for tool turns, as before.
-    pub(crate) fn finished_response(&mut self, session: Session, finish: Finished) {
+    pub(crate) fn finished_response(&mut self, mut session: Session, finish: Finished) {
+        // `WW_DEFER_CHECKPOINT_DECODER`: a request that ended at its first token.
+        self.defer_flush(&mut session);
         // A prompt with images takes no part in idle replays or own-output
         // reuse: those re-run or key the ids without the image spans.
         if !session.images.is_empty() {
@@ -2681,6 +2704,7 @@ impl Model {
     }
 
     pub(crate) fn finished_tool(&mut self, mut session: Session) {
+        self.defer_flush(&mut session);
         self.rt.set_home(session.home);
         if !session.images.is_empty()
             || session.pos > self.idle_tool_limit()
@@ -2880,6 +2904,25 @@ impl Model {
         if session.is_suspended() {
             return Ok(());
         }
+        // `WW_DEFER_CHECKPOINT_DECODER`: no stash crosses a rotation. A
+        // finished prompt runs its passes; mid-prompt, the store point not
+        // yet stored completes now (the live state is still at it) and the
+        // held stores of earlier points are dropped.
+        if !session.decoder_stash.is_empty() {
+            if session.is_prefill() {
+                if session.decoder_stash.last().is_some_and(|s| s.end == session.pos && !s.issued) {
+                    self.defer_inline(session)?;
+                }
+                let dropped = session.decoder_stash.len();
+                session.decoder_stash.clear();
+                let arrival = session.arrival;
+                self.defer_held.retain(|h| h.arrival != arrival);
+                crate::defer_decoder::count(crate::defer_decoder::DROPPED, dropped as u64);
+            } else {
+                self.defer_flush(session);
+            }
+            self.rt.set_home(session.home);
+        }
         let draft = session
             .draft
             .as_ref()
@@ -2971,6 +3014,14 @@ impl Model {
         // waited for it), and finished images are published.
         if crate::prompt_rebalance::store_async() {
             self.finish_store_copies();
+        }
+        // `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): the deferred
+        // decoder passes of prompts that ended in an earlier step (their
+        // first token is out), before this step's work.
+        for session in sessions.iter_mut() {
+            if !session.decoder_stash.is_empty() && !session.is_prefill() && !session.is_suspended() {
+                self.defer_flush(session);
+            }
         }
         let mut results: Vec<_> = (0..sessions.len()).map(|_| None).collect();
         // Sessions that verify in this step: exactly the ones the loop below
@@ -3093,6 +3144,7 @@ impl Model {
             }
         }
         let mut decoding = Vec::new();
+        let sessions_len = sessions.len();
         for (index, session) in sessions.iter_mut().enumerate() {
             if lanes_ran[index] {
                 // Ran in `step_lanes` (its result is set).
@@ -3118,7 +3170,10 @@ impl Model {
                 if !self.warming {
                     prompt_order::stats::chunk(decoders_active);
                 }
+                // `WW_DEFER_CHECKPOINT_DECODER`: only a request alone in the step.
+                self.defer_lone = sessions_len == 1 && !share_wait[index] && !share_lead[index];
                 results[index] = Some(self.prefill_step(session, false));
+                self.defer_lone = false;
                 if share_lead[index] && matches!(results[index], Some(Ok(_))) {
                     self.share_store(session);
                 }
@@ -3559,7 +3614,7 @@ impl Model {
             return;
         }
         let ram_only = session.share.points.contains(&session.pos);
-        if let Err(error) = self.store_prefill(session, ram_only) {
+        if let Err(error) = self.store_point(session, ram_only) {
             eprintln!("prefix share store at {} failed: {error:#}", session.pos);
         }
         session.next_point += 1;
@@ -3683,7 +3738,7 @@ impl Model {
         // `WW_PREFIX_STORE_ASYNC=1`: copy-stream store, published when the
         // bytes landed; anything it cannot take runs the synchronous store.
         if crate::prompt_rebalance::store_async() && self.prompt_lanes < 2 && crate::runtime::lanes::current() < 0 {
-            match self.store_prefill_async(session, ram_only) {
+            match self.store_prefill_async(session, ram_only, false) {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(error) => {
@@ -3727,7 +3782,10 @@ impl Model {
     /// that can only be read synchronously). The DSpark sidecar is
     /// snapshotted now, as the synchronous store does, and written when the
     /// target lands.
-    fn store_prefill_async(&mut self, session: &Session, ram_only: bool) -> Result<bool> {
+    ///
+    /// `defer` (`WW_DEFER_CHECKPOINT_DECODER`, `store_point`): the image is
+    /// held by the model until the store point's decoder pass.
+    fn store_prefill_async(&mut self, session: &Session, ram_only: bool, defer: bool) -> Result<bool> {
         let pos = session.pos;
         let prompt = session.key_ids();
         let span = prompt.len().min(128);
@@ -3755,7 +3813,10 @@ impl Model {
             None => None,
         };
         let has_draft = draft.is_some();
-        let pending = crate::prefix_store::issue(&mut self.store_stager, plan, key, ram_only, draft)?;
+        let mut pending = crate::prefix_store::issue(&mut self.store_stager, plan, key, ram_only, draft)?;
+        if defer {
+            pending.defer = Some((session.arrival, pos));
+        }
         self.store_pending.push(pending);
         self.prefix.note_issued(key, ram_only, has_draft);
         Ok(true)
@@ -3769,12 +3830,241 @@ impl Model {
     /// outlives the chunk it overlapped.
     pub(crate) fn finish_store_copies(&mut self) {
         for mut pending in std::mem::take(&mut self.store_pending) {
-            let (key, ram_only, draft) = (pending.key, pending.ram_only, pending.draft.take());
+            let (key, ram_only, draft, defer, len) =
+                (pending.key, pending.ram_only, pending.draft.take(), pending.defer, pending.len());
             let image = crate::prefix_store::finish(&mut self.store_stager, pending);
+            if let Some((arrival, pos)) = defer {
+                // `WW_DEFER_CHECKPOINT_DECODER`: published by `defer_flush`.
+                self.defer_held.push(crate::defer_decoder::Held::new(arrival, pos, key, ram_only, len, image));
+                continue;
+            }
             self.prefix.push_inflight(crate::prefix::Inflight { key, ram_only, image, draft });
         }
         self.prefix.clear_issued();
         self.prefix.land(false);
+    }
+
+    /// A store point of `session` (`prefill_prepare_with`, `share_store`):
+    /// `store_prefill`, unless the step that ended here deferred its decoder
+    /// pass (`WW_DEFER_CHECKPOINT_DECODER`, src/defer_decoder.rs). Then the
+    /// store is issued asynchronously with its image held until the pass, if
+    /// the key is new and the session still runs alone; otherwise the pass
+    /// runs now on the live state (`defer_inline`), which leaves exactly the
+    /// state the step would have, and the store runs unchanged.
+    fn store_point(&mut self, session: &mut Session, ram_only: bool) -> Result<()> {
+        let pos = session.pos;
+        let deferred = session.decoder_stash.last().is_some_and(|s| s.end == pos && !s.issued);
+        if !deferred {
+            return self.store_prefill(session, ram_only);
+        }
+        #[cfg(test)]
+        let forced = self.defer_force_inline;
+        #[cfg(not(test))]
+        let forced = false;
+        let async_ok = crate::prompt_rebalance::store_async()
+            && self.prompt_lanes < 2
+            && crate::runtime::lanes::current() < 0
+            && !session.own_derived
+            && self.defer_lone
+            && !forced;
+        if async_ok && self.prefix.enabled() {
+            let span = session.prompt_len.min(128);
+            let key = self.prefix.key_at(session.key_ids(), pos, span)?;
+            if !self.prefix.holds_or_pending(&key) {
+                match self.store_prefill_async(session, ram_only, true) {
+                    Ok(true) if self.store_pending.last().is_some_and(|p| p.defer == Some((session.arrival, pos))) => {
+                        session.decoder_stash.last_mut().unwrap().issued = true;
+                        return Ok(());
+                    }
+                    // Issued nothing held (the snapshot needs a synchronous
+                    // read): the pass, then the unchanged store.
+                    Ok(_) => {}
+                    Err(error) => {
+                        if self.gpu_fault.is_some() {
+                            return Err(error);
+                        }
+                        crate::prompt_rebalance::STORE_SYNC_FALLBACK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        eprintln!("prefix store: asynchronous copy declined ({error:#}); storing synchronously");
+                    }
+                }
+            }
+        }
+        self.defer_inline(session)?;
+        self.store_prefill(session, ram_only)
+    }
+
+    /// The decoder pass of `stash` (layers 20–39 of its rows) on a scratch
+    /// state with `session`'s compressed sources: the pass's decoder windows
+    /// (`AttentionState::decoder_scratch_end` bytes, `install`: put into the
+    /// live state instead, `None` returned) and its DSpark features.
+    fn defer_pass(
+        &mut self,
+        session: &mut Session,
+        stash: crate::defer_decoder::DecoderStash,
+        install: bool,
+    ) -> Result<(Option<Vec<u8>>, Option<Dev>)> {
+        use crate::defer_decoder::RETAIN;
+        self.rt.set_home(session.home);
+        self.rt.layer(crate::attention::FIRST_LOCAL_DECODER - 1)?;
+        let end = stash.end;
+        let pos = end - RETAIN;
+        let mut scratch = session.cache.decoder_scratch(&mut self.rt, &stash.packed, end, RETAIN)?;
+        // The step's view of the expert cache (`prefill_apply`); the pass ran
+        // with no decoding session beside it.
+        self.rt.moe_cache.set_prompt_remaining(session.prompt_len - stash.chunk_pos);
+        self.rt.moe_cache.set_prompt_full_path(session.prompt_len - session.reused);
+        self.prompt_buffers_dirty = true;
+        let decoders = self.rt.moe_cache.decoders_active();
+        self.rt.moe_cache.set_decoders_active(false);
+        self.rt.target_prefill = true;
+        let target = self.forward_decoder_resume(
+            ForwardItem {
+                home: session.home,
+                cache: &mut scratch,
+                ids: &session.ids[..session.prompt_len],
+                pos,
+                rows: RETAIN,
+                logit_rows: 0,
+                capture_features: session.draft.is_some(),
+                feed: None,
+                images: None,
+            },
+            batch::Resume { h: stash.h, mix: stash.mix, x: stash.x },
+        );
+        self.rt.target_prefill = false;
+        self.rt.moe_cache.set_decoders_active(decoders);
+        scratch.replay_fresh_window = false;
+        let windows = if install {
+            session.cache.decoder_scratch_install(scratch, end).map(|()| None)
+        } else {
+            session.cache.decoder_scratch_end(scratch, end).map(Some)
+        };
+        let target = target?;
+        let windows = windows?;
+        let features = match &session.draft {
+            Some(_) => Some(target.features.context("missing deferred DSpark features")?),
+            None => None,
+        };
+        Ok((windows, features))
+    }
+
+    /// `store_point`: the deferred pass of the store point at `session.pos`
+    /// on the live state (its decoder windows and DSpark observation), as the
+    /// step would have run it.
+    fn defer_inline(&mut self, session: &mut Session) -> Result<()> {
+        let stash = session.decoder_stash.pop().context("missing deferred decoder stash")?;
+        ensure!(stash.end == session.pos && !stash.issued, "deferred decoder stash out of order");
+        let (_, features) = self.defer_pass(session, stash, true)?;
+        if let (Some(draft), Some(features)) = (session.draft.as_mut(), features) {
+            let pos = session.pos - crate::defer_decoder::RETAIN;
+            draft.observe(&mut self.rt, &features, pos, crate::defer_decoder::RETAIN)?;
+        }
+        crate::defer_decoder::count(crate::defer_decoder::INLINE, 1);
+        Ok(())
+    }
+
+    /// `WW_DEFER_CHECKPOINT_DECODER`: run every deferred decoder pass of
+    /// `session` (its prompt is done), patch each held image's decoder
+    /// windows, add the DSpark sidecar and publish it. A pass that fails
+    /// drops its store (the snapshot is never published) and the request
+    /// continues: the live state does not depend on the pass.
+    fn defer_flush(&mut self, session: &mut Session) {
+        use crate::defer_decoder::{count, patch_windows, DROPPED, PASSES, PUBLISHED};
+        if session.decoder_stash.is_empty() {
+            return;
+        }
+        let started = std::time::Instant::now();
+        for stash in std::mem::take(&mut session.decoder_stash) {
+            let end = stash.end;
+            let held = self
+                .defer_held
+                .iter()
+                .position(|h| h.arrival == session.arrival && h.pos == end)
+                .map(|i| self.defer_held.remove(i));
+            let Some(held) = held else {
+                count(DROPPED, 1);
+                continue;
+            };
+            let result = (|| -> Result<()> {
+                let (windows, features) = self.defer_pass(session, stash, false)?;
+                count(PASSES, 1);
+                let windows = windows.context("missing deferred decoder windows")?;
+                let draft = match features {
+                    Some(features) => {
+                        let mut state = DraftState::new();
+                        let observed = state.observe(&mut self.rt, &features, end - crate::defer_decoder::RETAIN, crate::defer_decoder::RETAIN);
+                        let bytes = observed.and_then(|()| state.snapshot(&mut self.rt, end));
+                        state.release_device();
+                        let span = session.prompt_len.min(128);
+                        Some((self.prefix.draft_key_at(session.key_ids(), end, span)?, end, bytes?))
+                    }
+                    None => None,
+                };
+                let mut image = held
+                    .image
+                    .recv()
+                    .map_err(|_| anyhow::anyhow!("prefix store worker ended"))??;
+                patch_windows(&mut image, end, crate::attention::WINDOW_ROW_BYTES, &windows)?;
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                let _ = tx.send(Ok(image));
+                self.prefix.push_inflight(crate::prefix::Inflight { key: held.key, ram_only: held.ram_only, image: rx, draft });
+                count(PUBLISHED, 1);
+                Ok(())
+            })();
+            if let Err(error) = result {
+                count(DROPPED, 1);
+                eprintln!("deferred decoder pass at {end} failed, store dropped: {error:#}");
+            }
+            drop(held);
+        }
+        self.prefix.land(false);
+        crate::defer_decoder::pass_time(started.elapsed().as_nanos() as u64);
+    }
+
+    /// `WW_DEFER_CHECKPOINT_DECODER`: drop the held images of sessions that
+    /// are gone (`live`: the arrivals still present; `None` = none is).
+    fn defer_drop_stale(&mut self, live: Option<&[u64]>) {
+        let before = self.defer_held.len();
+        self.defer_held.retain(|h| live.is_some_and(|live| live.contains(&h.arrival)));
+        let dropped = before - self.defer_held.len();
+        if dropped > 0 {
+            crate::defer_decoder::count(crate::defer_decoder::DROPPED, dropped as u64);
+        }
+    }
+
+    /// `WW_DEFER_CHECKPOINT_DECODER`: whether this step of `session` defers
+    /// its decoder pass (`defer_decoder::deferrable` with the next step's
+    /// plan, a single foreground text session, the asynchronous store, and
+    /// the held-image budget).
+    fn defer_step(&self, session: &Session, plan: &ChunkPlan) -> bool {
+        if !self.defer_lone
+            || plan.interruptible
+            || self.warming
+            || !session.images.is_empty()
+            || session.own_derived
+            || !crate::prompt_rebalance::store_async()
+            || self.prompt_lanes >= 2
+            || crate::runtime::lanes::current() >= 0
+            || batch::pipeline_prefill()
+            || !self.prefix.enabled()
+            || !crate::defer_decoder::enabled()
+        {
+            return false;
+        }
+        let end = plan.pos + plan.n;
+        let at_point = session.points.get(session.next_point) == Some(&end);
+        let next_stop = next_stop(session.points.get(session.next_point + 1).copied(), &session.clips, end);
+        let next = plan_step(end, session.prompt_len, next_stop, self.step_rule(session, false), false);
+        if !crate::defer_decoder::deferrable(plan.replay, plan.n, plan.skip_decoder, plan.last, at_point, next.n, next.replay) {
+            return false;
+        }
+        let held: usize = session
+            .decoder_stash
+            .iter()
+            .map(|s| AttentionState::snapshot_bytes(s.end).unwrap_or(usize::MAX / 4))
+            .sum();
+        let bytes = AttentionState::snapshot_bytes(end).unwrap_or(usize::MAX / 4);
+        crate::defer_decoder::held_bytes() + held + bytes <= crate::defer_decoder::HOLD_BYTES
     }
 
     /// Review N2 (docs/notes/code-review-prefix-pass2-2026-12-13.md): the
@@ -3783,9 +4073,12 @@ impl Model {
     /// `prefix_idle_tick` every `IDLE_TICK` instead of waiting for the next
     /// request.
     pub(crate) fn prefix_idle_work(&self) -> bool {
-        !self.store_pending.is_empty() || self.prefix.idle_work()
+        !self.store_pending.is_empty() || !self.defer_held.is_empty() || self.prefix.idle_work()
     }
     pub(crate) fn prefix_idle_tick(&mut self) {
+        // `WW_DEFER_CHECKPOINT_DECODER`: no request is resident, so a held
+        // image's request ended before its pass.
+        self.defer_drop_stale(None);
         if !self.store_pending.is_empty() {
             self.finish_store_copies();
         }
@@ -3808,7 +4101,7 @@ impl Model {
         let pos = session.pos;
         if session.points.get(session.next_point) == Some(&pos) {
             self.rt.debug_sync("before prefix store")?;
-            self.store_prefill(session, ram_only)?;
+            self.store_point(session, ram_only)?;
             self.rt.debug_sync_with(|| format!("prefix store at {pos}"))?;
             session.next_point += 1;
         }
@@ -3907,7 +4200,7 @@ impl Model {
     }
 
     /// `prefill_step` after `prefill_prepare`: one chunk alone.
-    fn prefill_run(&mut self, session: &mut Session, plan: ChunkPlan) -> Result<Step> {
+    fn prefill_run(&mut self, session: &mut Session, mut plan: ChunkPlan) -> Result<Step> {
         // Security review 2026-12-16, F3: the inference thread never waits on a pixel decode. A chunk
         // whose image spans are still decoding does nothing this step (the scheduler usually deferred
         // the session already, `images_waiting`; a share restore can jump past its window).
@@ -3921,6 +4214,15 @@ impl Model {
         crate::runtime::phase::reset();
         crate::runtime::phase::mark_chunk_start();
         let chunk_timer = crate::runtime::phase::start();
+        // `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): a store-point
+        // step whose decoder pass only the snapshot reads runs as a skip step
+        // and stashes the pass's inputs (read once per step).
+        let defer = self.defer_step(session, &plan);
+        if defer {
+            plan.skip_decoder = true;
+            plan.observe = false;
+            self.defer_stash_request = true;
+        }
         let ChunkPlan { pos, n, last, observe, skip_decoder, .. } = plan;
         self.rt.target_prefill = true;
         // Vision: the spans this chunk computes rows of are encoded before it
@@ -3955,6 +4257,19 @@ impl Model {
         self.rt.sync_diet = false;
         crate::sync_diet::set_chunk_active(false);
         session.cache.replay_fresh_window = false;
+        self.defer_stash_request = false;
+        let stash = self.defer_stash_out.take();
+        let target = match (defer, stash, target) {
+            (true, Some(stash), Ok(target)) => {
+                session.decoder_stash.push(stash);
+                crate::defer_decoder::count(crate::defer_decoder::STEPS, 1);
+                Ok(target)
+            }
+            // The step skipped its decoder pass without keeping its inputs:
+            // the snapshot at its end cannot be completed.
+            (true, None, Ok(_)) => Err(anyhow::anyhow!("deferred decoder step at {pos} kept no stash")),
+            (_, _, target) => target,
+        };
         if !self.store_pending.is_empty() {
             self.finish_store_copies();
         }
@@ -3963,11 +4278,12 @@ impl Model {
         crate::runtime::phase::report(
             chunk_timer,
             &format!(
-                "pos={pos} rows={n} skip_decoder={skip_decoder} prompt={} reused={} clip={}{}",
+                "pos={pos} rows={n} skip_decoder={skip_decoder} prompt={} reused={} clip={}{}{}",
                 session.prompt_len,
                 session.reused,
                 u8::from(plan.clip),
-                if self.own_step { " own_output=1" } else { "" }
+                if self.own_step { " own_output=1" } else { "" },
+                if defer { " defer_decoder=1" } else { "" }
             ),
         );
         crate::runtime::phase::mark_chunk_end();
@@ -5455,6 +5771,7 @@ mod tests {
             own_conv: None,
             restore: Restore::default(),
             images: Default::default(),
+            decoder_stash: Vec::new(),
             ids,
         }
     }

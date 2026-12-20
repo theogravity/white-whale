@@ -1,0 +1,10 @@
+2026-12-20T11:26:49-08:00 session start: 3 warm arms, phases c1, prime warm
+2026-12-20T11:29:29-08:00 prime prime: 160.5 s, hashes ok, prefix_reused_tokens=0
+2026-12-20T11:32:32-08:00 prime prime-coding: 182.5 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-20T11:32:33-08:00 arm C1: generation 1, set {}
+2026-12-20T11:32:45-08:00   c1: 11.8 s, hashes 3/3, step_ms=17.28, tokens_per_step=5.49, fills=842
+2026-12-20T11:32:46-08:00 arm X: generation 3, set {"WW_DEFER_CHECKPOINT_DECODER": "1"}
+2026-12-20T11:32:58-08:00   c1: 12.1 s, hashes 3/3, step_ms=17.25, tokens_per_step=5.49, fills=530
+2026-12-20T11:32:59-08:00 arm C2: generation 4, set {}
+2026-12-20T11:33:11-08:00   c1: 11.6 s, hashes 3/3, step_ms=17.1, tokens_per_step=5.49, fills=329
+2026-12-20T11:33:19-08:00 end of run: production down; restore rule in restore.log

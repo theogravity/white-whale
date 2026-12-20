@@ -1,0 +1,7 @@
+2026-12-20T11:35:17-08:00 session start: image white-whale:9cf33cb xid 0 power_cap 225000000 steps [G]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T11:35:18-08:00 begin G (GPU identity test cuda_defer_checkpoint_decoder_matches)
+2026-12-20T11:37:17-08:00 end G rc=0 xid 0 -> 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1189 filtered out; finished in 90.97s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s 
+2026-12-20T11:37:18-08:00 session end xid 0

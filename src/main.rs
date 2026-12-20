@@ -11,6 +11,7 @@ mod boot_progress;
 mod chat;
 mod copy_hide;
 mod sync_diet;
+mod defer_decoder;
 mod cuda_fault;
 mod prompt_fuse;
 mod prompt_rebalance;

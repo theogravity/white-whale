@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Deferred store-point decoder passes: shown, not merged (added 2026-12-20, [session request-fixed-cost](reports/request-fixed-cost-20261220.md)).** `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
 - **x push per fused-expand slice: promoted 2026-12-19, two items left ([session router-early-fp8-push](reports/router-early-fp8-push-20261219.md)).** `WW_X_PUSH_EARLY=2` is production (`white-whale:3688164`). (1) 60k is flat (−0.4 / −0.0 %) although the expected gain per layer is the same as at 196k; unexplained, no 60k capture was made (likeliest: fewer of the 60k chunks' layers are push-bound). (2) The host route path (top-k → descriptors → issue) is now the floor of the peer's start (nsys: peer's first expert kernel 1.57 ms after the top-k, push end 0.65 ms): the next prompt-path bottleneck.
 - **Mock pressure harness: three hop-fusion cases fail on `main` (added 2026-12-19).** `tests/run_moe_pressure.sh` aborts in `hop-staging`, `hop-staging-direct` (both `WW_EXPAND_PREPARE_V2` values) and `hop-collect` at the `ds_hop_init(...) == 0` assertion (`tests/moe_pressure.cu`). Reproduced on `main` `6d3560c8` before the router-early merge and again after it, so the merge did not cause it; the router branch saw the same. Not in `tools/test_all.sh` or CI; cause not investigated (likely a CUDA call in `ds_hop_init`'s path that the mock does not wrap).
@@ -2188,6 +2189,36 @@ promoted the session-tested image (`LATEST=1 deploy/build-image.sh promote white
   - GPU test `cuda_prompt_sync_diet_matches` passes at production settings and with `WW_MOE_HEADROOM_MIB=24000`;
   - Xid 0 → 0.
 - **Not measured:** planning beyond plan1, the app fixture.
+
+**Session request-fixed-cost: the fixed per-request cost of cold prompts (2026-12-20 10:29 – 11:47 PST).**
+Branch `experiment/request-fixed-cost` from `main` `45d97d28`; image `white-whale:9cf33cb` (`LATEST` not set). One
+cold boot per arm, production settings + `ALL5` + harness pins; CPU cap 225 W, stock GPU clocks; Xid 0 → 0.
+
+- **Step M (production `2b0892a`, timing flags):** the fixed part of a cold request is 355–440 ms at 60k (8.9–10.8 %
+  of TTFT) and 523–694 ms at 196k (4.1–5.4 %); the slope is 60–62 ms per 1k tokens. Largest part: the decoder
+  passes (layers 20–39 on 128 rows) of the full-chunk store-point steps, 60–110 ms each, 3 at 60k and 5 at 196k,
+  read only by the stored snapshot. The rest: the last step's pass and the tail (both give the first token), store
+  gaps on the first prompt of a size after boot (the pinned slot grows), ~1 ms admission, 5–15 ms outside the engine.
+- **Lever `WW_DEFER_CHECKPOINT_DECODER=1` (runtime, default off):** such a step runs as a skip step and stashes its
+  128 rows' layer-20 inputs; the store image is held; after the first token a scratch state with the session's
+  sources runs the pass, patches the image's decoder windows, adds the DSpark sidecar and publishes it.
+
+| Arm | 60k TTFT s (tok/s) | 196k TTFT s (tok/s) | 505k TTFT s |
+|---|---:|---:|---:|
+| C1 | 4.023 (14,941) | 12.687 (15,426) | — |
+| X | **3.842 (15,645)** | **12.402 (15,780)** | 33.77 |
+| C2 | 4.021 (14,949) | 12.651 (15,470) | 33.89 |
+
+- **X against C1 / C2:** 60k −4.5 / −4.5 %, 196k −2.2 / −2.0 % (control spread 0.05 / 0.29 %), 505k −0.4 % (one
+  sample). 60k is now above vLLM V1's 15,446 tok/s of cmp-20261220 (vLLM not re-run).
+- **Identity:** GPU test `cuda_defer_checkpoint_decoder_matches` (off / on / off / forced inline: tokens and all
+  stored targets and DSpark sidecars byte-identical); every cold hash = C1, C2 and cmp-1214; warm re-sends restore
+  the same points with the same hashes (within 3 ms); planning `61da3309f2d4` on and off (PV / PC).
+- **No regression:** warm C1 404k decode 17.25 against 17.28 / 17.10 ms per step; VRAM floor and scratch recoveries
+  as the controls (planning 76 against 75, floor 42 against 34 MiB on GPU 1).
+- **Verdict:** shown; kept as a candidate. Not merged, not rolled; production unchanged.
+
+[Report](reports/request-fixed-cost-20261220.md) · [Raw](results/agents/request-fixed-cost-20261220/) · [Plan](harness/plans/request-fixed-cost.md) · [Note](../docs/notes/request-fixed-cost-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 
