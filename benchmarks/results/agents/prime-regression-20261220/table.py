@@ -31,7 +31,8 @@ for label, e in ends.items():
     except Exception:
         r = {}
     hashes = [x["sha256"][:8] for x in r.get("rows", [])]
-    ok = "ok" if hashes == PRIME_REF else ("MISMATCH " + ",".join(hashes))
+    prompts = (D / f"{label}.prompts.jsonl").exists()
+    ok = "— (prompts)" if prompts else ("ok" if hashes == PRIME_REF else ("MISMATCH " + ",".join(hashes)))
     b = flat(json.loads((D / f"{label}.metrics-before.json").read_text() or "{}"))
     a = flat(json.loads((D / f"{label}.metrics-after.json").read_text() or "{}"))
     deltas = [a.get(k, 0) - b.get(k, 0) if k in a else None for k, _ in KEYS]
@@ -42,7 +43,7 @@ for label, e in ends.items():
     flags = (D / f"{label}.flags").read_text().strip() if (D / f"{label}.flags").exists() else ""
     off = " ".join(x.split("=")[0].replace("WW_", "") + "=" + x.split("=")[1] for x in flags.split()
                    if x.endswith("=0") or "FLOOR" in x) or "none (production)"
-    ttft = "/".join(f"{r.get(k, 0):.1f}" for k in ("ttft_mean_s", "ttft_min_s", "ttft_max_s"))
+    ttft = "—" if prompts else "/".join(f"{r.get(k, 0):.1f}" for k in ("ttft_mean_s", "ttft_min_s", "ttft_max_s"))
     print(f"| {label} | {off} | {e['wall']:.1f} | {ttft} | {ok} | "
           + " | ".join("—" if d is None else f"{d:,.0f}" for d in deltas)
           + f" | {mins.get('1', '?')} / {mins.get('2', '?')} | {e['fatal']} | {e['xid']} |")
