@@ -1,0 +1,15 @@
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2022009 (bash), pid 2106881 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T13:02:47-08:00 session start: image white-whale:5f06f3b xid 0 power_cap 225000000 steps [H P]
+2026-12-20T13:02:47-08:00 begin H (held cold boot, fresh tier, production prompt-path flags on)
+2026-12-20T13:04:27-08:00 H holding; WW_DEFER_CHECKPOINT_DECODER=1 WW_HEAD_PARALLEL_MIXED=1 WW_HEAD_PARALLEL_PREFILL=1 WW_HOT_BEFORE_COLD=1 WW_PREFIX_TURN_STEPS=0 WW_PROMPT_FUSE_CHAIN=1 WW_PROMPT_SYNC_DIET=1 WW_ROUTE_READ_SM=1 WW_X_PUSH_EARLY=2 ; ON=WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,WW_X_PUSH_EARLY=2,WW_DEFER_CHECKPOINT_DECODER=1 OFF=WW_PROMPT_SYNC_DIET=0,WW_PROMPT_FUSE_CHAIN=0,WW_ROUTE_READ_SM=0,WW_HOT_BEFORE_COLD=0,WW_X_PUSH_EARLY=0,WW_DEFER_CHECKPOINT_DECODER=0
+2026-12-20T13:04:27-08:00 begin P (T = 1 bracket, turn steps on, full planning set)
+2026-12-20T13:15:29-08:00 P0-prime rc=0 s=660 per-client 104.0 (106.0 / 102.4 / 103.6) agg 260.0 overlap 5.0 % prefilling TTFT 1.63 s (n 38) out 171528 wall 659.7 sha ef880b0be0fb
+2026-12-20T13:26:51-08:00 P-C1a rc=0 s=682 per-client 102.8 (111.6 / 101.8 / 95.0) agg 239.8 overlap 4.4 % prefilling TTFT 0.91 s (n 26) out 163217 wall 680.8 sha 3dfc9ba1e198
+2026-12-20T13:38:01-08:00 P-C1b rc=0 s=668 per-client 100.6 (93.8 / 90.7 / 117.2) agg 248.3 overlap 4.6 % prefilling TTFT 0.88 s (n 32) out 165902 wall 668.3 sha 9d38257262f6
+2026-12-20T13:47:49-08:00 P-Fa rc=0 s=587 per-client 112.8 (111.9 / 119.6 / 106.8) agg 278.8 overlap 2.0 % prefilling TTFT 0.69 s (n 7) out 163051 wall 584.9 sha 380f7bf8a48c
+2026-12-20T13:57:35-08:00 P-Fb rc=0 s=586 per-client 117.0 (111.2 / 109.6 / 130.1) agg 293.8 overlap 1.9 % prefilling TTFT 1.05 s (n 5) out 172005 wall 585.5 sha 60c167f4a5cc
+2026-12-20T14:08:52-08:00 P-C2a rc=0 s=676 per-client 118.7 (126.4 / 118.9 / 110.9) agg 272.6 overlap 1.7 % prefilling TTFT 0.99 s (n 8) out 184098 wall 675.5 sha bf8ee074151e
+2026-12-20T14:18:18-08:00 P-C2b rc=0 s=565 per-client 119.7 (112.9 / 108.1 / 138.2) agg 293.6 overlap 1.9 % prefilling TTFT 0.74 s (n 7) out 165916 wall 565.0 sha 1b5af8a00b79
+2026-12-20T14:18:35-08:00 warm_bracket exit rc=0
+2026-12-20T14:18:35-08:00 session end xid 0
+production: up

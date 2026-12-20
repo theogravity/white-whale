@@ -1,0 +1,5 @@
+start 2026-12-20T15:06:20-08:00 image=white-whale:5f06f3b image_id=sha256:5eca163c54ea1dd478fdbf47bc1df35ee0499866139627a5e58bba11ac06e045 prime=none prefix_dir=/home/theo/src/ww-mixed/benchmarks/results/agents/mixed-step-20261220/run/W-C2-20261220T150620/prefix-scratch (0 files, 0 bytes)
+phases=c6,c1,25k session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1 WW_STEP_TIMING=1 wt=/home/theo/src/ww-mixed prod_up=0 xid_before=0
+boot_start 2026-12-20T15:06:21-08:00
+serving 2026-12-20T15:07:45-08:00 boot_s=84
+xid_after=0 cores=0 rc=0 end 2026-12-20T15:29:07-08:00

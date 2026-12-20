@@ -1,8 +1,12 @@
-<!-- status: rejected
-conclusion: Design study 2026-12-20 (stage 1, branch experiment/mixed-step): NO-GO, not built. No prompt-path family except the vocabulary head reproduces the decode kernels' bits, so decode rows could only ride in a chunk's layer loop on their own decode kernels. In the engine's step a decoder already advances one round per chunk step (step_batch runs the chunk, then the decode group), so a layer-lockstep fused step can only hide the decode round (24.7 ms) behind the chunk step (mean 0.39-0.41 s at C3): ceiling +0.3 % per client on the interleave-revival controls (others prefilling 3.5-4.8 %, overlap cost 5.2 % of step time). Removing the whole overlap cost (+5.4 % per client ceiling) needs an asynchronous decode lane running several rounds per chunk: hop pollers, residency, PCIe and transient-memory work (multi-day), with an expected +1-2.5 % per client at a TTFT cost, like the measured interleave. vLLM's lower overlap (2.6 %) comes from fewer computed rows per request (~1.0k against 1.9-5.6k), not from mixing. Reopen trigger: an asynchronous-lane concurrency probe showing a decode round beside a 12k chunk at <= 1.5x its solo time with <= 10 % chunk slowdown.
-link: ../../benchmarks/harness/plans/mixed-step.md
+<!-- status: measured
+conclusion: Design study 2026-12-20 (stage 1, branch experiment/mixed-step): NO-GO, not built. No prompt-path family except the vocabulary head reproduces the decode kernels' bits, so decode rows could only ride in a chunk's layer loop on their own decode kernels. In the engine's step a decoder already advances one round per chunk step (step_batch runs the chunk, then the decode group), so a layer-lockstep fused step can only hide the decode round (24.7 ms) behind the chunk step (mean 0.39-0.41 s at C3): ceiling +0.3 % per client on the interleave-revival controls (others prefilling 3.5-4.8 %, overlap cost 5.2 % of step time). Removing the whole overlap cost (+5.4 % per client ceiling) needs an asynchronous decode lane running several rounds per chunk: hop pollers, residency, PCIe and transient-memory work (multi-day), with an expected +1-2.5 % per client at a TTFT cost, like the measured interleave. vLLM's lower overlap (2.6 %) comes from fewer computed rows per request (~1.0k against 1.9-5.6k), not from mixing. Reopen trigger: an asynchronous-lane concurrency probe showing a decode round beside a 12k chunk at <= 1.5x its solo time with <= 10 % chunk slowdown. GPU step (session mixed-step, white-whale:5f06f3b, fresh regime, one cold boot per arm, two seed bases): production's six prompt-path flags off left the C3 decode step (+0.3 / +0.1 %) and per-client tok/s (-1.7 / -0.1 %) flat, moved the aggregate inside the text noise (+3.2 / -1.9 %) and slowed prefilling TTFT +13.7 / +7.2 %; the cmp 254.6 -> 244.7 change is inside the seeded-C3 spread (seed 1000 alone 239.8-263.4 on this image).
+link: ../../benchmarks/reports/mixed-step-20261220.md
 -->
 # Mixed step: decode rows inside the prompt forward (2026-12-20)
+
+> **GPU step (2026-12-20, [session report](../../benchmarks/reports/mixed-step-20261220.md)):** no mixed-step
+> prototype (NO-GO, [§4](#4-go--no-go)). The baseline bracket found that production's prompt-path flags do not cost
+> multi-client planning decode; [§6](#6-results-2026-12-20).
 
 Design study for whoever works on the multi-client planning gap to vLLM (planning C3 aggregate at T = 1: 244.7 against
 302.4 tok/s, −19.1 %, [BENCHMARKS.md](../../BENCHMARKS.md)). It asks whether the decoding sessions' rows can run inside
@@ -164,4 +168,22 @@ Better-placed levers for the same gap, from the existing record:
 
 The coordinator added a baseline question for the same fixture: do production's prompt-path flags cost
 multi-client planning decode (C3 aggregate 254.6 → 244.7 tok/s between cmp-1214 and cmp-20261220)? Plan:
-[mixed-step.md](../../benchmarks/harness/plans/mixed-step.md). Results: §6 when measured.
+[mixed-step.md](../../benchmarks/harness/plans/mixed-step.md). Results: [§6](#6-results-2026-12-20).
+
+## 6. Results (2026-12-20)
+
+[Session mixed-step](../../benchmarks/reports/mixed-step-20261220.md), `white-whale:5f06f3b`, planning C3 T = 1, one
+cold boot per arm (fresh regime), six prompt-path flags off (F) against production (C1, C2):
+
+| F against the mean of C1 and C2 | Seed 1000 | Seed 20261210 |
+|---|---:|---:|
+| Aggregate tok/s | +3.2 % | −1.9 % |
+| Per-client tok/s | −1.7 % | −0.1 % |
+| TTFT of prefilling requests | +13.7 % | +7.2 % |
+| Decode step at ≥ 2.5 sessions | +0.3 % | +0.1 % |
+
+- The flags do not cost decode. The aggregate follows the text; seed 1000 alone spans 239.8–263.4 tok/s on this
+  image across boots, which covers the 254.6 → 244.7 change.
+- Trap found on the way: a seed base repeated on one prefix tier replays the first run's prefixes (others prefilling
+  ~2 % against ~4.6 %, aggregate +14–18 %); the report's part 1 keeps that record.
+- Unchanged by the results: the mixed-step verdict (§4) rests on the model, not on this bracket.
