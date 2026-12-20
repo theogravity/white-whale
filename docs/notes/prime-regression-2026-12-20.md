@@ -1,6 +1,6 @@
-<!-- status: open
-conclusion: Open (2026-12-20). The six-client 404k cold prime of production white-whale:3688164 takes 227.6 / 227.2 s (session cmp-20261220 N1 / N2) against 181.7 / 181.9 s on white-whale:6e82f9a (session cmp-1214, 2026-12-15). Only the first large prompt after boot is slower: the second cold 6 x 404k prefill of the same runs (coding wave 0) is 10 % faster than on 12-15. The prime runs a scratch-recovery storm on GPU 1 (4,396 pooled-scratch retries of the 240 MiB shared-expert output, all "evicted 0 slots", against 4 on 12-15) and allocates 68,790 fresh pool buffers (336 per chunk; 12 per chunk in the second wave). Hypothesis: the round-2 prompt levers add owner-GPU working set, so the first prime falls into a reclaim-and-reallocate cycle instead of evicting expert slots once. GPU arms pending.
-link: ../../benchmarks/harness/plans/prime-regression-20261220.md
+<!-- status: measured
+conclusion: Measured 2026-12-20 (session prime-regression, branch experiment/prime-regression, not merged). The six-client 404k cold prime of white-whale:3688164 (224-227 s against 181.7 s on 12-15) is a pool-churn storm caused by the pair WW_PROMPT_SYNC_DIET + WW_PROMPT_FUSE_CHAIN: either off restores it (169.5 s). Inside diet chunks the full-slot capacity checks freed the pooled transients the next layers re-allocated (68k allocations, 16k meminfo invalidations, 4.4k retries). Fix (image white-whale:2b0892a): diet chunks keep the pool (a shortfall evicts a slot) and reuse a fenced idle buffer on OOM. Prime 160.2 / 160.2 s (-29 % against production, -11.6 % against all levers off), hashes identical; single cold prompts 60k -2 %, 196k flat, hashes identical. Planning, decode guards and the essays not measured.
+link: ../../benchmarks/reports/prime-regression-20261220.md
 -->
 # Six-client cold prime regression (2026-12-20)
 
@@ -157,3 +157,27 @@ measures the second-wave regime.
     (a threshold any lever can cross) is rejected for this fixture.
 - The fix (section 5, F2) is built on `experiment/prime-regression`. It acts inside sync-diet chunks; measured in
   step B.
+
+## 8. Update 2026-12-20: the fix
+
+[Session report](../../benchmarks/reports/prime-regression-20261220.md), sections 3–4.
+
+- **Fix 1 (F2 of section 5)** alone, image `white-whale:5dbb359`: retries 4,400 → 168–219, but 52k–69k pool
+  allocations remain. Prime 216.4 / 206.2 s.
+- **The churn source** was not the retry. In a diet chunk free VRAM sits under the 1,536 MiB expert headroom.
+  `reclaim_rank_headroom` (full slots, `WW_FULL_RECLAIM` on by default) then frees idle pooled transients at every
+  expert upload. The next layers allocate them again, and the meminfo estimate is invalidated each time.
+  - The rank-shard path never reclaims, for this reason ("one device sync per layer", the comment in
+    `src/moe.rs`).
+  - A global `WW_FULL_RECLAIM=0` was rejected in the past (ledger, rounds 34–35): decode then holds the prompt-sized
+    buffers and the cache thrashes.
+- **Fix 2** (`sync_diet::keeps_pool`): the full-slot check keeps the pool only while a diet chunk runs. A shortfall
+  evicts a slot; decode keeps the reclaim. `/metrics` `prompt_sync_diet_pool_kept` counts the checks that would
+  have reclaimed (492 in prime G1).
+- **Both fixes**, image `white-whale:2b0892a`:
+  - prime 160.2 / 160.2 s, 2–4 retries, 192–198 pool allocations, GPU 1 floor 1,146–1,326 MiB;
+  - prime hashes identical;
+  - single cold prompts 60k 4.02 s against 4.10–4.12 s, 196k 12.73 / 12.75 s against 12.78–12.81 s, hashes
+    identical.
+- **Section 4 corrected:** H1 holds with the capacity-check reclaim as the cycle, not the scratch retry. H2 is
+  rejected.
