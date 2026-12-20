@@ -12,3 +12,20 @@
 2026-12-20T10:53:22-08:00 begin G (GPU identity test cuda_defer_checkpoint_decoder_matches)
 2026-12-20T10:55:16-08:00 end G rc=0 xid 0 -> 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1189 filtered out; finished in 85.17s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s 
 2026-12-20T10:55:16-08:00 session end xid 0
+2026-12-20T11:08:23-08:00 session start: image white-whale:9cf33cb xid 0 power_cap 225000000 steps [C1 X:WW_DEFER_CHECKPOINT_DECODER=1,BIG=1 C2:BIG=1 PV:WW_DEFER_CHECKPOINT_DECODER=1,PLAN_ONLY=1,WARM=0 MX:WW_DEFER_CHECKPOINT_DECODER=1,WW_PREFILL_TIMING=1,WW_STEP_TIMING=1 W]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2880 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T11:08:23-08:00 begin C1 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-20T11:10:27-08:00 end C1 rc=0 60k:4.05s:3fc17bbcefdd 196k:12.76s:0875c8c13364 60k:4.00s:c9381c90daa7 196k:12.62s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T11:10:27-08:00 begin X plan_only=0 nsys=0 big=1 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1]
+2026-12-20T11:13:06-08:00 end X rc=0 60k:3.86s:3fc17bbcefdd 196k:12.45s:0875c8c13364 60k:3.83s:c9381c90daa7 196k:12.35s:9cd7e4e2545f 505k:33.77s:46cdedc48ca4 recoveries prompts/arm ?/1 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T11:13:06-08:00 begin C2 plan_only=0 nsys=0 big=1 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2]
+2026-12-20T11:15:45-08:00 end C2 rc=0 60k:4.05s:3fc17bbcefdd 196k:12.73s:0875c8c13364 60k:3.99s:c9381c90daa7 196k:12.57s:9cd7e4e2545f 505k:33.89s:46cdedc48ca4 recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T11:15:45-08:00 begin PV plan_only=1 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1]
+2026-12-20T11:23:25-08:00 end PV rc=0 plan:61da3309f2d4 recoveries prompts/arm ?/76 pooled-scratch 19 in 9 bursts (max 3) route_split 0 verified 0
+2026-12-20T11:23:25-08:00 begin MX plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1 WW_PREFILL_TIMING=1 WW_STEP_TIMING=1]
+2026-12-20T11:25:29-08:00 end MX rc=0 60k:3.88s:3fc17bbcefdd 196k:12.49s:0875c8c13364 60k:3.84s:c9381c90daa7 196k:12.37s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T11:25:29-08:00 begin W (warm c1: C / X / C, runtime flips on one primed engine)
+2026-12-20T11:33:19-08:00 end W rc=0 xid 0 -> 0
+2026-12-20T11:33:19-08:00 session end xid 0

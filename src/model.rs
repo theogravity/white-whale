@@ -1491,6 +1491,9 @@ pub struct Model {
     defer_stash_request: bool,
     defer_stash_out: Option<crate::defer_decoder::DecoderStash>,
     defer_held: Vec<crate::defer_decoder::Held>,
+    /// Tests: every deferred store point completes inline (`store_point`).
+    #[cfg(test)]
+    defer_force_inline: bool,
     /// `WW_VISION=1` (default): the pinned vision encoder (src/vision/encoder.rs);
     /// `None` with `WW_VISION=0`, when no image span ever reaches the model.
     vision: Option<Arc<crate::vision::encoder::Encoder>>,
@@ -1667,6 +1670,8 @@ impl Model {
             defer_stash_request: false,
             defer_stash_out: None,
             defer_held: Vec::new(),
+            #[cfg(test)]
+            defer_force_inline: false,
             vision: None,
         };
         // Pin the token embedding table before serving so the first prompt
@@ -3852,11 +3857,16 @@ impl Model {
         if !deferred {
             return self.store_prefill(session, ram_only);
         }
+        #[cfg(test)]
+        let forced = self.defer_force_inline;
+        #[cfg(not(test))]
+        let forced = false;
         let async_ok = crate::prompt_rebalance::store_async()
             && self.prompt_lanes < 2
             && crate::runtime::lanes::current() < 0
             && !session.own_derived
-            && self.defer_lone;
+            && self.defer_lone
+            && !forced;
         if async_ok && self.prefix.enabled() {
             let span = session.prompt_len.min(128);
             let key = self.prefix.key_at(session.key_ids(), pos, span)?;

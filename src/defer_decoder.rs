@@ -151,8 +151,7 @@ pub(crate) const PASSES: usize = 2;
 pub(crate) const INLINE: usize = 3;
 pub(crate) const PUBLISHED: usize = 4;
 pub(crate) const DROPPED: usize = 5;
-pub(crate) const SKIPPED_STORED: usize = 6;
-static COUNTERS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+static COUNTERS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static HELD_NOW: AtomicU64 = AtomicU64::new(0);
 static HELD_PEAK: AtomicU64 = AtomicU64::new(0);
 static PASS_NS: AtomicU64 = AtomicU64::new(0);
@@ -190,8 +189,6 @@ pub(crate) struct Stats {
     pub defer_decoder_published: u64,
     /// Stashes or held images dropped (the request ended before the pass, or a rotation).
     pub defer_decoder_dropped: u64,
-    /// Store points whose key was already stored: no pass needed.
-    pub defer_decoder_skipped_stored: u64,
     /// Bytes of held images now and at most.
     pub defer_decoder_held_bytes: u64,
     pub defer_decoder_held_peak_bytes: u64,
@@ -212,7 +209,6 @@ pub(crate) fn stats() -> Option<Stats> {
         defer_decoder_inline: c(INLINE),
         defer_decoder_published: c(PUBLISHED),
         defer_decoder_dropped: c(DROPPED),
-        defer_decoder_skipped_stored: c(SKIPPED_STORED),
         defer_decoder_held_bytes: HELD_NOW.load(Relaxed),
         defer_decoder_held_peak_bytes: HELD_PEAK.load(Relaxed),
         defer_decoder_pass_ms: PASS_NS.load(Relaxed) as f64 / 1e6,

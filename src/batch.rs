@@ -1638,7 +1638,8 @@ mod tests {
     /// has more than 128 rows) and 41,856 keeps its pass (the 8-row tail reads its windows). Each arm runs 16 greedy
     /// tokens from a fresh RAM prefix tier; then every published target and DSpark entry must be byte-identical
     /// across the arms and the tokens equal; the on arm must have deferred, held, run and published three passes
-    /// and inlined none; the off arms count nothing. Run through tools/test_gpu.sh (GPU job lock), production
+    /// and inlined none; the off arms count nothing. A fourth arm forces the inline completion at every store
+    /// point (`store_point`'s fallback): the same tokens and entries, three inline completions. Run through tools/test_gpu.sh (GPU job lock), production
     /// settings, no disk prefix directory.
     #[test]
     #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
@@ -1670,8 +1671,10 @@ mod tests {
         ensure!(prompt.get_ids().len() >= len, "test prompt too short");
         let ids = prompt.get_ids()[..len].to_vec();
         type Arm = (Vec<u32>, Vec<(crate::prefix::Key, Vec<u8>)>);
-        let mut arm = |on: bool| -> Result<Arm> {
+        // `inline`: every deferred store point completes at the store point (`store_point`'s fallback).
+        let mut arm = |on: bool, inline: bool| -> Result<Arm> {
             DEFER_CHECKPOINT_DECODER.set(Some(u64::from(on)));
+            model.defer_force_inline = inline;
             let fresh = PrefixCache::new(&pack, chunk, 65536)?;
             drop(std::mem::replace(&mut model.prefix, fresh));
             let mut session = model.start_request(ids.clone(), 16, 0.)?;
@@ -1698,16 +1701,20 @@ mod tests {
                 y.defer_decoder_dropped - x.defer_decoder_dropped,
             ]
         };
-        let warm = arm(false);
+        let warm = arm(false, false);
         let c0 = counters();
-        let a = arm(false);
+        let a = arm(false, false);
         let c1 = counters();
-        let b = arm(true);
+        let b = arm(true, false);
         let c2 = counters();
-        let c = arm(false);
+        let c = arm(false, false);
         let c3 = counters();
+        let d = arm(true, true);
+        let c4 = counters();
         DEFER_CHECKPOINT_DECODER.set(None);
-        let (_, a, b, c) = (warm?, a?, b?, c?);
+        model.defer_force_inline = false;
+        let (_, a, b, c, d) = (warm?, a?, b?, c?, d?);
+        ensure!(a == d, "the inline arm differs from the off arms");
         ensure!(a == c, "the two off arms differ: the harness is not deterministic");
         // Four target snapshots and four DSpark sidecars.
         ensure!(a.1.len() == 8, "expected 8 tier entries, got {}", a.1.len());
@@ -1727,6 +1734,9 @@ mod tests {
             b.1.len()
         );
         ensure!(on == [3, 3, 3, 3, 0, 0], "the on arm did not defer the three full-chunk store points: {on:?}");
+        let inline = delta(&c3, &c4);
+        eprintln!("defer checkpoint decoder inline arm: steps {}, inline {}, held {}", inline[0], inline[4], inline[1]);
+        ensure!(inline == [3, 0, 0, 0, 3, 0], "the inline arm did not complete the three store points inline: {inline:?}");
         Ok(())
     }
 
