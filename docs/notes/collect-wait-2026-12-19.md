@@ -1,8 +1,13 @@
-<!-- status: open
-conclusion: The owner waits ~4.6 ms per layer for the peer's collect (P1: 118 of 179 measured layers, ~60 ms per 900 ms chunk on the GPU-0-owned layers). The peer's hot group starts 1.6-1.8 ms after its issue: in production behind the cold group (uploads + kernels, the cold-first join); with WW_HOT_BEFORE_COLD behind the x push, which the peer's own early cold uploads slow (push end 1.62 -> 2.84 ms, NAB2). Built (default off): WW_COLD_AFTER_X (runtime, exact) and WW_PROMPT_OWNER_SHARE (boot-only, quality-gated, moves WW_BALANCE_PLAN replicas towards an owner row share). Estimates: -14 to -22 and -11 to -20 ms per chunk on the measured layers. GPU bracket pending.
-link: ../../benchmarks/harness/plans/collect-wait.md
+<!-- status: measured
+conclusion: Measured 2026-12-19 (session collect-wait, white-whale:60f07d5, every arm on the four round-2 flags). WW_PROMPT_OWNER_SHARE=0.53 (+ WW_BALANCE_PLAN owner-share-1214.json): cold TTFT -4.0 / -2.6 % at 60k and -3.3 / -3.1 % at 196k against both controls, owner row share 0.469 -> 0.559, GSM8K / HumanEval per item identical to N2 and the control: kept, candidate for promotion (505k, warm decode guard and planning pending). 0.56: -1.8 to -3.8 %. WW_COLD_AFTER_X=1: exact (hashes, planning 61da3309f2d4) but -0.6 to -2.0 %, inside the noise: not shown, default off.
+link: ../../benchmarks/reports/collect-wait-20261219.md
 -->
 # Collect wait: the owner GPU waits for the peer's expert collect (2026-12-19)
+
+> **GPU result (2026-12-19, [session report](../../benchmarks/reports/collect-wait-20261219.md)):**
+> `WW_PROMPT_OWNER_SHARE=0.53` is kept as a candidate for promotion (−2.6 to −4.0 % cold TTFT against both controls,
+> quality per item identical). `WW_COLD_AFTER_X=1` is exact but inside the noise: not shown. Sections 5–6 below are
+> the pre-measurement design; the share's estimate was low.
 
 Design study and CPU build for whoever works on cold-prefill TTFT against vLLM (cmp-1214: 60k / 196k / 505k
 4.57 / 14.71 / 39.59 s against 3.88 / 12.89 / 36.06 s, [BENCHMARKS.md](../../BENCHMARKS.md)). Scope: the end of a

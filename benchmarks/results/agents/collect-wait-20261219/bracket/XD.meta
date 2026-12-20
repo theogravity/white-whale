@@ -1,0 +1,19 @@
+label=XD image=white-whale:60f07d5 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_COLD_AFTER_X=1] plan=1 quality=0 start=2026-12-19T20:32:20-08:00
+power_cap=225000000 xid_before=0
+1, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-19T20:33:39-08:00 xid=0
+engine WW_PROMPT_SYNC_DIET=[1] want=[1]
+engine WW_PROMPT_FUSE_CHAIN=[1] want=[1]
+engine WW_ROUTE_READ_SM=[1] want=[1]
+engine WW_HOT_BEFORE_COLD=[1] want=[1]
+engine WW_COLD_AFTER_X=[1] want=[1]
+boot share=[] line=no plan=[] line=no
+engine WW_WOB_SLICES=[4] production=[4]
+engine WW_COLLECT_SLICES=[4] production=[4]
+engine WW_ENGRAM_RETURN_SLICES=[] production=[]
+prompts_start 2026-12-19T20:33:41-08:00
+prompts_end 2026-12-19T20:34:16-08:00
+plan_start 2026-12-19T20:34:16-08:00
+plan_end 2026-12-19T20:40:38-08:00
+done 2026-12-19T20:40:46-08:00 xid_after=0

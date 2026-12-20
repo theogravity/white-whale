@@ -1,0 +1,24 @@
+label=XS56 image=white-whale:60f07d5 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_PROMPT_OWNER_SHARE=0.56 WW_BALANCE_PLAN=/plans/owner-share-1214.json] plan=0 quality=1 start=2026-12-19T20:49:33-08:00
+power_cap=225000000 xid_before=0
+1, 2872 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-19T20:50:57-08:00 xid=0
+engine WW_PROMPT_SYNC_DIET=[1] want=[1]
+engine WW_PROMPT_FUSE_CHAIN=[1] want=[1]
+engine WW_ROUTE_READ_SM=[1] want=[1]
+engine WW_HOT_BEFORE_COLD=[1] want=[1]
+engine WW_COLD_AFTER_X=[] want=[]
+boot share=[0.56] line=yes plan=[/plans/owner-share-1214.json] line=yes
+balance plan: 193 hot experts replicated on their second device and pinned (2.4 GiB in total); 0 cold-plan experts of the plan skipped
+engine WW_WOB_SLICES=[4] production=[4]
+engine WW_COLLECT_SLICES=[4] production=[4]
+engine WW_ENGRAM_RETURN_SLICES=[] production=[]
+prompts_start 2026-12-19T20:50:59-08:00
+prompts_end 2026-12-19T20:51:34-08:00
+quality_start 2026-12-19T20:51:34-08:00
+quality_rc=0 --- GSM8K-200 + HumanEval-164 (greedy, thinking off, sandboxed): DeepSeek V4.1 Flash GSM8K first 200: 198/200 = 99.0%  (truncated 0, errors 0, 92s) DeepSeek V4.1 Flash HumanEval 164: 161/164 = 98.2%  (truncated 0, errors 0, 67s) 
+qneedles_100k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"} 
+qneedles_400k={"kind": "summary", "words": 127000, "hits": 5, "of": 5, "think_style": "none"} 
+qneedles_100k-2k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"} 
+quality_end 2026-12-19T20:58:02-08:00
+done 2026-12-19T20:58:11-08:00 xid_after=0

@@ -1,0 +1,17 @@
+2026-12-19T20:30:05-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-collect/benchmarks/results/agents/collect-wait-20261219/bracket/production-stopped
+2026-12-19T20:32:20-08:00 arm.sh 1414306: end of run (exit 0): nested under 1412891, which applies the restore rule at its end
+2026-12-19T20:40:47-08:00 arm.sh 1432293: end of run (exit 0): nested under 1412891, which applies the restore rule at its end
+2026-12-19T20:49:33-08:00 arm.sh 1591834: end of run (exit 0): nested under 1412891, which applies the restore rule at its end
+2026-12-19T20:58:11-08:00 arm.sh 1718113: end of run (exit 0): nested under 1412891, which applies the restore rule at its end
+2026-12-19T21:06:53-08:00 arm.sh 1809601: end of run (exit 0): nested under 1412891, which applies the restore rule at its end
+2026-12-19T21:06:53-08:00 session.sh 1412891: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-19T21:06:53-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-19T21:08:15-08:00 session.sh 1412891: restore outcome: production running
+2026-12-19T21:08:15-08:00 session.sh 1412891: post-check production: up

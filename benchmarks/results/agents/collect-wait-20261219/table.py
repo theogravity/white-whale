@@ -154,8 +154,9 @@ def quality(out, label, ref_label=None):
     needles = {}
     for nd in ("100k", "400k", "100k-2k"):
         try:
-            needles[nd] = next((json.loads(line).get("summary") for line in
-                                open(os.path.join(out, f"{label}-qneedles-{nd}.jsonl")) if '"summary"' in line), None)
+            needles[nd] = next((f"{d.get('hits')}/{d.get('of')}" for d in
+                                (json.loads(line) for line in open(os.path.join(out, f"{label}-qneedles-{nd}.jsonl"))
+                                 if line.startswith("{")) if d.get("kind") == "summary"), None)
         except (OSError, ValueError):
             pass
     res["needles"] = needles

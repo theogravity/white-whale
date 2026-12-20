@@ -17,6 +17,7 @@ Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). No
 - **Prefill round 2: combined bracket pending (added 2026-12-19, [plan](harness/plans/prefill-round2-combo.md)).** Branch `candidate/prefill-round2` merges the sync-diet, owner-chain-fusion and owner-window branches (image `white-whale:d457236`, with the review's fusion recovery fix; not run). Timed arms C1 / XA (all four flags) / XB (sync diet + fusion) / C2 / XR / XH / C3, traced planning boots per configuration and a warm c1 check; it settles the items below (fusion's 505k sample and planning recoveries, the owner-window per-lever verdicts).
 - **Prompt sync diet: promotion pending (added 2026-12-17, [session prompt-sync-diet](reports/prompt-sync-diet-20261217.md)).** `WW_PROMPT_SYNC_DIET=1` (branch `experiment/prompt-sync-diet`, image `white-whale:9c20bcd`) is bit-identical and −3 to −8 % cold TTFT at 60k / 196k / 505k against both controls, decode flat; promotion with owner-chain-fusion is the coordinator's call. Open: the router read-back now carries the idle (531 ms of waits per chunk); the lanes session's lazy drain was slower because of allocator churn, which the diet removes: re-measure it on top. Unmeasured: a warm decode check of lever E.
 - **Owner chain fusion: second 505k sample (added 2026-12-17, [session owner-chain-fusion](reports/owner-chain-fusion-20261217.md)).** `WW_PROMPT_FUSE_CHAIN` (built, runtime, default off) is bit-identical and −2.7 / −1.9 % at cold 60k / 196k; its one 505k sample was +5.0 % (40.80 vs 38.85 s). Run the planned X3 / C5 505k pair (plan addendum) before promoting; then a decode check.
+- **Prompt owner share: promotion pending (added 2026-12-19, [session collect-wait](reports/collect-wait-20261219.md)).** `WW_PROMPT_OWNER_SHARE=0.53` with `WW_BALANCE_PLAN=/plans/owner-share-1214.json` (branch `experiment/collect-wait`, image `white-whale:60f07d5`): cold TTFT −2.6 to −4.0 % against both controls, quality per item identical. Before promotion: a 505k pair, a warm decode guard (C1 404k, C6; the replicas take ~1.2 GiB per GPU from the expert cache), a planning run; the prefix-tier key changes once. Also: the placement overshoots (0.53 → 0.559), so try a target-aware stop or 0.50; `WW_COLD_AFTER_X` (exact, not shown alone) re-measured on top of the share.
 - **Owner-window levers: per-lever cold bracket pending (added 2026-12-17, [session owner-window-critical-path](reports/owner-window-critical-path-20261217.md)).** `WW_ROUTE_READ_SM=1` and `WW_HOT_BEFORE_COLD=1` together: layer end −2.0 ms, one cold 196k −3.3 %. Run on `white-whale:88a04fd` from the branch worktree: `WW_ENV_FILE=$HOME/llm/models/.env WW_PROD_REPO=/home/theo/llm/white-whale WW_IMAGE=white-whale:88a04fd WW_BENCH_OUT=$R/run4 LOCK_WAIT=10800 env -u SHELLOPTS bash $R/session.sh C3:t XA:t:WW_ROUTE_READ_SM=1 C4:t XB:t:WW_HOT_BEFORE_COLD=1 C5:t XAB:t:WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,BIG=1,PLAN=1,VERIFY=1 C6:t:BIG=1` (`R=benchmarks/results/agents/owner-window-critical-path-20261217`). Also open: what holds the peer's hot group 1.8 ms after its issue under the levers.
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
@@ -2045,6 +2046,21 @@ CPU cap 225 W, stock GPU clocks; Xid 0 → 0.
 - **Pending:** the per-lever cold bracket (paused by the user before it ran).
 
 [Report](reports/owner-window-critical-path-20261217.md) · [Raw](results/agents/owner-window-critical-path-20261217/) · [Plan](harness/plans/owner-window-critical-path.md) · [Note](../docs/notes/owner-window-critical-path-2026-12-17.md)
+
+**Session collect-wait: cold uploads after the x push, and the prompt owner share (2026-12-19 20:30 – 21:08 PST).**
+Branch `experiment/collect-wait`, image `white-whale:60f07d5`, one cold boot per arm, every arm on the four round-2
+flags (production's configuration). CPU cap 225 W, stock GPU clocks. Xid 0 → 0.
+
+- **Cold TTFT, mean of two seeds (60k / 196k):** C1 4.19 / 12.96, XD 4.10 / 12.86, **XS53 4.02 / 12.54**, XS56
+  4.03 / 12.71, C2 4.13 / 12.94 s; control spread 1.4 / 0.2 %.
+- **`WW_COLD_AFTER_X=1` (exact):** hashes and planning `61da3309f2d4` equal; −2.0 / −0.6 % (60k), −0.7 / −0.6 % (196k)
+  against C1 / C2: not shown (inside the noise). Code kept, default off.
+- **`WW_PROMPT_OWNER_SHARE=0.53` (quality-gated):** −4.0 / −2.6 % (60k), −3.3 / −3.1 % (196k); owner row share 0.469 →
+  0.559; GSM8K 198 / 200, HumanEval 161 / 164 per item identical to N2 and C2, needles equal or better; content hashes
+  even equal. **Kept, candidate for promotion** (open item). 0.56: −3.8 / −2.4 %, −1.9 / −1.8 %, quality identical.
+- **VRAM floor** in the timed prompts 396–1,100 MiB on every arm, controls included; no failed allocation.
+
+[Report](reports/collect-wait-20261219.md) · [Raw](results/agents/collect-wait-20261219/) · [Plan](harness/plans/collect-wait.md) · [Note](../docs/notes/collect-wait-2026-12-19.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 
