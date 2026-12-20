@@ -8,7 +8,7 @@ Design, mechanisms and estimates: [collect-wait note](../../../docs/notes/collec
 | `WW_COLD_AFTER_X=1`: cold uploads wait for the x push to land (both GPUs) | runtime | −14 to −22 ms per 900 ms chunk (1.5–2.4 %) | exact: hash-gated |
 | `WW_PROMPT_OWNER_SHARE=0.53` / `0.56` with `WW_BALANCE_PLAN=/plans/owner-share-1214.json` | boot-only | −11 to −20 ms per chunk (1.2–2.2 %) at the better share | not bit-identical: quality-gated |
 
-- **Image:** `white-whale:<sha>` of this branch (section 4 names the built tag), `LATEST` not set. It bundles
+- **Image:** `white-whale:60f07d5` (`sha256:439439d42eef`), built from `60f07d5` of this branch, `LATEST` not set. It bundles
   `plans/owner-share-1214.json` at `/plans`.
 - **Base of every arm:** the round-2 candidate's four levers, `WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1
   WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1` (`BASE_LEVERS` in `session.sh`). `WW_COLD_AFTER_X` pays off only with
@@ -79,7 +79,7 @@ production checkout's env file (its `WW_ENV_FILE` line), stops production and re
 ```bash
 cd /home/theo/src/ww-collect
 R=benchmarks/results/agents/collect-wait-20261219
-WW_IMAGE=white-whale:<sha> nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
+WW_IMAGE=white-whale:60f07d5 nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &
 ```
 
 - No arguments run section 1's order; single steps run as `session.sh C1 'XD:WW_COLD_AFTER_X=1,PLAN=1'`.
