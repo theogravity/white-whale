@@ -3797,6 +3797,11 @@ pub(crate) fn forward_group(
         if let Some((q_home, q_peer)) =
             rt.linear_dev_split(&format!("{prefix}.wq_b.weight"), &qr, batch, q_bf16())?
         {
+            // Tests only (`WW_Q_EPILOGUE_BF16` identity): both halves of the query projection.
+            crate::prompt_fuse::probe(rt, || format!("wq_b {layer} home"), &q_home)?;
+            crate::prompt_fuse::probe_raw(q_peer.device(), rt.device, q_peer.as_ptr().cast(), q_peer.len() * 4, || {
+                format!("wq_b {layer} peer")
+            })?;
             crate::runtime::phase::count(crate::runtime::phase::HEAD_PARALLEL_LAYERS);
             return forward_head_parallel(
                 rt,

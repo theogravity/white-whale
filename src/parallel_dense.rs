@@ -141,6 +141,51 @@ unsafe extern "C" {
     ) -> i32;
     fn ds_tp_drain_pair(link: *mut c_void);
     fn cudaGetErrorString(code: i32) -> *const c_char;
+    // `WW_ENGRAM_EARLY` (native/parallel_dense.cu, docs/notes/prompt-small-levers-2026-12-20.md §3).
+    fn ds_tp_early_input(
+        link: *mut c_void,
+        records: *const u8,
+        packed: *mut u8,
+        record_rows: i32,
+        home_wire: *mut c_void,
+        peer_wire: *mut c_void,
+        wire_elems: usize,
+    ) -> i32;
+    fn ds_tp_early_peer(
+        link: *mut c_void,
+        peer_ctx: *mut c_void,
+        w_peer: *const c_void,
+        peer_wire: *mut c_void,
+        landing: *mut c_void,
+        rows: i32,
+        cols: i32,
+        batch: i32,
+        bounds: *const i32,
+        slices: i32,
+    ) -> i32;
+    fn ds_tp_early_owner(
+        link: *mut c_void,
+        home_ctx: *mut c_void,
+        w_home: *const c_void,
+        home_wire: *const c_void,
+        parts: *mut f32,
+        rows: i32,
+        cols: i32,
+        batch: i32,
+        round_output: i32,
+    ) -> i32;
+    fn ds_tp_early_land(
+        link: *mut c_void,
+        k: i32,
+        parts: *const f32,
+        landing: *const c_void,
+        out: *mut f32,
+        rows: i32,
+        batch: i32,
+        t0: i32,
+        t1: i32,
+    ) -> i32;
+    fn ds_tp_early_release(link: *mut c_void, last: i32) -> i32;
 }
 
 /// The staging shared by `ParallelDense::project` and `project_sliced`.
@@ -390,6 +435,12 @@ impl Drop for Link {
     }
 }
 
+/// `WW_ENGRAM_EARLY`: error unwind of an early issue that was not finished (src/engram_early.rs): nothing queued
+/// on either device of the link may outlive its buffers.
+pub(super) fn drain_raw(raw: *mut c_void) {
+    unsafe { ds_tp_drain_pair(raw) };
+}
+
 pub(super) struct ParallelDense([Link; 2]);
 impl ParallelDense {
     /// Grow the link's staging for one call and prepare the dense contexts'
@@ -517,6 +568,111 @@ impl ParallelDense {
             }
             landed
         })();
+        checked(unsafe { ds_set_device(w.device) })?;
+        result
+    }
+
+    // ---- `WW_ENGRAM_EARLY` (docs/notes/prompt-small-levers-2026-12-20.md §3) ----
+
+    /// The link whose owner is `device`: its native handle and whether it sends the BF16 wire.
+    pub(super) fn early_link(&self, device: i32) -> Option<(*mut c_void, bool)> {
+        self.0.iter().find(|l| l.home_parts.device == device).map(|l| (l.raw, l.packed_wire))
+    }
+
+    /// Layer L-1 start: upload and unpack the records on the link's early stream and send the BF16 wire to the
+    /// peer (`ds_tp_early_input`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn early_input(
+        &mut self,
+        owner: i32,
+        records: *const u8,
+        packed: *mut u8,
+        record_rows: usize,
+        home_wire: *mut c_void,
+        peer_wire: *mut c_void,
+        wire_elems: usize,
+    ) -> Result<()> {
+        let (raw, _) = self.early_link(owner).context("invalid tensor parallel owner")?;
+        let status = unsafe {
+            ds_tp_early_input(raw, records, packed, record_rows.try_into()?, home_wire, peer_wire, wire_elems)
+        };
+        checked(unsafe { ds_set_device(owner) })?;
+        if status == -2 {
+            let text = unsafe { std::ffi::CStr::from_ptr(super::dense_error()) }.to_string_lossy().into_owned();
+            bail!("early Engram records upload: {text}");
+        }
+        cuda(status)
+    }
+
+    /// Layer L-1 FFN start: the peer's half from its BF16 wire, returned in slices into `landing`
+    /// (`ds_tp_early_peer`). Prepares the peer context's dense scratch as `stage` does.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn early_peer(
+        &mut self,
+        cache: &mut MoeCache,
+        w: &Matrix,
+        peer_ctx: *mut c_void,
+        peer_wire: *mut c_void,
+        landing: *mut c_void,
+        batch: usize,
+        bounds: &[i32],
+    ) -> Result<()> {
+        let peer = w.peer.as_ref().context("missing peer weight")?;
+        let slices = bounds.len().checked_sub(1).filter(|&n| (1..=8).contains(&n)).context("invalid TP return slices")?;
+        let (raw, _) = self.early_link(w.device).context("invalid tensor parallel owner")?;
+        let (rows, cols, batch): (i32, i32, i32) = (w.rows.try_into()?, w.cols.try_into()?, batch.try_into()?);
+        let shape = DenseShape { rows: rows / 2, cols, batch, groups: 1, mode: w.mode, full_rows: rows, prefill: true, lt_only: false };
+        prepare_dense_scratch(cache, peer_ctx, peer.device, shape, "tp")?;
+        let status = unsafe {
+            ds_tp_early_peer(raw, peer_ctx, peer.ptr, peer_wire, landing, rows, cols, batch, bounds.as_ptr(), slices as i32)
+        };
+        checked(unsafe { ds_set_device(w.device) })?;
+        cuda(status)
+    }
+
+    /// Layer L: the owner's half from its BF16 wire into the link's `home_parts`, then slice by slice the landing
+    /// interleaved into `y` and `consume(k, t0, t1)` queued. On an error after the enqueue both devices are
+    /// drained. At the end the peer's legacy stream waits for the last landing (the pooled buffers' fence).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn early_finish(
+        &mut self,
+        cache: &mut MoeCache,
+        w: &Matrix,
+        home_ctx: *mut c_void,
+        home_wire: *const c_void,
+        landing: *const c_void,
+        y: *mut f32,
+        batch: usize,
+        bounds: &[i32],
+        mut consume: impl FnMut(usize, usize, usize) -> Result<()>,
+    ) -> Result<()> {
+        let slices = bounds.len().checked_sub(1).filter(|&n| (1..=8).contains(&n)).context("invalid TP return slices")?;
+        let link = self
+            .0
+            .iter_mut()
+            .find(|l| l.home_parts.device == w.device)
+            .context("invalid tensor parallel owner")?;
+        let raw = link.raw;
+        let (rows, cols, batch_i): (i32, i32, i32) = (w.rows.try_into()?, w.cols.try_into()?, batch.try_into()?);
+        let n_output = batch.checked_mul(w.rows).context("TP output overflow")?;
+        link.home_parts.grow(n_output, cache)?;
+        let shape = DenseShape { rows: rows / 2, cols, batch: batch_i, groups: 1, mode: w.mode, full_rows: rows, prefill: true, lt_only: false };
+        prepare_dense_scratch(cache, home_ctx, w.device, shape, "tp")?;
+        let parts = link.home_parts.ptr;
+        let result = (|| {
+            cuda(unsafe {
+                ds_tp_early_owner(raw, home_ctx, w.ptr, home_wire, parts, rows, cols, batch_i, w.round_output.into())
+            })?;
+            for k in 0..slices {
+                let (t0, t1) = (bounds[k], bounds[k + 1]);
+                cuda(unsafe { ds_tp_early_land(raw, k as i32, parts, landing, y, rows, batch_i, t0, t1) })?;
+                consume(k, t0 as usize, t1 as usize)?;
+            }
+            cuda(unsafe { ds_tp_early_release(raw, slices as i32 - 1) })
+        })();
+        if result.is_err() {
+            unsafe { ds_tp_drain_pair(raw) };
+        }
         checked(unsafe { ds_set_device(w.device) })?;
         result
     }

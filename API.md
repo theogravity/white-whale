@@ -387,6 +387,16 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `attn_layers` | u64 | C | Attention boundaries that ran the deferred BF16 finish slices with the expand |
 | `attn_declined` | u64 | C | Attention boundaries armed but finished in the collect (no sliced FP16 collect) |
 
+**`prompt_small_levers`** (object; present once `WW_Q_EPILOGUE_BF16` or `WW_ENGRAM_EARLY` was in effect;
+[CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/prompt-small-levers-2026-12-20.md)):
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `q_epilogue_direct`, `q_epilogue_declined` | u64 | C | `wq_b` prompt GEMMs (one per GPU per call) that wrote BF16 from the epilogue; those with the flag on that kept the FP32 result and conversion |
+| `engram_early_staged`, `engram_early_peer`, `engram_early_finished` | u64 | C | Engram layers whose projection was issued a layer early; of them, peer halves issued at the FFN entry; finished at the Engram layer |
+| `engram_early_not_ready` | u64 | C | Layer-1 rows not gathered at layer 0 (today's path at layer 1, the host does not wait) |
+| `engram_early_declined` | u64 | C | Engram layers with the flag on that were not eligible (today's path) |
+
 **`route_read_sm*`, `hot_before_cold_groups`, `x_push_early*`** (top level; present while `WW_ROUTE_READ_SM`,
 `WW_HOT_BEFORE_COLD` or `WW_X_PUSH_EARLY` is on, or once one ran; [CONFIGURATION.md](CONFIGURATION.md),
 [owner-window note](docs/notes/owner-window-critical-path-2026-12-17.md),

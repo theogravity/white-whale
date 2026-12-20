@@ -1360,6 +1360,10 @@ struct Metrics {
     /// (docs/notes/owner-chain-fusion-2026-12-17.md).
     #[serde(skip_serializing_if = "Option::is_none")]
     prompt_fuse_chain: Option<crate::prompt_fuse::Stats>,
+    /// `prompt_small_levers` (object); present once `WW_Q_EPILOGUE_BF16` or `WW_ENGRAM_EARLY` was in effect
+    /// (docs/notes/prompt-small-levers-2026-12-20.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_small_levers: Option<crate::prompt_levers::Stats>,
     /// `prompt_hc_side_tails`, `prefix_store_*`, `engram_return_*` (top
     /// level); present only when `WW_PROMPT_PEER_WORK`,
     /// `WW_PREFIX_STORE_ASYNC` or `WW_ENGRAM_RETURN_SLICED` is on
@@ -1584,6 +1588,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.prompt_sync_diet = crate::sync_diet::stats();
     sample.defer_decoder = crate::defer_decoder::stats();
     sample.prompt_fuse_chain = crate::prompt_fuse::stats();
+    sample.prompt_small_levers = crate::prompt_levers::stats();
     sample.prompt_rebalance = crate::prompt_rebalance::stats();
     sample.owner_window = crate::owner_window::stats();
     sample.request_errors = request_errors::stats();

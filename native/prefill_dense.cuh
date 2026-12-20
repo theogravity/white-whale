@@ -2,6 +2,7 @@
 #pragma once
 #include <cublasLt.h>
 #include "stream.cuh"
+#include <atomic>
 #include <map>
 #include <tuple>
 
@@ -87,6 +88,10 @@ __global__ void scatter_result(const float *parts, float *output, size_t count,
 struct Plan {
     cublasLtMatmulDesc_t op = nullptr;
     cublasLtMatrixLayout_t a = nullptr, b = nullptr, c = nullptr;
+    // `WW_Q_EPILOGUE_BF16` (docs/notes/prompt-small-levers-2026-12-20.md §2): the BF16 D layout of the same
+    // shape and the verdict of cublasLtMatmulAlgoCheck for `algorithm` on it (0 unchecked, 1 usable, 2 refused).
+    cublasLtMatrixLayout_t c16 = nullptr;
+    int direct_b16 = 0;
     cublasLtMatmulAlgo_t algorithm{};
     bool initialized = false;
     ~Plan() {
@@ -94,8 +99,13 @@ struct Plan {
         if (a) cublasLtMatrixLayoutDestroy(a);
         if (b) cublasLtMatrixLayoutDestroy(b);
         if (c) cublasLtMatrixLayoutDestroy(c);
+        if (c16) cublasLtMatrixLayoutDestroy(c16);
     }
 };
+
+// `WW_Q_EPILOGUE_BF16` counters (/metrics `prompt_small_levers`): [0] direct BF16 epilogues, [1] declined calls
+// (a padded token count, a grouped call, or the plan's algorithm refused on a BF16 D).
+inline std::atomic<unsigned long long> q_epilogue_counters[2];
 
 struct Executor {
     Buffer scratch;
@@ -106,6 +116,9 @@ struct Executor {
     // executor. The quantized copy is reused when the shape and the scratch
     // allocation still match; otherwise it is quantized as usual.
     bool reuse_next = false;
+    // One-shot (`ds_dense_y_direct_once`, `WW_Q_EPILOGUE_BF16`): a BF16-output call writes D in BF16 from the
+    // cuBLASLt epilogue with the FP32 plan's algorithm instead of FP32 + `scatter_result_b16`.
+    bool y_direct_next = false;
     const void *last_input = nullptr;
     const void *last_scratch = nullptr;
     int last_cols = 0, last_tokens = 0;
@@ -125,6 +138,8 @@ struct Executor {
         Workspace work(group_rows,cols,tokens);
         const bool want_reuse = reuse_next;
         reuse_next = false;
+        const bool want_direct = y_direct_next && out_b16;
+        y_direct_next = false;
         const void *old_ptr = scratch.ptr;
         const size_t old_cap = scratch.cap;
         if (scratch.resize(work.bytes)) { last_valid = false; return -1; }
@@ -177,6 +192,22 @@ struct Executor {
         }
         BLAS(cublasLtMatmulDescSetAttribute(p.op,CUBLASLT_MATMUL_DESC_A_SCALE_POINTER,&sa,sizeof(sa)));
         BLAS(cublasLtMatmulDescSetAttribute(p.op,CUBLASLT_MATMUL_DESC_B_SCALE_POINTER,&sb,sizeof(sb)));
+        // Direct BF16 D: one group whose rows are the whole output row (count == 1), no padded tokens (D has
+        // `padded` columns and the output only `tokens` rows), and the FP32 plan's own algorithm accepted on the
+        // BF16 layout: the same kernel configuration, so the same FP32 accumulation; the epilogue rounds it to
+        // BF16 (round-to-nearest-even, as `__float2bfloat16_rn`). The heuristic is never asked for a BF16 D: it may
+        // choose another algorithm. Identity: benchmarks/micro/qb16-epilogue-probe-20261220.cu.
+        bool direct = false;
+        if (want_direct) {
+            if (count == 1 && tokens == padded && p.direct_b16 == 0) {
+                if (!p.c16) BLAS(cublasLtMatrixLayoutCreate(&p.c16,CUDA_R_16BF,group_rows,padded,group_rows));
+                cublasLtMatmulHeuristicResult_t check{};
+                const auto st = cublasLtMatmulAlgoCheck(lt,p.op,p.a,p.b,p.c16,p.c16,&p.algorithm,&check);
+                p.direct_b16 = st == CUBLAS_STATUS_SUCCESS && check.workspaceSize <= work.algorithm_bytes ? 1 : 2;
+            }
+            direct = count == 1 && tokens == padded && p.direct_b16 == 1;
+            q_epilogue_counters[direct ? 0 : 1].fetch_add(1, std::memory_order_relaxed);
+        }
         float alpha=1.f,beta=0.f;
         size_t block_elements=size_t(group_rows)*cols;
         const int out_rows = group_rows * count;
@@ -196,6 +227,12 @@ struct Executor {
             // The legacy stream as before, or the issuing prompt lane's stream
             // (`WW_PROMPT_LANES=2`): on the legacy stream every prompt GEMM of
             // a lane would be a device-wide barrier with the other lane.
+            if (direct) {
+                void *d = reinterpret_cast<__nv_bfloat16 *>(out);
+                BLAS(cublasLtMatmul(lt,p.op,&alpha,buf+work.w,p.a,buf+work.x,p.b,&beta,d,p.c16,d,p.c16,
+                                   &p.algorithm,buf+work.blas,work.algorithm_bytes,ds_lane_or_legacy()));
+                continue;
+            }
             BLAS(cublasLtMatmul(lt,p.op,&alpha,buf+work.w,p.a,buf+work.x,p.b,&beta,result,p.c,result,p.c,
                                &p.algorithm,buf+work.blas,work.algorithm_bytes,ds_lane_or_legacy()));
             size_t elements=size_t(tokens)*group_rows;
