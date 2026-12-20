@@ -58,7 +58,7 @@ Seconds; seeds a / b and their mean. Δ against the neighbouring controls.
 - 505k: XA 34.57 s against C2 40.34 s (−14.3 %), one sample each.
 - C3's 196k seed b (15.53 s) is the slowest control prompt of the session; the verdicts below hold against C2 alone.
 - vLLM reference, session cmp-1214 (2026-12-15, not re-run): 3.88 / 12.89 / 36.06 s. XA is +6.4 % at 60k, +0.6 % at
-  196k and −4.1 % at 505k against it ([BENCHMARKS.md, Since the comparison](../../BENCHMARKS.md#since-the-comparison)).
+  196k and −4.1 % at 505k against it ([BENCHMARKS.md, Since the comparison](../../docs/notes/benchmark-history.md#since-the-comparison-cmp-1214)).
 
 ### 2a. Cold prefill rate (addendum, 2026-12-19 21:30 PST)
 
