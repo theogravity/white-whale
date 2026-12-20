@@ -1,0 +1,9 @@
+exp1_start                         median   4.195 mean   4.583 p10   3.074 p90   7.201 n=179
+peer_moe_end(reduce start)         median  16.608 mean  16.840 p10  13.464 p90  19.396 n=179
+peer_moe_busy                      median  10.548 mean  10.564 p10   6.861 p90  14.462 n=179
+peer_upload_link_busy              median   3.252 mean   3.525 p10   2.321 p90   5.105 n=179
+peer_inbound_idle_t0..moe_end      median  11.154 mean  11.695 p10   8.223 p90  14.924 n=179
+gpu0_moe_end(last scatter)         median  14.787 mean  14.825 p10  11.635 p90  18.619 n=179
+gpu0_upload_busy t0..end           median   3.959 mean   4.060 p10   2.090 p90   6.737 n=179
+gpu0 busy t0..end                  median  10.865 mean  11.066 p10   8.012 p90  13.188 n=179
+finish_peer4 end                   median  20.222 mean  20.300 p10  17.541 p90  22.411 n=179

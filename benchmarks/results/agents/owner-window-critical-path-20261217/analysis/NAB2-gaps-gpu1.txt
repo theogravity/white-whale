@@ -1,0 +1,6 @@
+device 1: span 8085 ms, idle gaps >20us total 3495 ms
+  1260.2 ms   179x  avg 7.040  after pack_bf16                      before recipe_rows
+  1037.1 ms   174x  avg 5.960  after reduce_rows_h                  before unpack_bf16
+   162.2 ms    18x  avg 9.013  after pack_bf16                      before unpack_bf16
+   139.1 ms     9x  avg 15.458  after reduce_rows_h                  before hc_proj_parts
+   129.4 ms   732x  avg 0.177  after pack_bf16                      before unpack_cols

@@ -1,0 +1,35 @@
+2026-12-17T18:19:35-08:00 session.sh 491215: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 435053 (bash), pid 490403 (bash), pid 490404 (bash), pid 490807 (bash), pid 490872 (bash), pid 490933 (?), pid 491113 (?)
+2026-12-17T18:19:54-08:00 session.sh 495181: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 435053 (bash), pid 490403 (bash), pid 490404 (bash), pid 493709 (bash), pid 493762 (bash), pid 494508 (cargo), pid 494608 (white_whale-e2b), pid 495062 (sleep), pid 495150 (sleep)
+2026-12-17T18:22:55-08:00 session.sh 520568: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 490020 (bash), pid 517107 (bash), pid 517108 (bash), pid 517116 (bash), pid 517117 (bash), pid 517118 (python3), pid 517147 (bash), pid 517374 (cargo), pid 518066 (rustc), pid 518069 (rustc), pid 520277 (sleep), pid 520567 (sleep)
+2026-12-17T18:25:55-08:00 session.sh 549451: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 490020 (bash), pid 546075 (python3)
+2026-12-17T18:28:55-08:00 session.sh 575141: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 556863 (bash), pid 556864 (bash), pid 566886 (bash), pid 566915 (bash), pid 567624 (cargo), pid 567694 (white_whale-e2b), pid 575015 (sleep), pid 575383 (sleep)
+2026-12-17T18:31:55-08:00 session.sh 601674: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 598241 (bash), pid 601450 (sleep)
+2026-12-17T18:34:55-08:00 session.sh 626243: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 598241 (bash), pid 621062 (python3)
+2026-12-17T18:37:55-08:00 session.sh 647747: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 598241 (bash), pid 621062 (python3)
+2026-12-17T18:40:55-08:00 session.sh 670376: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 667291 (bash), pid 669931 (sleep)
+2026-12-17T18:43:56-08:00 session.sh 695862: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 535929 (bash), pid 691251 (bash), pid 695736 (sleep)
+2026-12-17T18:46:56-08:00 session.sh 746343: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 740532 (bash), pid 740533 (bash), pid 740541 (bash), pid 740542 (bash), pid 740543 (python3), pid 740572 (bash), pid 740795 (cargo), pid 741472 (rustc), pid 746271 (sleep), pid 746275 (sleep)
+2026-12-17T18:49:56-08:00 session.sh 772346: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 763667 (bash), pid 771782 (sleep)
+2026-12-17T18:52:56-08:00 session.sh 798536: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 782117 (bash), pid 796573 (python3)
+2026-12-17T18:55:56-08:00 session.sh 821219: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 782117 (bash), pid 804404 (python3)
+2026-12-17T18:58:56-08:00 session.sh 842861: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 782117 (bash), pid 804404 (python3)
+2026-12-17T19:01:56-08:00 session.sh 867149: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 850522 (bash), pid 865157 (python3)
+2026-12-17T19:04:56-08:00 session.sh 889374: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 850522 (bash), pid 867761 (python3)
+2026-12-17T19:07:57-08:00 session.sh 910958: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 850522 (bash), pid 867761 (python3)
+2026-12-17T19:10:57-08:00 session.sh 935882: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 576408 (bash), pid 929063 (bash), pid 935448 (sleep)
+2026-12-17T19:37:08-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-owner-window/benchmarks/results/agents/owner-window-critical-path-20261217/run2/production-stopped
+2026-12-17T19:39:00-08:00 arm.sh 1180615: end of run (exit 0): nested under 959386, which applies the restore rule at its end
+2026-12-17T19:41:09-08:00 arm.sh 1195681: end of run (exit 0): nested under 959386, which applies the restore rule at its end
+2026-12-17T19:50:11-08:00 arm.sh 1213709: end of run (exit 0): nested under 959386, which applies the restore rule at its end
+2026-12-17T19:52:19-08:00 arm.sh 1282478: end of run (exit 0): nested under 959386, which applies the restore rule at its end
+2026-12-17T19:52:19-08:00 session.sh 959386: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-17T19:52:19-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T19:53:35-08:00 session.sh 959386: restore outcome: production running
+2026-12-17T19:53:36-08:00 session.sh 959386: post-check production: up

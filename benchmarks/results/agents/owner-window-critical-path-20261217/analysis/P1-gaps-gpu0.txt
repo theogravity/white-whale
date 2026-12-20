@@ -1,0 +1,26 @@
+device 0: span 8088 ms, idle gaps >20us total 2545 ms
+   540.4 ms   118x  avg 4.579  after recipe_scatter                 before finish_peer
+   300.3 ms   179x  avg 1.678  after route_topk_kernel              before unpack_weight
+   203.5 ms   100x  avg 2.035  after scatter_result                 before recipe_rows
+   176.6 ms   179x  avg 0.987  after scatter_result_b16             before transform_heads
+   146.1 ms   179x  avg 0.816  after scatter_result                 before interleave
+   139.2 ms   377x  avg 0.369  after finish_peer                    before finish_peer
+   114.5 ms     8x  avg 14.308  after expand                         before gather_embed
+    99.8 ms   161x  avg 0.620  after flash_compressed_pages         before rot_cast_q
+    99.8 ms   179x  avg 0.558  after pack_bf16                      before unpack_cols
+    90.2 ms   240x  avg 0.376  after recipe_scatter                 before recipe_rows
+    88.2 ms    18x  avg 4.899  after scatter_result                 before interleave_range
+    65.7 ms    27x  avg 2.434  after ib_rfinish                     before flash_window_pages
+    64.8 ms   179x  avg 0.362  after scatter_result                 before pack_bf16
+    57.8 ms    18x  avg 3.213  after expand                         before unpack
+    56.9 ms   537x  avg 0.106  after scatter_result                 before unpack_cols
+    54.6 ms   788x  avg 0.069  after dof_gemm_kernel                before k_d_out
+    48.5 ms    16x  avg 3.029  after mix_update                     before f32_to_half_kernel
+    33.6 ms     1x  avg 33.632  after mx_sum                         before gather_embed
+    32.9 ms    54x  avg 0.609  after apply                          before interleave_range
+    28.3 ms    20x  avg 1.413  after mx_sum                         before recipe_rows
+    16.9 ms     7x  avg 2.414  after finish_peer                    before expand_prepare_v2
+    16.0 ms    20x  avg 0.802  after mx_sum                         before prepare
+    14.7 ms     6x  avg 2.450  after shared_swiglu                  before unpack_weight
+    13.4 ms     1x  avg 13.441  after expand                         before prepare
+     7.2 ms     3x  avg 2.396  after interleave                     before expand_prepare_v2

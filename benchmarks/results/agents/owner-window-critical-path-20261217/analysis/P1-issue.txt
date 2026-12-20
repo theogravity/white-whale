@@ -1,0 +1,13 @@
+push_end                     median   1.618 p10   1.569 p90   1.775 n=160
+peer first upload start      median   2.947 p10   2.758 p90   6.806 n=160
+peer first upload API        median   2.928 p10   2.742 p90   6.780 n=160
+gpu0 first upload start      median   2.639 p10   2.472 p90   7.140 n=160
+gpu0 first upload API        median   2.627 p10   2.461 p90   6.491 n=160
+peer first expert kernel     median   4.213 p10   3.098 p90   7.452 n=160
+peer first expert API        median   2.996 p10   2.806 p90   6.783 n=160
+peer hot kernel              median   4.727 p10   3.271 p90   8.134 n=160
+peer hot API                 median   3.122 p10   2.896 p90   6.920 n=160
+gpu0 hot kernel              median   5.166 p10   4.524 p90   9.421 n=160
+gpu0 hot API                 median   2.731 p10   2.564 p90   6.604 n=160
+gpu0 first expert kernel     median   4.870 p10   4.427 p90   9.218 n=160
+gpu0 first expert API        median   2.671 p10   2.508 p90   6.543 n=160

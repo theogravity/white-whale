@@ -1,0 +1,44 @@
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+WOB1 {"set": {"WW_WOB_SLICES": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+WOB2 {"set": {"WW_WOB_SLICES": "2"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+WOB8 {"set": {"WW_WOB_SLICES": "8"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+COL1 {"set": {"WW_COLLECT_SLICES": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+COL2 {"set": {"WW_COLLECT_SLICES": "2"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+COL8 {"set": {"WW_COLLECT_SLICES": "8"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+ENG1 {"set": {"WW_ENGRAM_RETURN_SLICES": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+ENG8 {"set": {"WW_ENGRAM_RETURN_SLICES": "8"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+A {"set": {"WW_ROUTE_READ_SM": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+B {"set": {"WW_HOT_BEFORE_COLD": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+AB {"set": {"WW_ROUTE_READ_SM": "1", "WW_HOT_BEFORE_COLD": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+AB2 {"set": {"WW_ROUTE_READ_SM": "1", "WW_HOT_BEFORE_COLD": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}
+AV {"set": {"WW_ROUTE_READ_SM": "verify", "WW_HOT_BEFORE_COLD": "1"}}
+{"error":{"message":"no route for POST /admin/flags","type":"not_found_error","param":null,"code":null}}
+{"error":{"message":"no route for POST /admin/flags/reset","type":"not_found_error","param":null,"code":null}}

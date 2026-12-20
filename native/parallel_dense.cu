@@ -1,6 +1,7 @@
 // Coordinate two output-row shards without synchronizing the inference thread.
 // Dense kernels run on each device's legacy default stream. A nonblocking copy
 // stream on the destination of each transfer keeps the other shard runnable.
+#include <atomic>
 #include "env_flag.cuh"
 #include <cuda_runtime.h>
 #include "stream.cuh"
@@ -201,13 +202,19 @@ static bool halves_concurrent() {
   return on;
 }
 // `WW_WOB_SLICES` (1..8): token slices of a concurrent halves call of at
-// least 2048 tokens.
+// least 2048 tokens. `ds_wob_slices_force` (the runtime flag cell, set
+// between scheduler steps) overrides the environment: -1 = environment.
+static std::atomic<int> wob_slices_forced{-1};
 static int halves_slices(int batch) {
   static const int slices_env = [] {
     return ww_env_int("WW_WOB_SLICES", 1, 1, 8);
   }();
-  return batch >= 2048 ? slices_env : 1;
+  const int forced = wob_slices_forced.load(std::memory_order_relaxed);
+  const int n = forced >= 1 && forced <= 8 ? forced : slices_env;
+  return batch >= 2048 ? n : 1;
 }
+extern "C" void ds_wob_slices_force(int v) { wob_slices_forced.store(v); }
+extern "C" int ds_wob_slices(int batch) { return halves_slices(batch); }
 // The largest token count one `ds_project` call of `ds_tp_project_halves`
 // gets for this batch (the slice length when it slices), so the caller
 // grows the dense scratch to exactly what the slices use.

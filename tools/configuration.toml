@@ -780,7 +780,7 @@ default = "1"
 status = "active"
 source = "native/moe.cu"
 doc = "Number of token slices for the peer's FP16 collect; each slice is reduced, copied and finished as it lands."
-note = "Accepted 1..=8 (ww_env_int); other values fail the boot (before 2026-12-13: atoi, clamped to 1..8). Only used with WW_HALF_COLLECT=1 and >= 1024 tokens; see native/moe.cu@@const int n = collect_slices();@@. Profile sets 4."
+note = "Accepted 1..=8 (ww_env_int); other values fail the boot (before 2026-12-13: atoi, clamped to 1..8). Only used with WW_HALF_COLLECT=1 and >= 1024 tokens; see native/moe.cu@@const int n = collect_slices();@@. Profile sets 4. Runtime-switchable via /admin/flags since 2026-12-17 (native force cell, read per layer's reduce; the collect follows the count the reduce recorded)."
 
 [flags.WW_CONFIDENCE_BATCH_DELTA]
 group = "draft"
@@ -1278,7 +1278,7 @@ default = "4"
 status = "active"
 source = "src/prompt_rebalance.rs"
 doc = "Number of token slices (1–8) for the sliced Engram return of WW_ENGRAM_RETURN_SLICED=1."
-note = "Accepted 1..=8; other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Also clamped to the token count (src/prompt_rebalance.rs@@pub(crate) fn engram_bounds(tokens: usize, slices: usize) -> Vec<i32> {@@)."
+note = "Accepted 1..=8; other values fail the boot (src/env.rs INTS, checked by src/env_registry.rs check_boot; before 2026-12-13 they fell back silently). Also clamped to the token count (src/prompt_rebalance.rs@@pub(crate) fn engram_bounds(tokens: usize, slices: usize) -> Vec<i32> {@@). Runtime-switchable via /admin/flags since 2026-12-17 (read per sliced projection)."
 
 [flags.WW_EVICT_RANK_FIRST]
 group = "experts"
@@ -2016,6 +2016,15 @@ status = "active"
 source = "src/moe/tp2.rs"
 doc = "What happens to an expert's host checkpoint pages once a GPU holds it as a full slot: keep, mark cold for reclaim, or drop."
 note = "keep, cold or drop; other values fail the boot (src/env_registry.rs CHOICES, since 2026-12-13; before, any value other than cold/drop meant keep). Only acts with WW_TP2_SHARD_FROM_FULL=1 (src/moe/tp2.rs@@pub(super) fn release_host_pages(weights: &Weights, parts: &[*const c_void; 9]) {@@)."
+
+[flags.WW_HOT_BEFORE_COLD]
+group = "experts"
+kind = "bool"
+default = "off; only exactly \"1\" enables"
+status = "experimental"
+source = "src/owner_window.rs"
+doc = "A wide prompt group with both hot (VRAM-slot) and cold (pinned-host) experts queues its hot kernels first: the cold side stream's start event is recorded before them and the legacy stream joins the cold group after them, so the hot kernels no longer wait for the cold uploads. Every route writes its own output slot (recipe_scatter), so outputs are bit-identical."
+note = "Read once per wide prompt group (src/moe.rs@@let hot_first = !cold.is_empty() && !jobs.is_empty() && crate::owner_window::hot_before_cold();@@). Runtime-switchable via /admin/flags. /metrics hot_before_cold_groups. Design: docs/notes/owner-window-critical-path-2026-12-17.md."
 
 [flags.WW_HOT_PIN]
 group = "experts"
@@ -3656,6 +3665,16 @@ status = "active"
 source = "src/moe.rs"
 doc = "Also runs the CPU router and logs how the GPU routes differ."
 
+[flags.WW_ROUTE_READ_SM]
+group = "prefill"
+kind = "enum"
+values = "0, 1, verify"
+default = "0 (copy engine)"
+status = "experimental"
+source = "src/owner_window.rs"
+doc = "Prompt chunks read the GPU router's packed routes back with SM stores into the mapped pinned buffer (1) instead of a copy-engine D2H, which queued behind the 125.8 MB x push to the peer on the copy engine. Same bytes. verify: the same, then a synchronous copy-engine read of the same device buffer is compared byte for byte (/metrics route_read_sm_verified, route_read_sm_mismatches)."
+note = "Accepts 0, 1 or verify; read once per prompt MoE layer on the GPU-router branch (src/moe.rs@@crate::owner_window::route_read()@@). Not inside decode graph captures (the native call refuses). Runtime-switchable via /admin/flags. Design: docs/notes/owner-window-critical-path-2026-12-17.md."
+
 [flags.WW_ROUTE_TOPK_V2]
 group = "experts"
 kind = "bool"
@@ -4422,7 +4441,7 @@ default = "1 (no slicing)"
 status = "active"
 source = "native/parallel_dense.cu"
 doc = "Token slices for a concurrent halves tensor-parallel projection call of at least 2048 tokens, pipelining exchange and GEMMs."
-note = "Accepted 1..=8 (ww_env_int); other values fail the boot (before 2026-12-13: atoi, clamped to 1..8). Production profile sets 4."
+note = "Accepted 1..=8 (ww_env_int); other values fail the boot (before 2026-12-13: atoi, clamped to 1..8). Production profile sets 4. Runtime-switchable via /admin/flags since 2026-12-17 (native force cell, read per call; the caller sizes its scratch per call with ds_tp_halves_rows)."
 
 [flags.WW_XFER_COLLECT]
 group = "transfer"

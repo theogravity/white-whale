@@ -1362,6 +1362,11 @@ struct Metrics {
     /// (docs/prompt-owner-rebalance-2026-12-08.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     prompt_rebalance: Option<crate::prompt_rebalance::Stats>,
+    /// `route_read_sm*`, `hot_before_cold_groups` (top level); present once
+    /// `WW_ROUTE_READ_SM` or `WW_HOT_BEFORE_COLD` ran or while one is on
+    /// (docs/notes/owner-window-critical-path-2026-12-17.md).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    owner_window: Option<crate::owner_window::Stats>,
     /// Requests that ended in an error response, by class (src/api/request_errors.rs).
     request_errors: request_errors::Stats,
     /// Tool-call blocks the model wrote that did not parse (malformed or
@@ -1575,6 +1580,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.prompt_sync_diet = crate::sync_diet::stats();
     sample.prompt_fuse_chain = crate::prompt_fuse::stats();
     sample.prompt_rebalance = crate::prompt_rebalance::stats();
+    sample.owner_window = crate::owner_window::stats();
     sample.request_errors = request_errors::stats();
     sample.health = s.liveness.health();
     sample.tool_call_parse_failures = chat::tool_call_parse_failures();

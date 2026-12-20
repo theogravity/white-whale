@@ -1,0 +1,7 @@
+label=C1 mode=t image=white-whale:88a04fd env=[] plan=0 big=0 start=2026-12-17T19:39:01-08:00
+power_cap=225000000 xid_before=0
+1, 2617 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-17T19:40:20-08:00 xid=0
+prompts_start 2026-12-17T19:40:21-08:00
+done 2026-12-17T19:41:09-08:00 xid_after=0

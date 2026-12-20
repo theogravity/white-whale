@@ -2893,6 +2893,48 @@ extern "C" int ds_moe_router_start(float **host, size_t *capacity, cudaEvent_t *
     return 0;
 }
 extern "C" int ds_moe_router_wait(cudaEvent_t ready) { return int(cudaEventSynchronize(ready)); }
+// `WW_ROUTE_READ_SM` (src/owner_window.rs): the prompt route read-back as SM
+// stores into the mapped pinned buffer, so it does not queue behind the x push
+// on the copy engine. Same buffer, same bytes, same `ready` event; prompt
+// chunks only (never inside a decode graph capture: returns cudaErrorNotSupported).
+__global__ void route_read_sm(const float *src, float *dst, size_t count) {
+    const size_t stride = size_t(gridDim.x) * blockDim.x;
+    size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if ((reinterpret_cast<uintptr_t>(src) | reinterpret_cast<uintptr_t>(dst)) % 16 == 0) {
+        const size_t n4 = count / 4;
+        const auto *s4 = reinterpret_cast<const float4 *>(src);
+        auto *d4 = reinterpret_cast<float4 *>(dst);
+        for (size_t j = i; j < n4; j += stride) d4[j] = s4[j];
+        for (size_t j = n4 * 4 + i; j < count; j += stride) dst[j] = src[j];
+    } else {
+        for (size_t j = i; j < count; j += stride) dst[j] = src[j];
+    }
+}
+extern "C" int ds_moe_router_start_sm(float **host, size_t *capacity, cudaEvent_t *ready,
+                                      const float *src, size_t count) {
+    if (ds_dg_capturing()) return int(cudaErrorNotSupported);
+    if (!*ready) CHECK(cudaEventCreateWithFlags(ready, cudaEventDisableTiming));
+    if (*capacity < count) {
+        if (*host) {
+            CHECK(cudaEventSynchronize(*ready));
+            CHECK(cudaFreeHost(*host));
+            *host = nullptr;
+            *capacity = 0;
+        }
+        CHECK(cudaMallocHost(host, count * sizeof(float)));
+        *capacity = count;
+    }
+    // Pinned memory is mapped under unified addressing; the device pointer is
+    // the host pointer, but ask the driver instead of assuming it.
+    float *dst = nullptr;
+    CHECK(cudaHostGetDevicePointer(reinterpret_cast<void **>(&dst), *host, 0));
+    const size_t n4 = (count + 3) / 4;
+    const int blocks = int(std::min<size_t>((n4 + 255) / 256, 1024));
+    if (count) route_read_sm<<<std::max(blocks, 1), 256, 0, ds_stream()>>>(src, dst, count);
+    CHECK(cudaGetLastError());
+    CHECK(cudaEventRecord(*ready, ds_stream()));
+    return 0;
+}
 extern "C" void ds_moe_router_free(int device, float *host, cudaEvent_t ready) {
     if (!ready && !host) return;
     int old;
@@ -3284,10 +3326,17 @@ __global__ void reduce_rows(const float *rows, const int *offsets, const int *id
 // (saturated to the FP16 range) and widen back on the primary. The primary's
 // `finish` rounds the K-slot total to BF16, so the 11-bit sum rounding is far
 // below the output rounding; a separate output class (quality-probed).
+// `ds_collect_slices_force` (the runtime flag cell, set between scheduler
+// steps) overrides the environment: -1 = environment. Read once per layer's
+// reduce; the collect follows the count the reduce recorded (`p->slices`).
+static std::atomic<int> collect_slices_forced{-1};
 static int collect_slices() {
     static const int n = ww_env_int("WW_COLLECT_SLICES", 1, 1, 8);
-    return n;
+    const int forced = collect_slices_forced.load(std::memory_order_relaxed);
+    return forced >= 1 && forced <= 8 ? forced : n;
 }
+extern "C" void ds_collect_slices_force(int v) { collect_slices_forced.store(v); }
+extern "C" int ds_collect_slices() { return collect_slices(); }
 static bool half_collect() {
     static const bool on = ww_env_bool01("WW_HALF_COLLECT", false);
     return on;

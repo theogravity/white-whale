@@ -1,0 +1,18 @@
+2026-12-17T20:13:16-08:00 session start: image white-whale:88a04fd xid 0 power_cap 225000000
+2026-12-17T20:13:16-08:00 begin NAB2 mode=n plan=0 big=0 env=[WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-17T20:15:06-08:00 end NAB2 rc=0 700001:195753:14.39s:fceeac4a0d97
+2026-12-17T20:15:06-08:00 begin C3 mode=t plan=0 big=0 env=[]
+2026-12-17T20:15:06-08:00 end C3 rc=0 
+2026-12-17T20:15:06-08:00 begin XA mode=t plan=0 big=0 env=[WW_ROUTE_READ_SM=1]
+2026-12-17T20:15:06-08:00 end XA rc=0 
+2026-12-17T20:15:06-08:00 begin C4 mode=t plan=0 big=0 env=[]
+2026-12-17T20:15:06-08:00 end C4 rc=0 
+2026-12-17T20:15:06-08:00 begin XB mode=t plan=0 big=0 env=[WW_HOT_BEFORE_COLD=1]
+2026-12-17T20:15:06-08:00 end XB rc=0 
+2026-12-17T20:15:06-08:00 begin C5 mode=t plan=0 big=0 env=[]
+2026-12-17T20:15:06-08:00 end C5 rc=0 
+2026-12-17T20:15:06-08:00 begin XAB mode=t plan=1 big=1 env=[WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-17T20:15:06-08:00 end XAB rc=0 
+2026-12-17T20:15:06-08:00 begin C6 mode=t plan=0 big=1 env=[]
+2026-12-17T20:15:06-08:00 end C6 rc=0 
+2026-12-17T20:15:06-08:00 session end xid 0

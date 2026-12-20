@@ -1,0 +1,7 @@
+2026-12-17T18:08:53-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-owner-window/benchmarks/results/agents/owner-window-critical-path-20261217/run1/production-stopped
+2026-12-17T18:10:36-08:00 held.sh 313194: end of run (exit 0): nested under 310462, which applies the restore rule at its end
+2026-12-17T18:10:36-08:00 session.sh 310462: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-17T18:10:36-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ww: env file ~/llm/models/.env not found (WW_ENV_FILE in the environment): it holds the server's key and settings, so `ww up` refuses to start without it. Fix the path, or pass --no-env-file to start on the compose defaults alone (an open server). Under sudo, ~ is the invoking user's home (SUDO_USER)
+2026-12-17T18:10:36-08:00 session.sh 310462: restore outcome: FAILED, production is not running
+2026-12-17T18:10:36-08:00 session.sh 310462: post-check production: DOWN

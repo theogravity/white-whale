@@ -441,15 +441,18 @@ extern "C" int ds_cold_scratch_release(ColdStream *c, size_t floor, size_t *rele
 
 // Current device must be c->device. `staged` > 0: the group's experts were
 // staged by ds_cold_stage, so wait for the copies and release their slots after.
-extern "C" int ds_recipe_group_cold(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
-                                    const void *x, int x_half, float *weighted, int max_ctas, int staged) {
+static int recipe_group_cold(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
+                             const void *x, int x_half, float *weighted, int max_ctas, int staged, bool marked) {
     if (!c || !jobs || !routes || nj <= 0 || rows <= 0) return int(cudaErrorInvalidValue);
     if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
     // Growing the cold scratch frees the old one through the null-stream
     // deferred free, which does not order after this non-blocking stream:
     // drain it first (rare: first group or a larger group than before).
     if (c->capacity < recipe_bytes<intermediate>(nj, rows)) CHECK(cudaStreamSynchronize(c->stream));
-    CHECK(cudaEventRecord(c->ready, ds_stream()));
+    // `marked`: `ready` was recorded by ds_cold_mark_ready before the hot
+    // group's kernels (`WW_HOT_BEFORE_COLD=1`), so the cold kernels do not
+    // wait for them.
+    if (!marked) CHECK(cudaEventRecord(c->ready, ds_stream()));
     CHECK(cudaStreamWaitEvent(c->stream, c->ready, 0));
     if (staged > 0) CHECK(cudaStreamWaitEvent(c->stream, c->copied, 0));
     PendingRecipeWork group{c->stream, "cold recipe kernels"};
@@ -467,6 +470,28 @@ extern "C" int ds_recipe_group_cold(ColdStream *c, const Job *jobs, int nj, cons
     CHECK(cudaStreamWaitEvent(ds_stream(), c->done, 0));
     group.joined();
     return 0;
+}
+
+extern "C" int ds_recipe_group_cold(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
+                                    const void *x, int x_half, float *weighted, int max_ctas, int staged) {
+    return recipe_group_cold(c, jobs, nj, routes, rows, x, x_half, weighted, max_ctas, staged, false);
+}
+
+// `WW_HOT_BEFORE_COLD=1` (src/owner_window.rs): record the cold group's start
+// event on the null stream now, before the hot group's kernels are queued;
+// ds_recipe_group_cold_marked then waits on this record instead of a new one.
+// Everything the cold kernels read (x, the output buffer, the ring slots) is
+// ordered before this point exactly as before; only the hot kernels move
+// ahead of the null stream's join on the cold group.
+extern "C" int ds_cold_mark_ready(ColdStream *c) {
+    if (!c) return int(cudaErrorInvalidValue);
+    if (int rc = ds_prompt_lane_check(c->lane_tag)) return rc;
+    CHECK(cudaEventRecord(c->ready, ds_stream()));
+    return 0;
+}
+extern "C" int ds_recipe_group_cold_marked(ColdStream *c, const Job *jobs, int nj, const RoutedRow *routes, int rows,
+                                           const void *x, int x_half, float *weighted, int max_ctas, int staged) {
+    return recipe_group_cold(c, jobs, nj, routes, rows, x, x_half, weighted, max_ctas, staged, true);
 }
 
 extern "C" int ds_recipe_rank_group(void **scratch, size_t *capacity, const Job *jobs, int nj,
