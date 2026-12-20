@@ -27,9 +27,9 @@ import c3_split  # noqa: E402
 PREFILLING_ROWS = 1024
 COUNTERS = ("rounds", "eligible_chunks", "chunks", "subchunks", "yielded_decode_steps", "fallback_whole_chunks",
             "fallback_finished_early", "fallback_delay_cap", "fallback_other_prompt", "fallback_path", "delay_ms")
-IDENTITY_PAIRS = (("IA-off-fresh", "IB-on-replay"), ("IC-on-fresh", "ID-off-replay"), ("IE-off-fresh", "IF-off-replay"))
-P_ARMS = ("C1", "X1024a", "X512a", "C2", "X512b", "X1024b", "C3")
-T_ARMS = ("TC1", "TX1", "TC2", "TX2")
+IDENTITY_PAIRS = (("IA-off-fresh", "IB-on-replay"), ("IC-on-fresh", "ID-off-replay"))
+P_ARMS = ("C1", "X1", "C2", "X2", "C3")
+T_ARMS = ("TC1", "TX1")
 
 
 def q(xs, f):
@@ -137,12 +137,12 @@ def merged(out: Path, name: str, halves) -> dict | None:
 
 def table(out: Path) -> str:
     lines = ["# interleave-revival session tables", "", "## Identity (step I)", "", identity(out), ""]
-    lines += ["## T = 1 bracket (step P; both planning halves per arm, own seed base)", "",
+    lines += ["## T = 1 bracket (step P; planning half H1 at C3, own seed base per run)", "",
               "| Arm | per-client tok/s | aggregate tok/s | others prefilling % | TTFT prefilling s (n) | "
               "TTFT user s | TTFT tool s | chunks / eligible | yields | fallback rate | early / cap / budget / path |"
               " delay s |", "|---|---:|---:|---:|---|---:|---:|---|---:|---:|---|---:|"]
     for arm in P_ARMS:
-        m = merged(out, arm, (f"P-{arm}-h1", f"P-{arm}-h2"))
+        m = merged(out, arm, (f"P-{arm}",))
         if not m:
             continue
         c, t = m["counters"], m["ttft"]

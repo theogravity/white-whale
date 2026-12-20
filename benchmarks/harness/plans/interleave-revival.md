@@ -135,3 +135,20 @@ WW_IMAGE=white-whale:3b7f12b nohup env -u SHELLOPTS bash $R/session.sh > $R/sess
 - A new Xid, a fatal line, a dead engine, a failed client, a flag flip that does not verify, or an identity
   `DIFFER` stops the session (`session.sh` exits; the trap restores production).
 - No re-runs to chase a number. A third sample is a new plan entry.
+
+## 8. Trimmed order (2026-12-19, coordinator: 1.5–2 h)
+
+Replaces sections 1 and 6 for this session (the model predicts +0.5–1.5 % per client, so the 4 h order is not run):
+
+| Step | What | Estimate |
+|---|---|---|
+| G | GPU identity test, unchanged | ~12 min |
+| H | One held cold boot (`warm_bracket.sh PRIME=none HOLD=1`, fresh tier), no guard phases | ~8 min |
+| I | Identity, H1 at C3 greedy: IA off fresh / IB on replayed (seed 20261219), IC on fresh / ID off replayed (seed 20261220); the IE / IF control is dropped | ~30 min |
+| P | Untimed prime (H1, T = 1, seed base 9001), then C1 X1 C2 X2 C3 on H1 at C3, T = 1, seed bases 1001–1005, turn steps on, X = ROWS 1024 | ~42 min |
+| T | Closed loop TC1 / TX1, only if the budget allows | ~15 min |
+
+- The four round-2 levers are on at boot (`BOOT_ENV`) and set in every flip: production defaults since `3688164`.
+- Production's `WW_X_PUSH_EARLY=2` is not on this branch: every arm and control runs without it.
+- Launch: `WW_IMAGE=white-whale:3b7f12b nohup env -u SHELLOPTS bash $R/session.sh > $R/session.out 2>&1 &` (no
+  arguments = G H I P).
