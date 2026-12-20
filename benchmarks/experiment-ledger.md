@@ -14,7 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
-- **Six-client cold prefill regressed ~25 % since the Phase L flags (added 2026-12-20, [session cmp-20261220](reports/final-native-vs-vllm-20261220.md#six-client-cold-prefill-regressed)).** The six-client 404k prime (225.8 against 180.2 s) and the essays' cold prime (227.1 against 181.6 s) run with 6–58 MiB lowest free VRAM and ~4,400 pooled-scratch recoveries each (cmp-1214: ~1.7 GiB median free, 2–16 recoveries); outputs identical; the second cold wave on code histories got faster. The Phase L brackets timed single prompts only. Next: flags-off arms on the prime (one flag at a time), and a six-client cold gate for future prompt-path levers. Related: the planning scratch-recovery item below.
+- **Six-client cold prefill regressed ~25 % since the Phase L flags (added 2026-12-20, [session cmp-20261220](reports/final-native-vs-vllm-20261220.md#six-client-cold-prefill-regressed)): culprit found and fixed on a branch, not merged ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: the pair `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` (either off: 169.5 s). Inside diet chunks the full-slot capacity checks freed the pooled transients that the next layers allocated again. Fix on `experiment/prime-regression` (image `white-whale:2b0892a`): prime 160.2 / 160.2 s against 224.2–227.0 s, single cold prompts 60k −2 %, 196k flat, hashes identical. Next before a roll: planning (the 264-retry item below), the decode guards (C6 404k, 25k) and the essays' cold prime against `3688164`; a six-client cold gate for future prompt-path levers.
 - **x push per fused-expand slice: promoted 2026-12-19, two items left ([session router-early-fp8-push](reports/router-early-fp8-push-20261219.md)).** `WW_X_PUSH_EARLY=2` is production (`white-whale:3688164`). (1) 60k is flat (−0.4 / −0.0 %) although the expected gain per layer is the same as at 196k; unexplained, no 60k capture was made (likeliest: fewer of the 60k chunks' layers are push-bound). (2) The host route path (top-k → descriptors → issue) is now the floor of the peer's start (nsys: peer's first expert kernel 1.57 ms after the top-k, push end 0.65 ms): the next prompt-path bottleneck.
 - **Mock pressure harness: three hop-fusion cases fail on `main` (added 2026-12-19).** `tests/run_moe_pressure.sh` aborts in `hop-staging`, `hop-staging-direct` (both `WW_EXPAND_PREPARE_V2` values) and `hop-collect` at the `ds_hop_init(...) == 0` assertion (`tests/moe_pressure.cu`). Reproduced on `main` `6d3560c8` before the router-early merge and again after it, so the merge did not cause it; the router branch saw the same. Not in `tools/test_all.sh` or CI; cause not investigated (likely a CUDA call in `ds_hop_init`'s path that the mock does not wrap).
 - **Prefill round 2: planning scratch recoveries (added 2026-12-19, [session prefill-round2-combo](reports/prefill-round2-combo-20261219.md)).** With the four flags promoted, traced planning boots log 264 pooled-scratch recoveries (`evicted 0 slots` retries) against 45 flag off; sync diet + fusion alone 264, `WW_ROUTE_READ_SM` alone 318, `WW_HOT_BEFORE_COLD` alone 48. The review's `release_retired_shared` fix did not remove the jump, so the fused `retired_shared` buffer is not the only cause. No time cost (planning wall −3.4 %, identical tokens). Next: attribute the retries per call site from the `WW_ALLOC_TRACE` logs in the raw data.
@@ -2140,6 +2140,40 @@ read before every run, stock GPU clocks; Xid 0 → 0; no image built, no flag ch
   05:36 another agent's session took the GPU job lock and stopped it.
 
 [Report](reports/final-native-vs-vllm-20261220.md) · [Raw](results/agents/session-cmp-20261220/) · [Plan](harness/plans/cmp-20261220.md)
+
+**Session prime-regression: the six-client cold prime regression attributed and fixed on a branch (2026-12-20 05:36 – 07:44 PST).**
+Branch `experiment/prime-regression` from `main` `aea8abf9`, rebased onto `b503ada4` (records only; engine code equal
+to the image commits). One cold boot per arm with the comparison's boot settings; the six-client 404k cold prime
+(`six_streams.py`, the cmp seed) on a fresh tier. CPU cap 225 W, stock GPU clocks; Xid 0 → 0; no fatal line.
+
+- **Real, and only on the first large prompt after boot:**
+  - prime 224.2–227.0 s on `3688164` (five controls), as cmp-20261220 N1 / N2 (227.6 / 227.2 s);
+  - cmp-1214: 181.7 s;
+  - prime hashes = `PRIME_REF` on every arm.
+- **Culprit: sync diet + fusion together.** Prime with levers off:
+
+| Levers off | Prime (s) | Retries |
+|---|---:|---:|
+| all five | 181.3 | 7 |
+| `WW_PROMPT_SYNC_DIET` | 169.7 | 249 |
+| `WW_PROMPT_FUSE_CHAIN` | 169.4 | 4 |
+| `WW_ROUTE_READ_SM` | 226.0 | ~4,300 |
+| `WW_HOT_BEFORE_COLD` | 230.4 | ~4,500 |
+| `WW_X_PUSH_EARLY` | 226.1 | ~4,400 |
+
+- **Mechanism:**
+  - With the cache at its budget, every full-slot capacity check in a diet chunk freed idle pooled transients
+    (`reclaim_rank_headroom`).
+  - The next layers allocated them again: ~69k pool allocations, ~16k meminfo invalidations and ~4,400 retries per
+    prime.
+- **Fix 1** (OOM reuse of a fenced idle buffer, `white-whale:5dbb359`): 216.4 / 206.2 s; not enough alone.
+- **Fix 2** (diet chunks keep the pool; a shortfall evicts a slot), with fix 1, `white-whale:2b0892a`:
+  - prime 160.2 / 160.2 s, 2–4 retries, ~195 pool allocations;
+  - −29 % against production, −11.6 % against all levers off;
+  - single cold prompts 60k 4.02 s against 4.10–4.12, 196k 12.73 / 12.75 s against 12.78–12.81, hashes identical.
+- **Not measured:** planning, decode guards, the essays' cold prime. Not merged, not promoted.
+
+[Report](reports/prime-regression-20261220.md) · [Raw](results/agents/prime-regression-20261220/) · [Plan](harness/plans/prime-regression-20261220.md) · [Note](../docs/notes/prime-regression-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

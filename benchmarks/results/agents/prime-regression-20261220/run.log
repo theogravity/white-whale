@@ -1,0 +1,50 @@
+2026-12-20T05:36:24-08:00 session start pid 2033087 xid 0 cpu_cap_uW 225000000 harness 6fcedb06
+2026-12-20T05:36:24-08:00 begin C1 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T05:42:12-08:00 end C1 rc=0 prime_wall_s=224.159140727 fatal=0 xid_after=0
+2026-12-20T05:42:12-08:00 begin OFF mode=prime image=white-whale:3688164 env=[WW_PROMPT_SYNC_DIET=0 WW_PROMPT_FUSE_CHAIN=0 WW_ROUTE_READ_SM=0 WW_HOT_BEFORE_COLD=0 WW_X_PUSH_EARLY=0] xid=0
+2026-12-20T05:46:50-08:00 end OFF rc=0 prime_wall_s=181.280280493 fatal=0 xid_after=0
+2026-12-20T05:46:50-08:00 begin nSD mode=prime image=white-whale:3688164 env=[WW_PROMPT_SYNC_DIET=0] xid=0
+2026-12-20T05:51:16-08:00 end nSD rc=0 prime_wall_s=169.715178505 fatal=0 xid_after=0
+2026-12-20T05:51:16-08:00 begin nFC mode=prime image=white-whale:3688164 env=[WW_PROMPT_FUSE_CHAIN=0] xid=0
+2026-12-20T05:55:42-08:00 end nFC rc=0 prime_wall_s=169.415237747 fatal=0 xid_after=0
+2026-12-20T05:55:42-08:00 begin C2 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:01:00-08:00 end C2 rc=0 prime_wall_s=226.677020809 fatal=0 xid_after=0
+2026-12-20T06:01:00-08:00 begin nRS mode=prime image=white-whale:3688164 env=[WW_ROUTE_READ_SM=0] xid=0
+2026-12-20T06:06:17-08:00 end nRS rc=0 prime_wall_s=226.020161049 fatal=0 xid_after=0
+2026-12-20T06:06:17-08:00 begin nHB mode=prime image=white-whale:3688164 env=[WW_HOT_BEFORE_COLD=0] xid=0
+2026-12-20T06:11:39-08:00 end nHB rc=0 prime_wall_s=230.397660045 fatal=0 xid_after=0
+2026-12-20T06:11:39-08:00 begin nXP mode=prime image=white-whale:3688164 env=[WW_X_PUSH_EARLY=0] xid=0
+2026-12-20T06:16:57-08:00 end nXP rc=0 prime_wall_s=226.069171561 fatal=0 xid_after=0
+2026-12-20T06:16:57-08:00 begin C3 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:22:13-08:00 end C3 rc=0 prime_wall_s=224.469349344 fatal=0 xid_after=0
+2026-12-20T06:22:13-08:00 arms done; Xid 0 (start 0)
+2026-12-20T06:41:58-08:00 session start pid 2763374 xid 0 cpu_cap_uW 225000000 harness 5dbb359e
+2026-12-20T06:41:58-08:00 begin F1 mode=prime image=white-whale:5dbb359 env=[] xid=0
+2026-12-20T06:47:20-08:00 end F1 rc=0 prime_wall_s=216.407779814 fatal=0 xid_after=0
+2026-12-20T06:47:20-08:00 begin C4 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:52:38-08:00 end C4 rc=0 prime_wall_s=226.419291635 fatal=0 xid_after=0
+2026-12-20T06:52:38-08:00 begin F2 mode=prime image=white-whale:5dbb359 env=[] xid=0
+2026-12-20T06:57:36-08:00 end F2 rc=0 prime_wall_s=206.242454829 fatal=0 xid_after=0
+2026-12-20T06:57:36-08:00 begin PC1 mode=prompts image=white-whale:3688164 env=[] xid=0
+2026-12-20T06:59:43-08:00 end PC1 rc=0 prime_wall_s=35.033446434 fatal=0 xid_after=0
+2026-12-20T06:59:43-08:00 begin PF1 mode=prompts image=white-whale:5dbb359 env=[] xid=0
+2026-12-20T07:01:50-08:00 end PF1 rc=0 prime_wall_s=35.083443208 fatal=0 xid_after=0
+2026-12-20T07:01:51-08:00 begin PF2 mode=prompts image=white-whale:5dbb359 env=[] xid=0
+2026-12-20T07:03:57-08:00 end PF2 rc=0 prime_wall_s=34.864075830 fatal=0 xid_after=0
+2026-12-20T07:03:57-08:00 begin PC2 mode=prompts image=white-whale:3688164 env=[] xid=0
+2026-12-20T07:06:04-08:00 end PC2 rc=0 prime_wall_s=34.888031767 fatal=0 xid_after=0
+2026-12-20T07:06:04-08:00 arms done; Xid 0 (start 0)
+2026-12-20T07:23:14-08:00 session start pid 3175728 xid 0 cpu_cap_uW 225000000 harness 2b0892a1
+2026-12-20T07:23:14-08:00 begin G1 mode=prime image=white-whale:2b0892a env=[] xid=0
+2026-12-20T07:27:39-08:00 end G1 rc=0 prime_wall_s=160.201185785 fatal=0 xid_after=0
+2026-12-20T07:27:40-08:00 begin C5 mode=prime image=white-whale:3688164 env=[] xid=0
+2026-12-20T07:32:58-08:00 end C5 rc=0 prime_wall_s=226.967242744 fatal=0 xid_after=0
+2026-12-20T07:32:58-08:00 begin G2 mode=prime image=white-whale:2b0892a env=[] xid=0
+2026-12-20T07:37:09-08:00 end G2 rc=0 prime_wall_s=160.228637182 fatal=0 xid_after=0
+2026-12-20T07:37:10-08:00 begin PG1 mode=prompts image=white-whale:2b0892a env=[] xid=0
+2026-12-20T07:39:16-08:00 end PG1 rc=0 prime_wall_s=34.614428960 fatal=0 xid_after=0
+2026-12-20T07:39:16-08:00 begin PC3 mode=prompts image=white-whale:3688164 env=[] xid=0
+2026-12-20T07:41:30-08:00 end PC3 rc=1 prime_wall_s=36.183558028 fatal=0 xid_after=0
+2026-12-20T07:41:30-08:00 begin PG2 mode=prompts image=white-whale:2b0892a env=[] xid=0
+2026-12-20T07:43:37-08:00 end PG2 rc=0 prime_wall_s=34.679725972 fatal=0 xid_after=0
+2026-12-20T07:43:37-08:00 arms done; Xid 0 (start 0)

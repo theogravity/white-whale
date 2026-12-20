@@ -68,7 +68,31 @@ pub(crate) const PEER_INDEX_JOINS: usize = 2;
 pub(crate) const PEER_MOVES: usize = 3;
 pub(crate) const POOL_ALLOCATIONS: usize = 4;
 pub(crate) const HOST_WAITS_KEPT: usize = 5;
-static COUNTERS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+pub(crate) const OOM_REUSES: usize = 6;
+pub(crate) const POOL_KEPT: usize = 7;
+static COUNTERS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+/// A diet chunk is in flight (`Runtime::sync_diet` mirrored for the expert
+/// cache, which has no `Runtime`): its full-slot capacity checks keep the
+/// pooled transients (`keeps_pool`).
+static CHUNK_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set at the start of every prompt chunk (the chunk's `sync_diet` value) and
+/// cleared after it, with `Runtime::sync_diet`.
+pub(crate) fn set_chunk_active(on: bool) {
+    CHUNK_ACTIVE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether a full-slot capacity check must not reclaim pooled transient
+/// buffers: inside a diet chunk they are the next layers' working set. Without
+/// this, the first six-client cold prime after boot (cache at its budget, free
+/// VRAM under the headroom) freed the pool at every expert upload and
+/// re-allocated it the next layer: 68,790 pool allocations and 16,211 meminfo
+/// invalidations, 227 s against 169 s
+/// (docs/notes/prime-regression-2026-12-20.md). A shortfall evicts a slot
+/// instead, as prompt rank shards always do; decode keeps the reclaim.
+pub(crate) fn keeps_pool() -> bool {
+    CHUNK_ACTIVE.load(std::sync::atomic::Ordering::SeqCst)
+}
 static USED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn count(index: usize, n: u64) {
@@ -87,6 +111,12 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_layer_fences: u64,
     /// New transient allocations (pool misses) inside diet chunks.
     pub prompt_sync_diet_pool_allocations: u64,
+    /// Refused allocations served by a fenced idle buffer of the same size
+    /// (`Pool::reuse_fitting_after_oom`) instead of the scratch recovery.
+    pub prompt_sync_diet_oom_reuses: u64,
+    /// Full-slot capacity checks inside diet chunks that kept the pooled
+    /// transients instead of reclaiming them (`keeps_pool`).
+    pub prompt_sync_diet_pool_kept: u64,
     /// Uploads that went through a staging slot instead of a synchronous copy.
     pub prompt_sync_diet_staged_uploads: u64,
     /// Of those, uploads whose slot was still in flight (a host wait on an
@@ -110,13 +140,15 @@ pub(crate) struct Stats {
     pub prompt_sync_diet_avoided_per_chunk: f64,
 }
 
-pub(crate) fn stats_from(rust: [u64; 6], native: [u64; 4]) -> Stats {
+pub(crate) fn stats_from(rust: [u64; 8], native: [u64; 4]) -> Stats {
     let avoided = native[0] + rust[PEER_INDEX_JOINS] + rust[PEER_MOVES];
     let chunks = rust[CHUNKS];
     Stats {
         prompt_sync_diet_chunks: chunks,
         prompt_sync_diet_layer_fences: rust[LAYER_FENCES],
         prompt_sync_diet_pool_allocations: rust[POOL_ALLOCATIONS],
+        prompt_sync_diet_oom_reuses: rust[OOM_REUSES],
+        prompt_sync_diet_pool_kept: rust[POOL_KEPT],
         prompt_sync_diet_staged_uploads: native[0],
         prompt_sync_diet_staged_waits: native[1],
         prompt_sync_diet_staged_slots: native[2],
@@ -171,6 +203,14 @@ mod tests {
     }
 
     #[test]
+    fn keeps_pool_follows_the_chunk() {
+        set_chunk_active(true);
+        assert!(keeps_pool());
+        set_chunk_active(false);
+        assert!(!keeps_pool());
+    }
+
+    #[test]
     fn only_single_item_prompt_chunks_diet() {
         assert!(for_chunk(true, true, 1));
         assert!(!for_chunk(false, true, 1));
@@ -180,16 +220,20 @@ mod tests {
 
     #[test]
     fn avoided_per_chunk_counts_uploads_joins_and_moves() {
-        let mut rust = [0u64; 6];
+        let mut rust = [0u64; 8];
         rust[CHUNKS] = 4;
         rust[PEER_INDEX_JOINS] = 12;
         rust[PEER_MOVES] = 8;
         rust[LAYER_FENCES] = 160;
+        rust[OOM_REUSES] = 3;
+        rust[POOL_KEPT] = 5;
         let s = stats_from(rust, [20, 1, 6, 2]);
+        assert_eq!(s.prompt_sync_diet_oom_reuses, 3);
+        assert_eq!(s.prompt_sync_diet_pool_kept, 5);
         assert_eq!(s.prompt_sync_diet_avoided_per_chunk, 10.0);
         assert_eq!(s.prompt_sync_diet_staged_waits, 1);
         assert_eq!(s.prompt_sync_diet_layer_fences, 160);
         assert_eq!(s.prompt_sync_diet_mirror_allocs, 2);
-        assert_eq!(stats_from([0; 6], [0; 4]).prompt_sync_diet_avoided_per_chunk, 0.0);
+        assert_eq!(stats_from([0; 8], [0; 4]).prompt_sync_diet_avoided_per_chunk, 0.0);
     }
 }

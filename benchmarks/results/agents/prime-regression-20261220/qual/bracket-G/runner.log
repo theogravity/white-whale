@@ -1,0 +1,18 @@
+2026-12-20T08:11:17-08:00 session start: 2 warm arms, phases c6,c1,25k,plan1, prime cold
+2026-12-20T08:13:57-08:00 prime prime: 160.5 s, hashes ok, prefix_reused_tokens=0
+2026-12-20T08:17:00-08:00 prime prime-coding: 182.6 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-20T08:17:23-08:00 prime prime-25k: 23.5 s, hashes ok, prefix_reused_tokens=281600
+2026-12-20T08:18:40-08:00 prime prime-plan1: 76.4 s, hashes ok, prefix_reused_tokens=307200
+2026-12-20T08:18:41-08:00 arm C1: generation 1, set {}
+2026-12-20T08:19:14-08:00   c6: 33.1 s, hashes 18/18, step_ms=38.53, forward_ms=35.759, tokens_per_step=22.59, fills=10560
+2026-12-20T08:19:26-08:00   c1: 12.0 s, hashes 3/3, step_ms=17.46, tokens_per_step=5.49, fills=1378
+2026-12-20T08:19:47-08:00   25k: 21.0 s, hashes 2/2, forward_ms=49.796, tok_s=881.6, tokens_per_step=48.39, fills=7180
+2026-12-20T08:20:54-08:00   plan1: 66.6 s, hashes 1/1, tok_s=189.14, tokens_per_step=3.022, fills=23327
+2026-12-20T08:20:55-08:00 arm C2: generation 2, set {}
+2026-12-20T08:21:28-08:00   c6: 32.8 s, hashes 18/18, step_ms=38.63, forward_ms=35.686, tokens_per_step=22.59, fills=10764
+2026-12-20T08:21:40-08:00   c1: 11.8 s, hashes 3/3, step_ms=17.5, tokens_per_step=5.49, fills=1477
+2026-12-20T08:22:01-08:00   25k: 21.0 s, hashes 2/2, forward_ms=49.833, tok_s=884.5, tokens_per_step=48.26, fills=8362
+2026-12-20T08:23:08-08:00   plan1: 66.3 s, hashes 1/1, tok_s=189.49, tokens_per_step=3.022, fills=22710
+2026-12-20T08:23:08-08:00 holding the engine (touch /home/theo/src/ww-prime/benchmarks/results/agents/prime-regression-20261220/qual/bracket-G/RELEASE to finish)
+2026-12-20T08:26:28-08:00 hold ended after 200 s (released)
+2026-12-20T08:26:36-08:00 end of run: production down; restore rule in restore.log

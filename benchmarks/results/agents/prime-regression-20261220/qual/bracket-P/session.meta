@@ -1,0 +1,5 @@
+start 2026-12-20T07:52:04-08:00 image=white-whale:3688164 image_id=sha256:dd0247d0655212c797fd63cd9bf175fe0d1ad393f8349634f71049adecefe8f0 prime=cold prefix_dir=/home/theo/src/ww-prime/benchmarks/results/agents/prime-regression-20261220/qual/bracket-P/prefix-scratch (0 files, 0 bytes)
+phases=c6,c1,25k,plan1 session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 wt=/home/theo/src/ww-prime prod_up=0 xid_before=0
+boot_start 2026-12-20T07:52:04-08:00
+serving 2026-12-20T07:53:23-08:00 boot_s=79
+xid_after=0 cores=0 rc=0 end 2026-12-20T08:09:57-08:00

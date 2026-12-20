@@ -738,6 +738,7 @@ impl Model {
         let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows);
         // `WW_PROMPT_SYNC_DIET`: the chunk's value never outlives it.
         self.rt.sync_diet = false;
+        crate::sync_diet::set_chunk_active(false);
         result
     }
 
@@ -760,6 +761,7 @@ impl Model {
         // `Model::prefill_run` clears it after the chunk.
         self.rt.sync_diet =
             crate::sync_diet::for_chunk(crate::sync_diet::enabled(), self.rt.target_prefill, items.len());
+        crate::sync_diet::set_chunk_active(self.rt.sync_diet);
         if self.rt.sync_diet {
             crate::sync_diet::mark_used();
             crate::sync_diet::count(crate::sync_diet::CHUNKS, 1);

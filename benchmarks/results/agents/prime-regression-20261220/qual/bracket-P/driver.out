@@ -1,0 +1,23 @@
+  C1         control      {}
+  C2         control      {}
+2026-12-20T07:53:23-08:00 session start: 2 warm arms, phases c6,c1,25k,plan1, prime cold
+2026-12-20T07:56:04-08:00 prime prime: 160.7 s, hashes ok, prefix_reused_tokens=0
+2026-12-20T07:59:07-08:00 prime prime-coding: 182.7 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-20T07:59:31-08:00 prime prime-25k: 23.8 s, hashes ok, prefix_reused_tokens=281600
+2026-12-20T08:00:50-08:00 prime prime-plan1: 78.7 s, hashes ok, prefix_reused_tokens=307200
+2026-12-20T08:00:51-08:00 arm C1: generation 1, set {}
+2026-12-20T08:01:24-08:00   c6: 33.2 s, hashes 18/18, step_ms=38.83, forward_ms=35.77, tokens_per_step=22.51, fills=12354
+2026-12-20T08:01:36-08:00   c1: 11.9 s, hashes 3/3, step_ms=17.57, tokens_per_step=5.49, fills=1682
+2026-12-20T08:01:57-08:00   25k: 21.1 s, hashes 2/2, forward_ms=49.991, tok_s=883.7, tokens_per_step=48.26, fills=8293
+2026-12-20T08:03:04-08:00   plan1: 66.6 s, hashes 1/1, tok_s=189.14, tokens_per_step=3.022, fills=23405
+2026-12-20T08:03:05-08:00 arm C2: generation 2, set {}
+2026-12-20T08:03:38-08:00   c6: 33.2 s, hashes 18/18, step_ms=40.28, forward_ms=35.752, tokens_per_step=22.51, fills=13118
+2026-12-20T08:03:50-08:00   c1: 12.1 s, hashes 3/3, step_ms=17.62, tokens_per_step=5.49, fills=1791
+2026-12-20T08:04:12-08:00   25k: 21.1 s, hashes 2/2, forward_ms=49.904, tok_s=865.1, tokens_per_step=48.26, fills=8668
+2026-12-20T08:05:18-08:00   plan1: 66.2 s, hashes 1/1, tok_s=189.74, tokens_per_step=3.022, fills=22684
+warm bracket bracket-P: image white-whale:3688164 prime cold (445.9 s, restored=False) boot 79 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid plan1 t/s  verdict
+C1            1    17.57    35.77    38.83    883.7     5.49      7.2    12354      ok    0     189.1  control
+C2            2    17.62    35.75    40.28    865.1     5.49      7.2    13118      ok    0     189.7  control
+control spread: c1_step_ms 0.28%, c6_ms 0.05%, k25_tok_s 2.13%, plan1_tok_s 0.32%
+production: DOWN

@@ -2549,6 +2549,17 @@ impl DeviceCache {
         let reclaim = true;
         let reclaim = reclaim
             && adaptive.is_none_or(|a| adaptive_cap::reclaim_allowed(a, self.resident_bytes, self.limit_bytes));
+        // `WW_PROMPT_SYNC_DIET=1`: inside a diet chunk full slots keep the pooled transients too
+        // (sync_diet::keeps_pool; docs/notes/prime-regression-2026-12-20.md).
+        let reclaim = if reclaim && slot_bytes == SLOT_BYTES && crate::sync_diet::keeps_pool() {
+            if free < expert_headroom() + slot_bytes {
+                // A check that would have reclaimed (reclaim_rank_headroom's condition).
+                crate::sync_diet::count(crate::sync_diet::POOL_KEPT, 1);
+            }
+            false
+        } else {
+            reclaim
+        };
         if reclaim {
             free = reclaim_rank_headroom(self.device, self.idle_pool.as_ref(), free, slot_bytes)?;
         }

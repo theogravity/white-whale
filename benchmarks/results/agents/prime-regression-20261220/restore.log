@@ -1,0 +1,38 @@
+2026-12-20T05:35:49-08:00 session.sh 2028805: end of run: production running, no restore needed
+2026-12-20T05:35:49-08:00 session.sh 2028805: post-check production: up
+2026-12-20T05:36:24-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-prime/benchmarks/results/agents/prime-regression-20261220/production-stopped
+2026-12-20T06:22:13-08:00 session.sh 2033087: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T06:22:13-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T06:23:29-08:00 session.sh 2033087: restore outcome: production running
+2026-12-20T06:23:29-08:00 session.sh 2033087: post-check production: up
+2026-12-20T06:41:58-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-prime/benchmarks/results/agents/prime-regression-20261220/production-stopped
+2026-12-20T07:06:04-08:00 session.sh 2763374: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T07:06:04-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T07:07:21-08:00 session.sh 2763374: restore outcome: production running
+2026-12-20T07:07:21-08:00 session.sh 2763374: post-check production: up
+2026-12-20T07:23:14-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-prime/benchmarks/results/agents/prime-regression-20261220/production-stopped
+2026-12-20T07:43:37-08:00 session.sh 3175728: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T07:43:37-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T07:44:58-08:00 session.sh 3175728: restore outcome: production running
+2026-12-20T07:44:58-08:00 session.sh 3175728: post-check production: up

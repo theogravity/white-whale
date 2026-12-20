@@ -1103,6 +1103,16 @@ impl ScratchFence {
         crate::decode_graph::host_sync(crate::decode_graph::HostSync::ScratchFence)?;
         checked(unsafe { ds_scratch_wait(fence.0) })
     }
+    /// Wait for this recorded fence (the readers enqueued before it), not for
+    /// everything enqueued since (`wait` takes a new snapshot).
+    fn sync(&self) -> Result<()> {
+        #[cfg(test)]
+        if fake_cuda::on() || self.0.is_null() {
+            return Ok(());
+        }
+        crate::decode_graph::host_sync(crate::decode_graph::HostSync::ScratchFence)?;
+        checked(unsafe { ds_scratch_wait(self.0) })
+    }
     fn ready(&self) -> Result<bool> {
         let mut ready = false;
         #[cfg(test)]
@@ -1348,6 +1358,45 @@ impl Pool {
         let allocation = self.idle.swap_remove(index);
         self.elements -= allocation.capacity;
         Ok(Some(allocation))
+    }
+
+    /// `WW_PROMPT_SYNC_DIET=1`, plain (non-async) transients: a refused
+    /// cudaMalloc reuses an idle buffer that `checkout` would hand out once its
+    /// fence completes, instead of the pressure pass freeing idle buffers that
+    /// the next layers allocate again (the first six-client cold prime after
+    /// boot: 4,396 such retries and 336 new pool buffers per chunk;
+    /// docs/notes/prime-regression-2026-12-20.md). First the outstanding layer
+    /// fence (`wait_outstanding`, the GPU at an earlier layer boundary), then,
+    /// if no fitting buffer became ready, `wait_all` (a reader snapshot taken
+    /// now, as `reuse_after_oom`). Only `fits` sizes: never a much larger
+    /// buffer a later request of its own size would miss.
+    fn reuse_fitting_after_oom(
+        &mut self,
+        len: usize,
+        wait_outstanding: impl FnOnce(&ScratchFence) -> Result<()>,
+        wait_all: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<Allocation>> {
+        if !self.idle.iter().any(|a| self.fits(a.capacity, len)) {
+            return Ok(None);
+        }
+        let mut index = self.best_ready(len);
+        if index.is_none() && self.epoch.wait_outstanding(wait_outstanding)? {
+            index = self.best_ready(len);
+        }
+        if index.is_none() {
+            wait_all()?;
+            // Every current idle entry predates the snapshot (as reuse_after_oom).
+            let completed = self.epoch.completed();
+            for a in &mut self.idle {
+                a.generation = a.generation.min(completed);
+            }
+            index = self.best_ready(len);
+        }
+        Ok(index.map(|i| {
+            let a = self.idle.swap_remove(i);
+            self.elements -= a.capacity;
+            a
+        }))
     }
 
     // Retire all scratch, including singletons, through the checked batch
@@ -2785,6 +2834,26 @@ impl Runtime {
                 }
                 if recovered.is_none() {
                     finish_transient_allocation(&mut self.moe_cache, self.device, capacity, &mut raw, status, "pooled-scratch")?;
+                }
+            } else if self.sync_diet && scratch_lifetime_fencing() && optimistic && !preflight
+                && !reserve_first(optimistic, preflight, crate::moe::transient_floor::bytes())
+            {
+                // `WW_PROMPT_SYNC_DIET=1`: an OOM first reuses a fenced idle buffer of this size
+                // (Pool::reuse_fitting_after_oom), then falls back to the recovery below.
+                let status = dev_alloc_f32(self.device, &mut raw, capacity);
+                if status == 2 {
+                    recovered = pool.lock().unwrap_or_else(|e| e.into_inner()).reuse_fitting_after_oom(
+                        len,
+                        ScratchFence::sync,
+                        || ScratchFence::wait(self.device),
+                    )?;
+                    if recovered.is_some() {
+                        crate::sync_diet::count(crate::sync_diet::OOM_REUSES, 1);
+                    } else {
+                        self.new_plain_scratch(len, capacity, bytes, &mut raw, optimistic, preflight)?;
+                    }
+                } else {
+                    checked(status)?;
                 }
             } else {
                 self.new_plain_scratch(len, capacity, bytes, &mut raw, optimistic, preflight)?;
@@ -5543,6 +5612,43 @@ mod tests {
         assert!(pool.reuse_after_oom(100_001, || panic!("unusable size"))?.is_none());
         assert_eq!(pool.trim_after_oom(|_, pointers| { assert_eq!(pointers.len(), 1); Ok(()) })?, 400_000);
         assert!(pool.idle.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sync_diet_oom_reuse_waits_the_layer_fence_first_and_only_reuses_fitting_sizes() -> Result<()> {
+        let mut pool = Pool { limit: usize::MAX, ..Default::default() };
+        let add = |pool: &mut Pool, capacity| {
+            let generation = pool.epoch.retire();
+            pool.idle.push(Allocation { generation, device: 0, ptr: ptr::null_mut(), capacity });
+            pool.elements += capacity;
+        };
+        // No fitting size (only a much larger buffer): no wait, no reuse.
+        add(&mut pool, 1_000_000);
+        assert!(pool.reuse_fitting_after_oom(40_000, |_| panic!("no fit"), || panic!("no fit"))?.is_none());
+        // A fitting buffer behind the outstanding layer fence: that fence is waited for, no snapshot.
+        add(&mut pool, 40_000);
+        assert!(pool.epoch.advance_now(|| Ok::<_, anyhow::Error>(ScratchFence::default()), |_| panic!())?);
+        let mut fence_waits = 0;
+        let reused = pool
+            .reuse_fitting_after_oom(40_000, |_| { fence_waits += 1; Ok(()) }, || panic!("the layer fence sufficed"))?
+            .unwrap();
+        assert_eq!((fence_waits, reused.capacity), (1, 40_000));
+        assert_eq!(pool.elements, 1_000_000);
+        std::mem::forget(reused);
+        // Retired after the last fence: no outstanding fence, so a reader snapshot (wait_all).
+        add(&mut pool, 40_000);
+        assert!(pool.reuse_fitting_after_oom(40_000, |_| panic!(), || anyhow::bail!("reader failed")).is_err());
+        assert_eq!(pool.elements, 1_040_000, "a failed wait hands out nothing");
+        let mut all_waits = 0;
+        let reused = pool
+            .reuse_fitting_after_oom(40_000, |_| panic!("no outstanding fence"), || { all_waits += 1; Ok(()) })?
+            .unwrap();
+        assert_eq!((all_waits, reused.capacity, pool.elements), (1, 40_000, 1_000_000));
+        std::mem::forget(reused);
+        for a in std::mem::take(&mut pool.idle) {
+            std::mem::forget(a);
+        }
         Ok(())
     }
 
