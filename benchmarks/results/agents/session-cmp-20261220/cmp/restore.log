@@ -4,3 +4,5 @@
 2026-12-20T03:01:35-08:00 final.sh 69168: post-check production: DOWN
 2026-12-20T04:12:00-08:00 final.sh 532998: end of run: production DOWN, not restored: NO_RESTORE=1
 2026-12-20T04:12:00-08:00 final.sh 532998: post-check production: DOWN
+2026-12-20T05:33:13-08:00 final.sh 1203012: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-20T05:33:13-08:00 final.sh 1203012: post-check production: DOWN
