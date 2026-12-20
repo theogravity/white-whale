@@ -22,9 +22,9 @@ slope and its fixed per-request part, and builds a lever for the largest fixed p
 - Raw data: [results/agents/request-fixed-cost-20261220/](../../benchmarks/results/agents/request-fixed-cost-20261220/).
 - Starting point ([BENCHMARKS.md](../../BENCHMARKS.md), session cmp-20261220): cold TTFT 60k 4.12 s against vLLM V1's
   3.89 s (+5.8 %), 196k 12.85 against 12.87 s, 505k 33.82 against 35.75 s.
-- The previous study traced the 60k-only gap to the per-request step structure, from a 2026-12-17 log: the
-  prompt-route-host-path note, §2, on branch `experiment/prompt-route-host-path` (not merged). Step M measures it on
-  today's production image.
+- The previous study traced the 60k-only gap to the per-request step structure, from a 2026-12-17 log
+  ([prompt-route-host-path note §2](prompt-route-host-path-2026-12-20.md#2-what-makes-60k-different-per-request-steps)).
+  Step M measures it on today's production image.
 
 ## 1. Measurement (step M)
 
