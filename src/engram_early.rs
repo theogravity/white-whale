@@ -80,10 +80,23 @@ impl Runtime {
         let record_rows = rows.record_rows();
         let wire_elems = batch * cols;
         let landing_elems = batch * (w_rows / 2);
-        let mut packed_dev = self.buffer((record_rows * crate::engram::ROW_BYTES).div_ceil(4))?;
-        let mut home_wire = self.buffer(wire_elems.div_ceil(2))?;
-        let mut peer_wire = self.buffer_on(peer_device, wire_elems.max(landing_elems).div_ceil(2))?;
-        let landing = self.buffer(landing_elems.div_ceil(2))?;
+        anyhow::ensure!(
+            record_rows * crate::engram::EMBED_DIM == wire_elems,
+            "{name}: {record_rows} Engram rows for {batch} tokens x {cols} columns"
+        );
+        // Held from layer L-1 to L. A refused allocation keeps today's path for this layer (the request goes on).
+        let buffers = (|| -> Result<(Dev, Dev, Dev, Dev)> {
+            Ok((
+                self.buffer((record_rows * crate::engram::ROW_BYTES).div_ceil(4))?,
+                self.buffer(wire_elems.div_ceil(2))?,
+                self.buffer_on(peer_device, wire_elems.max(landing_elems).div_ceil(2))?,
+                self.buffer(landing_elems.div_ceil(2))?,
+            ))
+        })();
+        let Ok((mut packed_dev, mut home_wire, mut peer_wire, landing)) = buffers else {
+            crate::prompt_levers::EARLY_DECLINED.fetch_add(1, Relaxed);
+            return Ok(Err(rows));
+        };
         let owner = self.device;
         let parallel = self.parallel.as_mut().context("missing parallel projection")?;
         parallel

@@ -26,7 +26,7 @@ const MULT: [[u64; 4]; 2] = [
     ],
 ];
 const HEADS: usize = 24;
-const EMBED_DIM: usize = 256;
+pub(crate) const EMBED_DIM: usize = 256;
 pub(crate) const ROW_BYTES: usize = EMBED_DIM / 2 + 8 * 2;
 type PackedRow = [u8; ROW_BYTES];
 
