@@ -46,8 +46,8 @@ pub(crate) fn parse(v: Option<&str>) -> Result<Option<f64>, String> {
     Ok(Some(share))
 }
 
-/// The boot value (read once; the boot check `env_registry::PARSED` refuses a
-/// bad value before the model loads, so the error here is a backstop).
+/// The boot value (read once). `load_hot_set` reads it first, so a bad value
+/// fails the boot while the hot set loads (as the other float settings).
 pub(crate) fn share() -> Result<Option<f64>> {
     static BOOT: OnceLock<Result<Option<f64>, String>> = OnceLock::new();
     BOOT.get_or_init(|| parse(crate::env::var("WW_PROMPT_OWNER_SHARE").ok().as_deref()))

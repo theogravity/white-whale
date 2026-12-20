@@ -261,11 +261,6 @@ pub(crate) static PARSED: &[Parsed] = &[
         check: crate::api::boot_env::sequence_limits,
     },
     Parsed { names: &["WW_PREFIX_WAIT_MS"], check: crate::api::boot_env::prefix_wait },
-    // Read while the hot set loads (src/moe/owner_share.rs).
-    Parsed {
-        names: &["WW_PROMPT_OWNER_SHARE"],
-        check: |var| crate::moe::prompt_owner_share_parse(var("WW_PROMPT_OWNER_SHARE").as_deref()).map(drop),
-    },
     // Its upper bound is WW_IMAGE_MAX_PIXELS.
     Parsed { names: &["WW_IMAGE_MIN_PIXELS"], check: crate::vision::intake::check_min_pixels },
     Parsed { names: &["WW_SWAP_DISK_MIB", "WW_SWAP_RAM_MIB"], check: crate::api::boot_env::swap_budgets },

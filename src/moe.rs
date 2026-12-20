@@ -6997,11 +6997,6 @@ pub(crate) fn prompt_owner_share_counters() -> [u64; 6] {
     owner_share::counters()
 }
 
-/// `WW_PROMPT_OWNER_SHARE` boot check (`env_registry::PARSED`).
-pub(crate) fn prompt_owner_share_parse(v: Option<&str>) -> std::result::Result<Option<f64>, String> {
-    owner_share::parse(v)
-}
-
 /// The builders' side masks of one balanced pass, armed on both devices for
 /// this thread; disarmed on drop.
 struct SideMaskGuard([i32; 2]);
