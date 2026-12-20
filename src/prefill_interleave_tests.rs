@@ -376,8 +376,9 @@ fn a_full_chunk_pauses_until_its_own_cap_at_rows_1024() {
     let (on, engine) = mixed(true, 1024, 240, 98_304, 2);
     assert_eq!(engine.counts.chunks, engine.counts.eligible_chunks);
     assert_eq!(engine.counts.fallback_whole_chunks, 0);
-    // Ten pauses (at 0, 25, ..., 225 ms of delay), then the rest of a full chunk runs whole.
-    let full = cold_chunks(98_304).iter().filter(|&&(_, n)| n == CHUNK).count();
+    // Ten pauses (at 0, 25, ..., 225 ms of delay), then the rest of a chunk with more than eleven slices'
+    // worth of rows (n > 11 x 1,024) runs whole.
+    let full = cold_chunks(98_304).iter().filter(|&&(_, n)| n > 11 * 1024).count();
     assert!(full >= 7);
     assert_eq!(engine.counts.fallback_finished_early as usize, full);
     assert!(engine.counts.yielded_decode_steps as usize >= 10 * full);
