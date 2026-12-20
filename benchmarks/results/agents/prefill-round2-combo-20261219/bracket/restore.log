@@ -1,0 +1,24 @@
+2026-12-19T18:59:05-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-combo/benchmarks/results/agents/prefill-round2-combo-20261219/bracket/production-stopped
+2026-12-19T19:01:35-08:00 arm.sh 101456: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:04:20-08:00 arm.sh 125048: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:06:31-08:00 arm.sh 157377: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:09:24-08:00 arm.sh 185347: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:11:38-08:00 arm.sh 229468: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:13:51-08:00 arm.sh 309499: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:16:06-08:00 arm.sh 349421: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:24:07-08:00 arm.sh 437320: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:31:50-08:00 arm.sh 559779: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:39:40-08:00 arm.sh 650809: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:47:37-08:00 arm.sh 743547: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T19:55:26-08:00 arm.sh 838957: end of run (exit 0): nested under 99930, which applies the restore rule at its end
+2026-12-19T20:04:02-08:00 session.sh 99930: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-19T20:04:02-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-19T20:05:18-08:00 session.sh 99930: restore outcome: production running
+2026-12-19T20:05:18-08:00 session.sh 99930: post-check production: up

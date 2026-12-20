@@ -2021,10 +2021,10 @@ note = "keep, cold or drop; other values fail the boot (src/env_registry.rs CHOI
 group = "experts"
 kind = "bool"
 default = "off; only exactly \"1\" enables"
-status = "experimental"
+status = "active"
 source = "src/owner_window.rs"
 doc = "A wide prompt group with both hot (VRAM-slot) and cold (pinned-host) experts queues its hot kernels first: the cold side stream's start event is recorded before them and the legacy stream joins the cold group after them, so the hot kernels no longer wait for the cold uploads. Every route writes its own output slot (recipe_scatter), so outputs are bit-identical."
-note = "Read once per wide prompt group (src/moe.rs@@let hot_first = !cold.is_empty() && !jobs.is_empty() && crate::owner_window::hot_before_cold();@@). Runtime-switchable via /admin/flags. /metrics hot_before_cold_groups. Design: docs/notes/owner-window-critical-path-2026-12-17.md."
+note = "Read once per wide prompt group (src/moe.rs@@let hot_first = !cold.is_empty() && !jobs.is_empty() && crate::owner_window::hot_before_cold();@@). Runtime-switchable via /admin/flags. /metrics hot_before_cold_groups. Design: docs/notes/owner-window-critical-path-2026-12-17.md. This installation: 1 since 2026-12-19, session prefill-round2-combo, together with WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM (deploy/profiles/tp2-prefill.yml, production.env, the workstation's rotation template): cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % for the four together against the neighbouring control, every cold and planning hash identical, C1 404k decode flat; alone -2.6 % at 196k (benchmarks/reports/prefill-round2-combo-20261219.md)."
 
 [flags.WW_HOT_PIN]
 group = "experts"
@@ -3399,10 +3399,10 @@ note = "Range 1..=1000000; an invalid value disables the whole release feature w
 group = "prefill"
 kind = "bool"
 default = "off; only \"1\" enables"
-status = "experimental"
+status = "active"
 source = "src/prompt_fuse.rs"
 doc = "Prompt chunks: fewer passes over memory on the owner GPU's elementwise chain, same arithmetic. FFN boundary: the sliced wo_b halves call (WW_WOB_SLICES) leaves its interleave to the fused residual expand, which reads the two halves directly per landed token slice and also writes the FP16 copy of the FFN input that the peer staging pushes (no interleave, no f32_to_half pass). Attention boundary: the BF16 MoE output's finish slices (WW_Y_BF16, WW_COLLECT_SLICES) are deferred and run with the expand per landed slice, as WW_DEFER_FINISH does for the fp32 output."
-note = "Runtime-switchable at any time: read once at each prompt layer's start (src/prompt_fuse.rs@@pub(crate) fn plan(l: Layer) -> Plan {@@); the deferrals it arms are consumed in the same layer and it sizes no memory. Same operations in the same order on every value, only the passes, row slicing of row-local kernels and launch order change: bit-identical by construction, so not a prompt-numerics flag (GPU test cuda_prompt_fuse_chain_matches compares h and x at every layer end). Inert on decode, FP32 streams, WW_PROMPT_LANES=2, decode graphs and with WW_ACT_TRACE or WW_DEBUG_SYNC; the attention boundary yields to WW_DEFER_FINISH=1. /metrics prompt_fuse_chain: ffn_layers, ffn_slices, ffn_declined, half_reused, attn_layers, attn_declined. Measured 2026-12-17 (session owner-chain-fusion): bit-identical, cold 60k / 196k TTFT -2.7 / -1.9 %; kept as a candidate, not promoted; one 505k sample +5.0 % unresolved. Design: docs/notes/owner-chain-fusion-2026-12-17.md."
+note = "Runtime-switchable at any time: read once at each prompt layer's start (src/prompt_fuse.rs@@pub(crate) fn plan(l: Layer) -> Plan {@@); the deferrals it arms are consumed in the same layer and it sizes no memory. Same operations in the same order on every value, only the passes, row slicing of row-local kernels and launch order change: bit-identical by construction, so not a prompt-numerics flag (GPU test cuda_prompt_fuse_chain_matches compares h and x at every layer end). Inert on decode, FP32 streams, WW_PROMPT_LANES=2, decode graphs and with WW_ACT_TRACE or WW_DEBUG_SYNC; the attention boundary yields to WW_DEFER_FINISH=1. /metrics prompt_fuse_chain: ffn_layers, ffn_slices, ffn_declined, half_reused, attn_layers, attn_declined. Measured 2026-12-17 (session owner-chain-fusion): bit-identical, cold 60k / 196k TTFT -2.7 / -1.9 %; kept as a candidate then (one 505k sample +5.0 %). Design: docs/notes/owner-chain-fusion-2026-12-17.md. This installation: 1 since 2026-12-19, session prefill-round2-combo, together with WW_PROMPT_SYNC_DIET, WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD (deploy/profiles/tp2-prefill.yml, production.env, the workstation's rotation template): cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % for the four together against the neighbouring control, every cold and planning hash identical, C1 404k decode flat (benchmarks/reports/prefill-round2-combo-20261219.md)."
 
 [flags.WW_PROMPT_GROUPS]
 group = "prefill"
@@ -3474,10 +3474,10 @@ note = "Read via prompt_rebalance::enabled (src/prompt_rebalance.rs@@match FORCE
 group = "prefill"
 kind = "bool"
 default = "off; only \"1\" enables"
-status = "experimental"
+status = "active"
 source = "src/sync_diet.rs"
 doc = "On single-lane prompt chunks, removes host synchronisations: the transient pool fences its returns at every layer, four uploads go through pinned staging slots, and the peer-index join and the layer-20 hand-off become stream waits. Same bytes and kernels."
-note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_PROMPT_SYNC_DIET\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; a runtime value overrides the boot value from the next prompt chunk. The join and hand-off need WW_FREE_ALL_DEVICES=1 or WW_ASYNC_TRANSIENTS=1 and keep the host wait otherwise. Not a prompt-numerics flag (I/O, waits and reuse only). Design: docs/notes/prompt-sync-diet-2026-12-17.md."
+note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_PROMPT_SYNC_DIET\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; a runtime value overrides the boot value from the next prompt chunk. The join and hand-off need WW_FREE_ALL_DEVICES=1 or WW_ASYNC_TRANSIENTS=1 and keep the host wait otherwise. Not a prompt-numerics flag (I/O, waits and reuse only). Design: docs/notes/prompt-sync-diet-2026-12-17.md. This installation: 1 since 2026-12-19, session prefill-round2-combo, together with WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD (deploy/profiles/tp2-prefill.yml, production.env, the workstation's rotation template): cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % for the four together against the neighbouring control, every cold and planning hash identical, C1 404k decode flat (benchmarks/reports/prefill-round2-combo-20261219.md)."
 
 [flags.WW_PROMPT_THREADS]
 group = "prefill"
@@ -3670,10 +3670,10 @@ group = "prefill"
 kind = "enum"
 values = "0, 1, verify"
 default = "0 (copy engine)"
-status = "experimental"
+status = "active"
 source = "src/owner_window.rs"
 doc = "Prompt chunks read the GPU router's packed routes back with SM stores into the mapped pinned buffer (1) instead of a copy-engine D2H, which queued behind the 125.8 MB x push to the peer on the copy engine. Same bytes. verify: the same, then a synchronous copy-engine read of the same device buffer is compared byte for byte (/metrics route_read_sm_verified, route_read_sm_mismatches)."
-note = "Accepts 0, 1 or verify; read once per prompt MoE layer on the GPU-router branch (src/moe.rs@@crate::owner_window::route_read()@@). Not inside decode graph captures (the native call refuses). Runtime-switchable via /admin/flags. Design: docs/notes/owner-window-critical-path-2026-12-17.md."
+note = "Accepts 0, 1 or verify; read once per prompt MoE layer on the GPU-router branch (src/moe.rs@@crate::owner_window::route_read()@@). Not inside decode graph captures (the native call refuses). Runtime-switchable via /admin/flags. Design: docs/notes/owner-window-critical-path-2026-12-17.md. This installation: 1 since 2026-12-19, session prefill-round2-combo, together with WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_HOT_BEFORE_COLD (deploy/profiles/tp2-prefill.yml, production.env, the workstation's rotation template): cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % for the four together against the neighbouring control, every cold and planning hash identical, C1 404k decode flat; alone flat (60k / 196k 4.60 / 14.51 s against controls 4.61 / 14.44), about 1.4 % inside the four once the sync diet removes the allocator churn (benchmarks/reports/prefill-round2-combo-20261219.md)."
 
 [flags.WW_ROUTE_TOPK_V2]
 group = "experts"

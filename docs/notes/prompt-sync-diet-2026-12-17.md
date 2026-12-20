@@ -1,5 +1,5 @@
-<!-- status: measured
-conclusion: Measured 2026-12-17 (session prompt-sync-diet): kept, candidate for promotion. WW_PROMPT_SYNC_DIET (runtime, default off) is bit-identical (GPU test, cold-prompt and planning hashes) and faster than both neighbouring controls at every size in two rounds: 60k -3.1 to -3.9 %, 196k -2.9 to -8.3 % (-2.2 to -3.4 % on the seed without the slow control prompt), 505k -4.7 %. Per 12,288-row chunk cudaFree 23 -> 3.5, cudaMalloc 22 -> 1, stream syncs and synchronous uploads 15 -> 0; most of the freed idle moves to the router read-back wait. Decode flat. Not merged.
+<!-- status: promoted
+conclusion: Promoted 2026-12-19 (session prefill-round2-combo, image white-whale:d457236): WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM and WW_HOT_BEFORE_COLD on together in production; cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % against the neighbouring control, every hash identical, decode flat. Earlier: Measured 2026-12-17 (session prompt-sync-diet): kept, candidate for promotion. WW_PROMPT_SYNC_DIET (runtime, default off) is bit-identical (GPU test, cold-prompt and planning hashes) and faster than both neighbouring controls at every size in two rounds: 60k -3.1 to -3.9 %, 196k -2.9 to -8.3 % (-2.2 to -3.4 % on the seed without the slow control prompt), 505k -4.7 %. Per 12,288-row chunk cudaFree 23 -> 3.5, cudaMalloc 22 -> 1, stream syncs and synchronous uploads 15 -> 0; most of the freed idle moves to the router read-back wait. Decode flat. Not merged.
 link: ../../benchmarks/reports/prompt-sync-diet-20261217.md
 -->
 # Prompt sync diet (2026-12-17)
@@ -179,3 +179,9 @@ adds lever E, below, and a 505k control).
   became longer waits for the routes, which the host now reaches earlier. That wait is the next lever (§6.1).
 - Decode: planning greedy and a warm C1 bracket flat; decode VRAM floor unchanged. The prompt-phase floor fell on
   one GPU per round (no failed allocation).
+
+## Correction 2026-12-19: promoted
+
+- Status measured → promoted: the four prefill round-2 flags are production settings since 2026-12-19
+  ([session prefill-round2-combo](../../benchmarks/reports/prefill-round2-combo-20261219.md); image `white-whale:d457236`).
+- In the bracket, sync diet + fusion (XB) were −6 % at 60k and 196k; with the two owner-window levers (XA) −10 / −10 / −14.3 % at 60k / 196k / 505k.

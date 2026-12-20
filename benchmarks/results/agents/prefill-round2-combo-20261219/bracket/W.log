@@ -1,0 +1,19 @@
+  C1         control      {}
+  XA         arm          {"WW_PROMPT_SYNC_DIET": "1", "WW_PROMPT_FUSE_CHAIN": "1", "WW_ROUTE_READ_SM": "1", "WW_HOT_BEFORE_COLD": "1"}
+  C2         control      {}
+2026-12-19T19:56:45-08:00 session start: 3 warm arms, phases c1, prime warm
+2026-12-19T19:59:48-08:00 prime prime: 182.5 s, hashes ok, prefix_reused_tokens=0
+2026-12-19T20:03:13-08:00 prime prime-coding: 205.2 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-19T20:03:14-08:00 arm C1: generation 1, set {}
+2026-12-19T20:03:26-08:00   c1: 11.9 s, hashes 3/3, step_ms=17.27, tokens_per_step=5.49, fills=796
+2026-12-19T20:03:27-08:00 arm XA: generation 3, set {"WW_PROMPT_SYNC_DIET": "1", "WW_PROMPT_FUSE_CHAIN": "1", "WW_ROUTE_READ_SM": "1", "WW_HOT_BEFORE_COLD": "1"}
+2026-12-19T20:03:39-08:00   c1: 11.8 s, hashes 3/3, step_ms=17.16, tokens_per_step=5.49, fills=496
+2026-12-19T20:03:40-08:00 arm C2: generation 4, set {}
+2026-12-19T20:03:52-08:00   c1: 11.7 s, hashes 3/3, step_ms=17.11, tokens_per_step=5.49, fills=319
+warm bracket W: image white-whale:d457236 prime warm (387.7 s, restored=False) boot 79 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid  verdict
+C1            1    17.27        -        -        -     5.49        -        -      ok    0  control
+XA            3    17.16        -        -        -     5.49        -        -      ok    0  not better than both  [c1_step_ms:-0.2%]
+C2            4    17.11        -        -        -     5.49        -        -      ok    0  control
+control spread: c1_step_ms 0.93%
+production: DOWN

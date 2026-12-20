@@ -1,0 +1,34 @@
+{
+ "arms": [
+  {
+   "name": "C1",
+   "control": true,
+   "gate": false,
+   "set": {},
+   "phases": null
+  },
+  {
+   "name": "XA",
+   "control": false,
+   "gate": false,
+   "set": {
+    "WW_PROMPT_SYNC_DIET": "1",
+    "WW_PROMPT_FUSE_CHAIN": "1",
+    "WW_ROUTE_READ_SM": "1",
+    "WW_HOT_BEFORE_COLD": "1"
+   },
+   "phases": null
+  },
+  {
+   "name": "C2",
+   "control": true,
+   "gate": false,
+   "set": {},
+   "phases": null
+  }
+ ],
+ "phases": [
+  "c1"
+ ],
+ "warnings": []
+}

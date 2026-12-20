@@ -1,0 +1,15 @@
+label=C1 image=white-whale:d457236 env=[] plan=0 verify=0 big=0 start=2026-12-19T18:59:16-08:00
+power_cap=225000000 xid_before=0
+1, 2880 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, 405 MHz, 3090 MHz, 13365 MHz, 600.00 W
+booted 2026-12-19T19:00:45-08:00 xid=0
+engine WW_PROMPT_SYNC_DIET=[] want=[]
+engine WW_PROMPT_FUSE_CHAIN=[] want=[]
+engine WW_ROUTE_READ_SM=[] want=[]
+engine WW_HOT_BEFORE_COLD=[] want=[]
+engine WW_WOB_SLICES=[4] production=[4]
+engine WW_COLLECT_SLICES=[4] production=[4]
+engine WW_ENGRAM_RETURN_SLICES=[] production=[]
+prompts_start 2026-12-19T19:00:47-08:00
+prompts_end 2026-12-19T19:01:27-08:00
+done 2026-12-19T19:01:35-08:00 xid_after=0

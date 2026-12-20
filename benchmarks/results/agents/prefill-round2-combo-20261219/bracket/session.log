@@ -1,0 +1,31 @@
+2026-12-19T18:59:16-08:00 session start: image white-whale:d457236 xid 0 power_cap 225000000 steps [C1 XA:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,BIG=1 XB:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1 C2:BIG=1 XR:WW_ROUTE_READ_SM=1 XH:WW_HOT_BEFORE_COLD=1 C3 PC:WW_SCRATCH_RECOVERY_TRACE=1,WW_ALLOC_TRACE=1,PLAN_ONLY=1 PA:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_ROUTE_READ_SM=1,WW_HOT_BEFORE_COLD=1,WW_SCRATCH_RECOVERY_TRACE=1,WW_ALLOC_TRACE=1,PLAN_ONLY=1 PB:WW_PROMPT_SYNC_DIET=1,WW_PROMPT_FUSE_CHAIN=1,WW_SCRATCH_RECOVERY_TRACE=1,WW_ALLOC_TRACE=1,PLAN_ONLY=1 PR:WW_ROUTE_READ_SM=1,VERIFY=1,WW_SCRATCH_RECOVERY_TRACE=1,WW_ALLOC_TRACE=1,PLAN_ONLY=1 PH:WW_HOT_BEFORE_COLD=1,WW_SCRATCH_RECOVERY_TRACE=1,WW_ALLOC_TRACE=1,PLAN_ONLY=1 W]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2880 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 405 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-19T18:59:16-08:00 begin C1 plan=0 plan_only=0 verify=0 big=0 env=[]
+2026-12-19T19:01:35-08:00 end C1 rc=0 60k:4.66s:3fc17bbcefdd 196k:14.42s:0875c8c13364 60k:4.54s:c9381c90daa7 196k:14.24s:9cd7e4e2545f recoveries prompts/arm 0/0 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T19:01:35-08:00 begin XA plan=0 plan_only=0 verify=0 big=1 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1]
+2026-12-19T19:04:20-08:00 end XA rc=0 60k:4.18s:3fc17bbcefdd 196k:13.03s:0875c8c13364 60k:4.08s:c9381c90daa7 196k:12.91s:9cd7e4e2545f 505k:34.57s:46cdedc48ca4 recoveries prompts/arm 0/0 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T19:04:20-08:00 begin XB plan=0 plan_only=0 verify=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1]
+2026-12-19T19:06:31-08:00 end XB rc=0 60k:4.34s:3fc17bbcefdd 196k:13.57s:0875c8c13364 60k:4.29s:c9381c90daa7 196k:13.36s:9cd7e4e2545f recoveries prompts/arm 0/0 pooled-scratch 1 in 1 bursts (max 1)
+2026-12-19T19:06:31-08:00 begin C2 plan=0 plan_only=0 verify=0 big=1 env=[]
+2026-12-19T19:09:24-08:00 end C2 rc=0 60k:4.61s:3fc17bbcefdd 196k:14.44s:0875c8c13364 60k:4.53s:c9381c90daa7 196k:14.41s:9cd7e4e2545f 505k:40.34s:46cdedc48ca4 recoveries prompts/arm 1/1 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T19:09:24-08:00 begin XR plan=0 plan_only=0 verify=0 big=0 env=[WW_ROUTE_READ_SM=1]
+2026-12-19T19:11:38-08:00 end XR rc=0 60k:4.60s:3fc17bbcefdd 196k:14.51s:0875c8c13364 60k:4.59s:c9381c90daa7 196k:14.72s:9cd7e4e2545f recoveries prompts/arm 1/1 pooled-scratch 4 in 1 bursts (max 4)
+2026-12-19T19:11:38-08:00 begin XH plan=0 plan_only=0 verify=0 big=0 env=[WW_HOT_BEFORE_COLD=1]
+2026-12-19T19:13:51-08:00 end XH rc=0 60k:4.49s:3fc17bbcefdd 196k:14.20s:0875c8c13364 60k:4.42s:c9381c90daa7 196k:14.01s:9cd7e4e2545f recoveries prompts/arm 0/0 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T19:13:51-08:00 begin C3 plan=0 plan_only=0 verify=0 big=0 env=[]
+2026-12-19T19:16:06-08:00 end C3 rc=0 60k:4.62s:3fc17bbcefdd 196k:14.55s:0875c8c13364 60k:4.61s:c9381c90daa7 196k:15.53s:9cd7e4e2545f recoveries prompts/arm 2/2 pooled-scratch 0 in 0 bursts (max 0)
+2026-12-19T19:16:06-08:00 begin PC plan=0 plan_only=1 verify=0 big=0 env=[WW_SCRATCH_RECOVERY_TRACE=1 WW_ALLOC_TRACE=1]
+2026-12-19T19:24:07-08:00 end PC rc=0 plan:61da3309f2d4 recoveries prompts/arm 0/59 pooled-scratch 45 in 12 bursts (max 6)
+2026-12-19T19:24:07-08:00 begin PA plan=0 plan_only=1 verify=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_SCRATCH_RECOVERY_TRACE=1 WW_ALLOC_TRACE=1]
+2026-12-19T19:31:50-08:00 end PA rc=0 plan:61da3309f2d4 recoveries prompts/arm 0/275 pooled-scratch 264 in 13 bursts (max 25)
+2026-12-19T19:31:50-08:00 begin PB plan=0 plan_only=1 verify=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_SCRATCH_RECOVERY_TRACE=1 WW_ALLOC_TRACE=1]
+2026-12-19T19:39:40-08:00 end PB rc=0 plan:61da3309f2d4 recoveries prompts/arm 0/272 pooled-scratch 264 in 11 bursts (max 46)
+2026-12-19T19:39:40-08:00 begin PR plan=0 plan_only=1 verify=1 big=0 env=[WW_ROUTE_READ_SM=1 WW_SCRATCH_RECOVERY_TRACE=1 WW_ALLOC_TRACE=1]
+2026-12-19T19:47:37-08:00 end PR rc=0 plan:61da3309f2d4 recoveries prompts/arm 0/326 pooled-scratch 318 in 17 bursts (max 65)
+2026-12-19T19:47:37-08:00 begin PH plan=0 plan_only=1 verify=0 big=0 env=[WW_HOT_BEFORE_COLD=1 WW_SCRATCH_RECOVERY_TRACE=1 WW_ALLOC_TRACE=1]
+2026-12-19T19:55:26-08:00 end PH rc=0 plan:61da3309f2d4 recoveries prompts/arm 0/69 pooled-scratch 48 in 15 bursts (max 6)
+2026-12-19T19:55:26-08:00 begin W (warm c1: C / XA / C)
+2026-12-19T20:04:02-08:00 end W rc=0 xid 0 -> 0
+2026-12-19T20:04:02-08:00 session end xid 0

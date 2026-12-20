@@ -1,5 +1,5 @@
-<!-- status: measured
-conclusion: Measured 2026-12-17 (session owner-chain-fusion), kept as a candidate for promotion. WW_PROMPT_FUSE_CHAIN (built, runtime, default off) is bit-identical (GPU test, cold hashes, planning) and shortens the owner's two boundary chains by ~1.25 and ~0.9 ms per layer (median layer cycle 40.10 -> 38.38 ms): cold TTFT -2.7 / -1.9 % at 60k / 196k, faster than both neighbouring controls. One 505k sample +5.0 % (40.80 vs 38.85 s), second sample not run (session paused): unresolved.
+<!-- status: promoted
+conclusion: Promoted 2026-12-19 (session prefill-round2-combo, image white-whale:d457236): WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM and WW_HOT_BEFORE_COLD on together in production; cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % against the neighbouring control, every hash identical, decode flat. Earlier: Measured 2026-12-17 (session owner-chain-fusion), kept as a candidate for promotion. WW_PROMPT_FUSE_CHAIN (built, runtime, default off) is bit-identical (GPU test, cold hashes, planning) and shortens the owner's two boundary chains by ~1.25 and ~0.9 ms per layer (median layer cycle 40.10 -> 38.38 ms): cold TTFT -2.7 / -1.9 % at 60k / 196k, faster than both neighbouring controls. One 505k sample +5.0 % (40.80 vs 38.85 s), second sample not run (session paused): unresolved.
 link: ../../benchmarks/reports/owner-chain-fusion-20261217.md
 -->
 
@@ -230,3 +230,9 @@ so deterministic; equal digests at ~220 points per arm stand for bit equality.
   expand and `flush_deferred_finish` (`src/batch.rs`). Kernels and their order are unchanged; only the buffer's
   lifetime moves. Not measured yet: the [round-2 plan](../../benchmarks/harness/plans/prefill-round2-combo.md) counts
   recoveries per planning chunk on every arm.
+
+## Correction 2026-12-19: promoted
+
+- Status measured → promoted: the four prefill round-2 flags are production settings since 2026-12-19
+  ([session prefill-round2-combo](../../benchmarks/reports/prefill-round2-combo-20261219.md); image `white-whale:d457236`).
+- The 505k question is settled for the combination: XA 34.57 s against the control's 40.34 s (one sample each). The planning recovery jump remains after the `release_retired_shared` fix (264 against 45 flag off, no time cost); open item in the ledger.

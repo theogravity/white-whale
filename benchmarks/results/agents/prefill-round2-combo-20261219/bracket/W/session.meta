@@ -1,0 +1,5 @@
+start 2026-12-19T19:55:26-08:00 image=white-whale:d457236 image_id=sha256:b1c46cd554a42d882c949fff4f31e786b021833296e6e49a9eb3796c519869a0 prime=warm prefix_dir=/home/theo/.cache/white-whale-bracket/b1c46cd554a42d88 (0 files, 0 bytes)
+phases=c1 session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 wt=/home/theo/src/ww-combo prod_up=0 xid_before=0
+boot_start 2026-12-19T19:55:26-08:00
+serving 2026-12-19T19:56:45-08:00 boot_s=79
+xid_after=0 cores=0 rc=0 end 2026-12-19T20:04:01-08:00

@@ -26,8 +26,10 @@ LIB = HARNESS / "lib.sh"
 sys.path.insert(0, str(REPO / "tools"))
 import ww_env  # noqa: E402  # type: ignore
 
-# The four levers of the prefill round-2 candidate.
+# The four levers of the prefill round-2 candidate (production settings since 2026-12-19, production.env).
 CANDIDATE = ("WW_PROMPT_SYNC_DIET", "WW_PROMPT_FUSE_CHAIN", "WW_ROUTE_READ_SM", "WW_HOT_BEFORE_COLD")
+# Experimental names outside production.env: an arm's value must not reach the next boot.
+EXPERIMENTAL = ("WW_EXPERT_FLAT", "WW_FETCH_EARLY", "WW_FETCH_LATE_ONE", "WW_RESIDENT_DISPATCH")
 
 
 def bash(script, env):
@@ -74,26 +76,29 @@ class ArmSettingsDoNotLeak(unittest.TestCase):
             return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
 
     def test_a_control_boot_after_a_candidate_arm_has_no_candidate_flag(self):
-        show = "; ".join(f'echo "{n}=${{{n}-unset}}"' for n in CANDIDATE + ("WW_WOB_SLICES",))
+        show = "; ".join(f'echo "{n}=${{{n}-unset}}"' for n in EXPERIMENTAL + CANDIDATE + ("WW_WOB_SLICES",))
+        arm = " ".join(f"{n}=1" for n in EXPERIMENTAL)
         got = self.run_lib(f"""
-            apply_env WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_WOB_SLICES=2
+            apply_env {arm} WW_PROMPT_SYNC_DIET=0 WW_ROUTE_READ_SM=verify WW_WOB_SLICES=2
             apply_env
             {show}""")
-        for name in CANDIDATE:
+        for name in EXPERIMENTAL:
             self.assertEqual(got[name], "unset", name)
+        for name in CANDIDATE:
+            self.assertEqual(got[name], "1", f"{name}: production.env's value is back")
         self.assertEqual(got["WW_WOB_SLICES"], "4", "production.env's value is back")
 
     def test_a_session_wide_value_is_kept_and_comes_back_after_an_arm(self):
         got = self.run_lib("""
-            export WW_HOT_BEFORE_COLD=0
-            apply_env WW_HOT_BEFORE_COLD=1 WW_ROUTE_READ_SM=verify
-            echo "arm=$WW_HOT_BEFORE_COLD,$WW_ROUTE_READ_SM"
-            apply_env WW_PROMPT_FUSE_CHAIN=1
-            echo "next=$WW_HOT_BEFORE_COLD,${WW_ROUTE_READ_SM-unset},$WW_PROMPT_FUSE_CHAIN"
+            export WW_FETCH_EARLY=0
+            apply_env WW_FETCH_EARLY=1 WW_RESIDENT_DISPATCH=1
+            echo "arm=$WW_FETCH_EARLY,$WW_RESIDENT_DISPATCH"
+            apply_env WW_EXPERT_FLAT=1
+            echo "next=$WW_FETCH_EARLY,${WW_RESIDENT_DISPATCH-unset},$WW_EXPERT_FLAT"
             apply_env
-            echo "control=$WW_HOT_BEFORE_COLD,${WW_PROMPT_FUSE_CHAIN-unset}"
+            echo "control=$WW_FETCH_EARLY,${WW_EXPERT_FLAT-unset}"
             echo "pin=$WW_PREFIX_TURN_STEPS" """)
-        self.assertEqual(got["arm"], "1,verify")
+        self.assertEqual(got["arm"], "1,1")
         self.assertEqual(got["next"], "0,unset,1")
         self.assertEqual(got["control"], "0,unset")
         self.assertEqual(got["pin"], "0", "the identity pin is re-applied")

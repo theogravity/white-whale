@@ -302,6 +302,14 @@ services:
       # seeds 1000 / 20261210, identical texts, C6 / 25k flat; `prep` (+0.9 ms) and `entry` (flat) stay off.
       # benchmarks/reports/session-ab-20261213.md, benchmarks/harness/plans/decode-fuse.md
       WW_DECODE_FUSE: "${WW_DECODE_FUSE:-hop}"
+      # Prefill round 2 (2026-12-19, image white-whale:d457236): four prompt-path levers, all bit-identical (engine default
+      # off; runtime-switchable). Cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % against the neighbouring control
+      # (60k 4.61 -> 4.18 s, 196k 14.44 -> 13.03 s, 505k 40.34 -> 34.57 s), every cold and planning hash identical,
+      # C1 404k decode flat. benchmarks/reports/prefill-round2-combo-20261219.md
+      WW_PROMPT_SYNC_DIET: "${WW_PROMPT_SYNC_DIET:-1}"
+      WW_PROMPT_FUSE_CHAIN: "${WW_PROMPT_FUSE_CHAIN:-1}"
+      WW_ROUTE_READ_SM: "${WW_ROUTE_READ_SM:-1}"
+      WW_HOT_BEFORE_COLD: "${WW_HOT_BEFORE_COLD:-1}"
       # Pass-through, not a production setting (engine default off; built 2026-12-13, not measured): decode MoE layers
       # without the per-layer route read-back (device-side residency, misses read from pinned host memory in the same
       # pass); bit-identical by construction, runtime-switchable on an idle engine.

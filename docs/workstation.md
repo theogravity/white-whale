@@ -2,13 +2,13 @@
 
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
-- Current image: **`white-whale:9a40c5e`** on the 1214 pack (pinned in `~/llm/models/.env` with `tools/ww switch-image`
-  since 2026-12-15, [session pack-1214](../benchmarks/reports/session-pack-1214-20261214.md)). `latest` is still
-  `4c1fe9e` (1017 pack, which this host no longer has) until the merge promotes `9a40c5e`.
-- Until `feature/pack-1214` is merged, production runs from the session worktree `/tmp/ww-1214` (its `compose.yml`,
-  profile and `plans/`; a `deploy/.env` there bridges to `~/llm/models/.env`), because the production checkout's
-  `compose.yml` still mounts the deleted 1017 path. After the merge: update the production checkout, then
-  `tools/ww down && tools/ww up` from it.
+- Current image: **`white-whale:d457236`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-19:
+  the four prefill round-2 flags `WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`, `WW_ROUTE_READ_SM` and
+  `WW_HOT_BEFORE_COLD` on, in the profile and the rotation template
+  ([session prefill-round2-combo](../benchmarks/reports/prefill-round2-combo-20261219.md)).
+  `white-whale:previous` = `c39f589` (v1.3.0).
+- Production starts from the production checkout `/home/theo/llm/white-whale` (`main`) or the rotation tool; both
+  run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.
 - Every production image, what it changed and its rollback: [CHANGELOG.md](../CHANGELOG.md).
 - The benchmark tables were measured on `tp2-r82-20261208`; every promotion since is listed in the [ledger](../benchmarks/experiment-ledger.md).

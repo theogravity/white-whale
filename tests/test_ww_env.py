@@ -102,7 +102,8 @@ class Rename(unittest.TestCase):
                           "WW_SPEC_VERIFY_SPLIT", "WW_IDLE_OWN_OUTPUT", "WW_PDL",
                           "WW_PREFIX_SHARE_EXTENT", "WW_PREFIX_EVICT", "WW_PREFIX_RESTORE_ASYNC", "WW_TOKENIZER",
                           "WW_SPEC_VERIFY_PREFETCH", "WW_DECODE_FUSE",
-                          "WW_PREFIX_QUEUE_PIN")
+                          "WW_PREFIX_QUEUE_PIN", "WW_PROMPT_SYNC_DIET", "WW_PROMPT_FUSE_CHAIN", "WW_ROUTE_READ_SM",
+                          "WW_HOT_BEFORE_COLD")
 
     # production values changed after the rename: (name, fixture value, production.env value)
     CHANGED_AFTER_RENAME = (("WW_COLD_PLAN", "/plans/cold-local.json", "/plans/cold-planning-1214.json"),

@@ -363,6 +363,10 @@ services:
       WW_EXPERT_GRID_FIT: "${WW_EXPERT_GRID_FIT:-1}"  # expert launches sized to the exact job count
       WW_PDL: "${WW_PDL:-1}"  # programmatic dependent launch on decode
       WW_DECODE_FUSE: "${WW_DECODE_FUSE:-hop}"  # exact launch-fusion group hop
+      WW_PROMPT_SYNC_DIET: "${WW_PROMPT_SYNC_DIET:-1}"  # fewer host syncs on prompt chunks
+      WW_PROMPT_FUSE_CHAIN: "${WW_PROMPT_FUSE_CHAIN:-1}"  # fused owner-GPU prompt elementwise chain
+      WW_ROUTE_READ_SM: "${WW_ROUTE_READ_SM:-1}"  # prompt route read-back by SM stores
+      WW_HOT_BEFORE_COLD: "${WW_HOT_BEFORE_COLD:-1}"  # hot prompt experts queued before cold ones
       WW_QKV_PREP_FUSE: "${WW_QKV_PREP_FUSE:-1}"  # fused window-key norm, rotation and packing
       WW_SPLIT_ARGMAX: "${WW_SPLIT_ARGMAX:-1}"  # target token from per-GPU vocabulary halves
       WW_VERIFY_MX_TILES_UPTO: "${WW_VERIFY_MX_TILES_UPTO:-48}"  # one token tile for small verifications

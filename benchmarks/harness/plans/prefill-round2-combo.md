@@ -1,7 +1,8 @@
 # Prefill round 2: the combined candidate (plan, 2026-12-19)
 
 Bracket for branch `candidate/prefill-round2`, which merges three experiment branches, each with a default-off,
-runtime-switchable lever. Written before GPU time; not run yet. The
+runtime-switchable lever. Written before GPU time. **Run 2026-12-19 18:59 – 20:04 PST: all four promoted
+([session report](../../reports/prefill-round2-combo-20261219.md)).** The
 [combination review](../../../docs/notes/prefill-round2-combo-review-2026-12-19.md) is folded in (fusion
 recovery fix, `verify` only in identity runs, slice counts fixed, `WW_HOT_BEFORE_COLD` hash-gated).
 

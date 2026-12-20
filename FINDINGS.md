@@ -1036,6 +1036,59 @@ shipping, one commit and one test per finding:
 The lesson: every limit was set by comparing with vLLM's code, not its documentation. vLLM's 256 MiB cap and its
 retries were missing from the design note's own parity table.
 
+### Phase L. Cold prefill against vLLM, two rounds (2026-12-17 to 12-19)
+
+**Starting point.** On the 1214 pack at 225 W vLLM led cold single prompts by +18 / +14 / +10 % at 60k / 196k / 505k
+(session cmp-1214, §6). The 196k profile showed overlap, not kernels: per 12,288-row chunk ~900 ms wall, both GPUs busy
+only ~370 ms, neither busy ~160 ms, most of it under a copy.
+
+#### L1. Round 1: moving work and copies between the GPUs (rejected)
+
+Three experiments, each on its own branch, all bit-identical where they ran, none faster:
+
+| Experiment | Mechanism | Result | Record |
+|---|---|---|---|
+| prompt-mirror-h | The peer keeps a replica of the residual stream; the x push goes away | +1.8 to +2.0 % TTFT | branch `experiment/prompt-mirror-h` (`ad3be01f`), its report |
+| prompt-lanes-threaded | A second prompt lane on its own host thread, two chunks of one session paired | pair / serial 1.01–1.06 (gate 0.85), +0.3 to +5.1 % TTFT | branch `experiment/prompt-lanes-threaded` (`f0bc5d42`), not mergeable as is (a 47 MB log in its history) |
+| cold-prefetch-copy-hide | Next layer's cold experts uploaded during this layer's attention | +4.5 to +6.3 % TTFT | branch `experiment/cold-prefetch-copy-hide` (`6f100936`), its report |
+
+- **The PCIe lesson.** Without NVLink every peer-to-peer byte shares the host PCIe paths with the expert uploads.
+  Mirror-h removed the x push but added ~1.6 GB of other traffic per chunk; the prefetch moved uploads into the
+  attention window and exposed more link time (48 → 96 ms per chunk).
+- **The sync lesson.** Extra streams multiply device-wide synchronisations: the lanes' kernels overlapped 1–2 % on
+  GPU 0 while `cudaFree` and device syncs rose several-fold.
+- The conclusion steered round 2: shrink the owner GPU's own serial work and the synchronisation count on the
+  single-lane path instead of moving work.
+
+#### L2. Round 2: the owner's chain and the sync count (kept)
+
+| Lever | What it does | Alone (2026-12-17) | Record |
+|---|---|---|---|
+| `WW_PROMPT_SYNC_DIET` | Per-layer pool fences, staged uploads, stream waits instead of host waits: `cudaFree` 23 → 3.5 and `cudaMalloc` 22 → 1 per chunk | −3 to −8 % | [report](benchmarks/reports/prompt-sync-diet-20261217.md) |
+| `WW_PROMPT_FUSE_CHAIN` | Fewer passes over memory at the FFN and attention boundaries on the owner GPU | −2.7 / −1.9 % (60k / 196k) | [report](benchmarks/reports/owner-chain-fusion-20261217.md) |
+| `WW_ROUTE_READ_SM`, `WW_HOT_BEFORE_COLD` | Route read-back by SM stores instead of a copy queued behind the x push; hot expert groups before the cold join | together −3.3 % on one 196k prompt | [report](benchmarks/reports/owner-window-critical-path-20261217.md) |
+
+- The sync diet freed idle time that reappeared as router read-back wait (381 → 531 ms per chunk). That is why the
+  read-back lever matters only on top of it.
+
+#### L3. The combination (promoted 2026-12-19)
+
+One image with all four, bracketed lever by lever on cold boots
+([session prefill-round2-combo](benchmarks/reports/prefill-round2-combo-20261219.md)):
+
+| Arm | 60k (s) | 196k (s) | 505k (s) |
+|---|---:|---:|---:|
+| Control C2 | 4.57 | 14.43 | 40.34 |
+| Sync diet + fusion | 4.31 | 13.46 | — |
+| All four | **4.13** | **12.97** | **34.57** |
+| vLLM (cmp-1214, not re-run) | 3.88 | 12.89 | 36.06 |
+
+- All four: −10 / −10 / −14.3 % against the control, every hash identical, decode flat, planning wall −3.4 %.
+- `WW_ROUTE_READ_SM` alone was flat; inside the four it is worth ~1.4 % (a difference of arm means).
+- Open: more pooled-scratch retries on planning boots with fusion or the SM read-back (no time cost), and the
+  prompt-phase VRAM floor, which was tight on the controls too
+  ([ledger, open items](benchmarks/experiment-ledger.md#open-items-2026-12-09)).
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from
@@ -1196,6 +1249,11 @@ Where vLLM leads, and why:
   runs on host threads (its own repository measures a cold page cache at 225 W within 1–2 s of a warm one). Not
   isolated here. White Whale still reaches the last first token of a six-client 404k prime first (−3 %): concurrency
   hides less of its prefill than vLLM's single-prompt path does.
+  - Since 2026-12-19 (Phase L, [session prefill-round2-combo](benchmarks/reports/prefill-round2-combo-20261219.md)):
+    the four prefill round-2 flags bring White Whale's cold single prompts to 4.13 / 12.97 / 34.57 s. Against
+    cmp-1214's vLLM numbers that is +6.4 % at 60k, parity at 196k (+0.6 %) and −4.1 % (White Whale faster) at 505k.
+  - These come from the harness bracket on cold boots, not from a comparison session: vLLM was not re-run, and the
+    table above keeps the cmp-1214 values.
 - **Planning decode, C1 and C3.** vLLM verifies 5 drafts per step and accepts 2.0–2.6 of them; at C1 White Whale's
   gate proposes 3.0–3.3 and accepts 1.9–2.2. On 1214 the gap narrowed at seed 1000 (−1.5 %), stayed at 20261210 (−10.3 %)
   and widened at C3 (−20.2 %, was −14.2 %).
@@ -1219,7 +1277,7 @@ Remaining levers ([open items](benchmarks/experiment-ledger.md#open-items-2026-1
 
 | Lever | Estimated value | Status |
 |---|---|---|
-| Cold single-prompt prefill against vLLM at 225 W | vLLM leads 10–18 % (session cmp-1214); White Whale's Engram gather and prompt path are the candidates | Open; the page-cache question of session V is answered (vLLM is faster at a 64–75 % resident cache) ([BENCHMARKS.md](BENCHMARKS.md#vllm-prefill-and-the-page-cache)) |
+| Cold single-prompt prefill against vLLM at 225 W | vLLM led 10–18 % (session cmp-1214); since the round-2 flags (2026-12-19, harness bracket) +6.4 % at 60k, parity at 196k, White Whale −4 % at 505k | Open; the page-cache question of session V is answered (vLLM is faster at a 64–75 % resident cache) ([BENCHMARKS.md](BENCHMARKS.md#vllm-prefill-and-the-page-cache)) |
 | Acceptance / tokens per step at planning contexts | 2.66–2.73 against 3.17 tokens per step; at equal depth ~0.06 of the gap is the head, ~0.12–0.18 engine-side ([session I](benchmarks/reports/session-i-20261211.md)) | Open; a cheaper step also lets the gate go deeper |
 | Adaptive expert-cache cap (g2) | −0.2 to −0.5 ms per planning step | Killed by the room probe; reopen when ≥ 4 GiB per GPU can be freed |
 | Shared expert on the idle card (d2) | −0.10 to −0.25 ms per planning step | Open, not built |

@@ -16,6 +16,14 @@ Outputs at temperature 0 are bit-identical across all images, except for multi-t
 
 Each row of the table leads with the promoted flag or the change; the lines after it give the effect, the identity checks, what else the image brings and the rollback.
 
+## Unreleased (workstation production)
+
+Images in production on the workstation since the last release; the next `## vX.Y.Z` section takes them over.
+
+| Image | Since | Change | Record |
+|---|---|---|---|
+| `white-whale:d457236` (= `latest`) | 2026-12-19 | Four prompt-path flags on together: `WW_PROMPT_SYNC_DIET=1`, `WW_PROMPT_FUSE_CHAIN=1`, `WW_ROUTE_READ_SM=1`, `WW_HOT_BEFORE_COLD=1` (engine default off; runtime-switchable).<br>**Effect:** cold TTFT 60k / 196k / 505k 4.57 / 14.43 / 40.34 → 4.13 / 12.97 / 34.57 s (−10 / −10 / −14.3 %) against the neighbouring control; planning wall −3.4 %; warm C1 404k decode flat (17.16 against 17.27 / 17.11 ms).<br>**Identity:** every cold prompt hash (60k, 196k, 505k) and planning `61da3309f2d4` identical on every arm; `WW_ROUTE_READ_SM=verify` 1,720 / 1,720 reads equal; Xid 0 → 0.<br>**Also brings:** the harness fixes (every flag forwarded to cold boots, arm settings isolated per boot, `~` in `WW_ENV_FILE`), `moe::release_retired_shared` (fusion's shared-expert buffer released after the attention-boundary expand) and new `/metrics` fields for the levers ([API.md](API.md)).<br>**Open:** more pooled-scratch retries on planning boots (264 against 45, no time cost).<br>**Rollback:** the four flags `=0` through `/admin/flags`, or `white-whale:c39f589` (= `previous`) (it predates the four names and logs them as unknown; revert the four profile lines to silence that) | [session prefill-round2-combo](benchmarks/reports/prefill-round2-combo-20261219.md) |
+
 ## v1.3.0
 
 Image input: `ghcr.io/theogravity/white-whale:1.3.0` (also `1.3`, `latest`). In production on the workstation as

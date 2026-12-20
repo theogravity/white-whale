@@ -1,5 +1,5 @@
-<!-- status: open
-conclusion: Review of combining the three prefill round-2 levers (WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM + WW_HOT_BEFORE_COLD; branches off main 11c29c75). No correctness hazard between them: every retirement happens after its last reader is enqueued, and the pool fences join every tracked stream. The fusion branch's 8x planning recoveries are one pooled-scratch retry per fused layer (457 of 469, all "evicted 0 slots"): the retained shared-expert output (retired_shared, rows x 5120 fp32 = 240 MiB at 12,288 rows) is still held when the next layer's shared() allocates the same size on GPU 1. Fix: drop retired_shared right after the attention-boundary expand flushed its finish slices. Merge items: FLAGS array length 110, regenerate CONFIGURATION.md, gen_override lists all four names, API.md lacks the fusion and owner-window /metrics fields. Identity of WW_HOT_BEFORE_COLD is not yet hash-gated.
+<!-- status: promoted
+conclusion: Promoted 2026-12-19 (session prefill-round2-combo, image white-whale:d457236): WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM and WW_HOT_BEFORE_COLD on together in production; cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % against the neighbouring control, every hash identical, decode flat. Earlier: Review of combining the three prefill round-2 levers (WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM + WW_HOT_BEFORE_COLD; branches off main 11c29c75). No correctness hazard between them: every retirement happens after its last reader is enqueued, and the pool fences join every tracked stream. The fusion branch's 8x planning recoveries are one pooled-scratch retry per fused layer (457 of 469, all "evicted 0 slots"): the retained shared-expert output (retired_shared, rows x 5120 fp32 = 240 MiB at 12,288 rows) is still held when the next layer's shared() allocates the same size on GPU 1. Fix: drop retired_shared right after the attention-boundary expand flushed its finish slices. Merge items: FLAGS array length 110, regenerate CONFIGURATION.md, gen_override lists all four names, API.md lacks the fusion and owner-window /metrics fields. Identity of WW_HOT_BEFORE_COLD is not yet hash-gated.
 link: ../../benchmarks/experiment-ledger.md
 -->
 # Review: combining the prefill round-2 levers (2026-12-19)
@@ -251,3 +251,9 @@ Besides TTFT, per arm (counter names as each branch adds them to `/metrics`):
 | VRAM floor per GPU | `*.vram.gz`, timed window and planning | Not below the single-lever arms; lowest seen: 24 MiB free on GPU 2 (fusion control C4), 234 MiB (sync diet round 1) |
 | `MoE allocation OOM` retries | Server log | Not above controls |
 | Xid count | Host | Unchanged; a new Xid stops the session |
+
+## Correction 2026-12-19: promoted
+
+- Status open → promoted: the four prefill round-2 flags are production settings since 2026-12-19
+  ([session prefill-round2-combo](../../benchmarks/reports/prefill-round2-combo-20261219.md); image `white-whale:d457236`).
+- Identity held on every arm, as section C argued (`WW_HOT_BEFORE_COLD` hash-gated: identical). The section A fix did not remove the planning recovery jump (264 with fusion against 45 flag off; `WW_ROUTE_READ_SM` alone 318), so `retired_shared` is not its only cause; no time cost. Open item in the ledger.

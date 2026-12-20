@@ -1,5 +1,5 @@
-<!-- status: open
-conclusion: Per-layer critical path of cold prompt chunks (capture P1, c39f589, 196k): the route read-back waits 1.6 ms behind the x push on the copy engine and the hot expert groups wait for the cold uploads; the peer starts its experts 4.7 ms after the top-k. Built (runtime, default off): WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD, runtime slice knobs. Measured so far: slices flat; both levers together -2.0 ms per layer and -3.3 % on one cold 196k prompt (capture NAB2); WW_ROUTE_READ_SM verify 0 mismatches, planning 61da3309f2d4. Per-lever cold bracket pending (session paused).
+<!-- status: promoted
+conclusion: Promoted 2026-12-19 (session prefill-round2-combo, image white-whale:d457236): WW_PROMPT_SYNC_DIET, WW_PROMPT_FUSE_CHAIN, WW_ROUTE_READ_SM and WW_HOT_BEFORE_COLD on together in production; cold TTFT 60k / 196k / 505k -10 / -10 / -14.3 % against the neighbouring control, every hash identical, decode flat. Earlier: Per-layer critical path of cold prompt chunks (capture P1, c39f589, 196k): the route read-back waits 1.6 ms behind the x push on the copy engine and the hot expert groups wait for the cold uploads; the peer starts its experts 4.7 ms after the top-k. Built (runtime, default off): WW_ROUTE_READ_SM, WW_HOT_BEFORE_COLD, runtime slice knobs. Measured so far: slices flat; both levers together -2.0 ms per layer and -3.3 % on one cold 196k prompt (capture NAB2); WW_ROUTE_READ_SM verify 0 mismatches, planning 61da3309f2d4. Per-lever cold bracket pending (session paused).
 link: ../../benchmarks/reports/owner-window-critical-path-20261217.md
 -->
 # Owner window: the router round trip and the exchange pattern of prompt layers (2026-12-17)
@@ -111,3 +111,9 @@ Branch `experiment/owner-window-critical-path`; plan:
   `owner_window_and_slice_flags_switch_at_runtime`.
 - Not prefix-namespace flags: they move copies and queue order, not arithmetic (CONTRIBUTING, "Prefix-tier epoch");
   the identity gate checks that.
+
+## Correction 2026-12-19: promoted
+
+- Status open → promoted: the four prefill round-2 flags are production settings since 2026-12-19
+  ([session prefill-round2-combo](../../benchmarks/reports/prefill-round2-combo-20261219.md); image `white-whale:d457236`).
+- Per-lever verdicts: `WW_HOT_BEFORE_COLD` alone −2.2 to −6.2 %; `WW_ROUTE_READ_SM` alone flat (not faster than both controls), ~1.4 % inside the four once the sync diet removes the allocator churn. Both promoted with the other two.
