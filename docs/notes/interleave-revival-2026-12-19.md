@@ -127,6 +127,7 @@ It requires the decoder to outlast every prompt, so the head-parallel gate is co
 | Hot before cold (`WW_HOT_BEFORE_COLD`) | Slots taken for a group stay unevictable until its kernels are issued | Per group, inside one layer; already true for whole chunks followed by a decode round |
 | Vision routing mask (`Runtime::image_rows`) | Set for the chunk, cleared after it | Image chunks never pause |
 | Transient floor | Kept once per chunk | Once at the first slice |
+| Async prefix stores (`WW_PREFIX_STORE_ASYNC=1`, production) | No store copy crosses a step boundary | The copies issued at the chunk's start are finished at its first pause (a request cancelled between steps drops its cache) |
 
 The GPU test's third arm runs the interleave with all four levers on against the plain off arm.
 

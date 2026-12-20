@@ -4196,6 +4196,12 @@ impl Model {
         if let Some(cursor) = slice.paused.take() {
             // Paused: an error above cannot leave a cursor behind.
             target?;
+            // `WW_PREFIX_STORE_ASYNC`: the store copies issued at this chunk's
+            // start never cross a step boundary (a cancelled request drops
+            // its cache between steps), as at a whole chunk's end.
+            if !self.store_pending.is_empty() {
+                self.finish_store_copies();
+            }
             crate::runtime::phase::report(timer, &label);
             run.cursor = Some(cursor);
             run.next += 1;
