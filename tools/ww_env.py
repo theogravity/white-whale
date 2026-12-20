@@ -53,8 +53,8 @@ def bridge_file(environ=None):
     to bridge a file outside the checkout, e.g. a workstation's ~/llm/models/.env: docs/workstation.md); None.
     A leading ~/ in the line is the invoking user's home (expand_home), also under sudo."""
     explicit = get("WW_ENV_FILE", environ=environ)
-    if explicit:
-        return explicit
+    if explicit:   # a literal ~/ from the environment too (2026-12-19: the restore refused `~/llm/models/.env`)
+        return expand_home(explicit, environ)
     named = _file_values(REPO / "deploy" / ".env").get("WW_ENV_FILE")
     return expand_home(named, environ) if named else None
 
@@ -71,7 +71,7 @@ def env_files(environ=None):
     else the file deploy/.env names in its WW_ENV_FILE line, then deploy/.env (the order tools/ww_env.sh uses).
     Compose gets them reversed (later --env-file wins), so the bridged file wins there too."""
     if get("WW_ENV_FILE", environ=environ):
-        return [get("WW_ENV_FILE", environ=environ)]
+        return [expand_home(get("WW_ENV_FILE", environ=environ), environ)]
     bridge = bridge_file(environ)
     return ([bridge] if bridge else []) + [str(REPO / "deploy" / ".env")]
 

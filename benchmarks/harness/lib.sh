@@ -45,6 +45,11 @@ REPO="$(cd "$HARNESS/../.." && pwd)"
 # WW_* names only; apply_env refuses an ENV=VAL argument with the retired DS4_ prefix (docs/names.md).
 # shellcheck source=../../tools/ww_env.sh
 source "$REPO/tools/ww_env.sh"
+# WW_ENV_FILE with a leading ~/ (2026-12-17: a session exported deploy/.env's literal `~/llm/models/.env`; compose got
+# no env file and `tools/ww up` refused the restore, production stayed down 3 min): expanded once here, against the
+# invoking user's home as for deploy/.env's line, so every child (compose --env-file, tools/ww, the clients) sees
+# the absolute path. A named file that does not exist stops stop_production before anything is stopped.
+if [ -n "${WW_ENV_FILE:-}" ]; then export WW_ENV_FILE; WW_ENV_FILE=$(ww_expand_home "$WW_ENV_FILE"); fi
 # Production checkout (WW_PROD_REPO above): a harness run from a linked worktree must not restore production from
 # the worktree, where `tools/ww up` refuses (no deploy/.env) and plans/ disappears with the worktree.
 PROD_REPO=${WW_PROD_REPO:-$REPO}
@@ -267,10 +272,28 @@ HANG_CAPTURE_ENV=(WW_FAULT_EXIT_SECONDS=0)
 # Fatal engine log lines (grep -E; warm_bracket.py FATAL is the same list for the Python drivers, tests/test_harness_hang.py
 # keeps them in step). `engine down:` is the engine's own fault line (API.md "Health"), `step hang:` its step-hang reason.
 FATAL_RE='error 700|terminating worker|illegal memory|Could not retire|LSE writes|Warp MMU|POISON CHECK FAILED|engine marked unavailable|engine down:|step hang:'
+# Per-boot isolation (2026-12-19; sessions H and prompt-mirror-h: a boot inherited the previous arm's exported flag):
+# apply_env exports into the calling shell, so a driver that boots several arms in one shell would carry an arm's
+# ENV=VAL into the next boot (a control booted with the candidate flag). Each call first undoes the previous call's
+# ENV=VAL exports: a name gets back the value it had before that call, or is unset. production.env and the pins are
+# re-applied on every call anyway.
+_HARNESS_ARM_NAMES=()
+declare -A _HARNESS_ARM_PRIOR=()
 apply_env() {
+    local n kv
+    for n in "${_HARNESS_ARM_NAMES[@]}"; do
+        if [ -n "${_HARNESS_ARM_PRIOR[$n]+x}" ]; then export "$n=${_HARNESS_ARM_PRIOR[$n]}"; else unset "$n"; fi
+    done
+    _HARNESS_ARM_NAMES=(); _HARNESS_ARM_PRIOR=()
+    for kv in "$@"; do   # the values before this call, for the next call's undo
+        n=${kv%%=*}
+        [[ " ${_HARNESS_ARM_NAMES[*]} " == *" $n "* ]] && continue
+        _HARNESS_ARM_NAMES+=("$n")
+        [ -n "${!n+x}" ] && _HARNESS_ARM_PRIOR[$n]=${!n}
+    done
     set -a; source "$HARNESS/production.env"; set +a
     local pin; for pin in "${HARNESS_PINS[@]}"; do export "$pin"; done
-    local kv; for kv in "$@"; do
+    for kv in "$@"; do
         # the retired pre-rename prefix (2026-12-15, docs/names.md): the engine would ignore it and boot on the default
         case $kv in DS4_*) echo "apply_env: $kv: the DS4_ prefix is retired; use WW_${kv#DS4_}" >&2; return 2 ;; esac  # ww-env: legacy
         export "$kv"
@@ -370,8 +393,18 @@ server_up() {
 # (exit 3, its WW_TEST_SANDBOX=1 belt) ends the run with exit 3 before the docker fallback: production is never
 # stopped by a run whose restore `tools/ww up` would refuse too (ops review pass 6, U3).
 stop_production() {
-    local c seen=() rc=0 err
+    local c seen=() rc=0 err missing
     gpu_lock_take || exit 75
+    # The restore (`tools/ww up`) refuses a bridged env file that does not exist: refuse to stop production instead.
+    missing=$(production_env python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import ww_env
+print(ww_env.missing_bridge() or "")' "$PROD_REPO/tools" 2>/dev/null) || missing=""
+    if [ -n "$missing" ]; then
+        HARNESS_REFUSED="env file $missing not found (WW_ENV_FILE): tools/ww up would refuse the restore"
+        echo "$(date -Is) stop_production: $HARNESS_REFUSED; nothing stopped" >> "$OUT/restore.log"
+        echo "$(basename "$0"): refused: env file $missing not found (WW_ENV_FILE): \`tools/ww up\` would refuse to" \
+             "restore production; fix WW_ENV_FILE (an absolute path); production was not stopped" >&2
+        exit 3
+    fi
     for c in "${PROD_CONTAINERS[@]}"; do docker ps -aq -f "name=^$c\$" | grep -q . && seen+=("$c"); done
     if [ ${#seen[@]} -gt 0 ]; then
         echo "$(date -Is) $(basename "$0") $$: stopped ${seen[*]} (out $OUT)" >> "$PROD_MARKER"

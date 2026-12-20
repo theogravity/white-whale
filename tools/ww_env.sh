@@ -7,6 +7,7 @@
 #                      then from each file of ww_env_files in turn; status 1 when none.
 #   ww_env_files       print the env files in lookup order (tools/ww_env.py env_files): $WW_ENV_FILE alone when the
 #                      environment sets it; else the file deploy/.env names in its WW_ENV_FILE line, then deploy/.env.
+#                      A leading ~/ ($HOME/, ${HOME}/) in either is the invoking user's home (ww_expand_home).
 #                      Compose takes them reversed (later --env-file wins), so the bridged file wins there too.
 #   auth_header_file   write "Authorization: Bearer <key>" and "x-api-key: <key>" (the Anthropic wire) for $API_KEY
 #                      to a private file (mode 0600, in a mktemp -d directory under $XDG_RUNTIME_DIR, else $TMPDIR
@@ -30,18 +31,26 @@ _ww_invoking_home() {
     fi
     printf '%s\n' "${h:-$HOME}"
 }
+# ww_expand_home PATH: a leading ~/, $HOME/ or ${HOME}/ (or the bare word) expanded with the invoking user's home
+# (tools/ww_env.py expand_home); any other path unchanged.
+ww_expand_home() {
+    # shellcheck disable=SC2088  # literal ~ / $HOME forms are matched on purpose
+    case $1 in
+    "~"|'$HOME'|'${HOME}') _ww_invoking_home ;;
+    "~/"*) printf '%s\n' "$(_ww_invoking_home)/${1#"~/"}" ;;
+    '$HOME/'*) printf '%s\n' "$(_ww_invoking_home)/${1#'$HOME/'}" ;;
+    '${HOME}/'*) printf '%s\n' "$(_ww_invoking_home)/${1#'${HOME}/'}" ;;
+    *) printf '%s\n' "$1" ;;
+    esac
+}
 ww_env_files() {
     local named
-    if [ -n "${WW_ENV_FILE:-}" ]; then printf '%s\n' "$WW_ENV_FILE"; return 0; fi
+    # WW_ENV_FILE from the environment gets the same ~ expansion as deploy/.env's line (2026-12-19: a literal ~ from
+    # the environment named no file, and the restore refused)
+    if [ -n "${WW_ENV_FILE:-}" ]; then ww_expand_home "$WW_ENV_FILE"; return 0; fi
     if [ -f "$_WW_ENV_REPO/deploy/.env" ]; then
         named=$(grep -E '^WW_ENV_FILE=' "$_WW_ENV_REPO/deploy/.env" | head -1 | cut -d= -f2-) || named=""  # set -e callers
-        # shellcheck disable=SC2088  # a literal ~/ in the file is expanded here, as tools/ww_env.py does
-        case $named in
-        "~/"*) named="$(_ww_invoking_home)/${named#"~/"}" ;;
-        '$HOME/'*) named="$(_ww_invoking_home)/${named#'$HOME/'}" ;;
-        '${HOME}/'*) named="$(_ww_invoking_home)/${named#'${HOME}/'}" ;;
-        esac
-        [ -z "$named" ] || printf '%s\n' "$named"
+        [ -z "$named" ] || ww_expand_home "$named"
     fi
     printf '%s\n' "$_WW_ENV_REPO/deploy/.env"
 }
