@@ -1,2 +1,4 @@
 2026-12-20T01:55:45-08:00 final.sh 3740914: end of run: production DOWN, not restored: NO_RESTORE=1
 2026-12-20T01:55:46-08:00 final.sh 3740914: post-check production: DOWN
+2026-12-20T03:01:35-08:00 final.sh 69168: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-20T03:01:35-08:00 final.sh 69168: post-check production: DOWN

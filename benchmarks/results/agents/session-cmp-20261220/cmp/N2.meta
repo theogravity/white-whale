@@ -1,0 +1,14 @@
+start 2026-12-20T03:01:35-08:00 label=N2 engine=native
+image=white-whale:3688164 image_id=sha256:dd0247d0655212c797fd63cd9bf175fe0d1ad393f8349634f71049adecefe8f0 revision=3688164ee62a1e6e5aef9f803a7927e941b58d6f args=native-flags.env(224 production flags) WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 harness=b727d726
+native_flags=/home/theo/src/ww-cmp2/benchmarks/results/agents/session-cmp-20261220/cmp/native-flags.env sha256=54e81941ea5e29d9 cold_plan=WW_COLD_PLAN=/plans/cold-planning-1214.json
+xid_before=0
+cpu_power_cap_uW=225000000
+boot_start 2026-12-20T03:01:35-08:00 home_free=893G
+env_unexpected_diff=< WW_DEFAULT_MAX_TOKENS= > WW_DEFAULT_MAX_TOKENS=65536 
+serving 2026-12-20T03:03:10-08:00 home_free=893G
+engram_resident_serving=88.7%
+engram_read_s=27.037313031
+engram_resident_warm=100.0%
+vram_after_boot 1, 10574, 86768 2, 5392, 91950 
+phase_boot 2026-12-20T03:03:38-08:00 home_free=893G
+warmup 2026-12-20T03:03:39-08:00 home_free=893G

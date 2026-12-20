@@ -1,0 +1,3 @@
+/home/theo/src/ww-cmp2/benchmarks/results/agents/session-cmp-20261220/cmp/V1-short-c1.jsonl: waves [293, 291, 279, 271, 277, 292] mean 283.8 tok/s; hashes ['cbb9d8b6', 'c88baeea', '2289345e', 'd11308f5']
+/home/theo/src/ww-cmp2/benchmarks/results/agents/session-cmp-20261220/cmp/V1-short-c4.jsonl: waves [572, 581, 578, 587, 562, 566] mean 574.3 tok/s; hashes ['3b87912a', '9b123f2e', 'f9762b4e', '37d54d10']
+/home/theo/src/ww-cmp2/benchmarks/results/agents/session-cmp-20261220/cmp/V1-short-c6.jsonl: waves [663, 682, 673, 635, 647, 662] mean 660.3 tok/s; hashes ['ec40c210', 'b65d2a6d', 'c7ba0b4d', 'b47b4a68']
