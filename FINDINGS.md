@@ -1157,6 +1157,23 @@ Session prime-regression ([report](benchmarks/reports/prime-regression-20261220.
 - **Lesson:** a lever that changes how far the host runs ahead of the GPUs changes how much transient memory is in
   flight. Single-prompt brackets do not see that; the six-client cold prime does.
 
+#### L7. The fixed cost per request (2026-12-20)
+
+Session request-fixed-cost ([report](benchmarks/reports/request-fixed-cost-20261220.md),
+[note](docs/notes/request-fixed-cost-2026-12-20.md)):
+
+- **Where 60k lost:** White Whale's per-token slope was already below vLLM's. The fixed part of a cold request was
+  355–440 ms at 60k (9–11 % of TTFT) and 523–694 ms at 196k (4–5 %).
+- **Its largest piece:** the decoder passes of the steps that end at a prefix store point (layers 20–39 on 128 rows,
+  60–110 ms each, cold experts read from host). Only the stored snapshot reads them.
+- **Lever:** `WW_DEFER_CHECKPOINT_DECODER=1` runs those passes after the first token and patches the held snapshot.
+  - 60k −4.5 to −4.9 %, 196k −2.0 to −2.8 % at the first token; 60k is now ahead of vLLM V1.
+  - Part of it is moved work: token 2 gains only 0.1–1.1 %. The whole request is still 0.1–1.1 % shorter: a pass
+    after the prompt costs ~60 ms against 60–110 ms inside a step.
+  - Outputs and snapshots identical; agent-turn wall flat. Promoted as `white-whale:5f06f3b`.
+- **Lesson:** split TTFT into slope and per-request cost before tuning kernels: the 60k gap was a fixed cost, not a
+  rate.
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from

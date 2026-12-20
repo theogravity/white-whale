@@ -208,6 +208,15 @@ Session cmp-20261220 (2026-12-20), as in the header table. Rates are aggregate t
   comparison.
 - White Whale's single cold prompts are 10–15 % faster than on 2026-12-15, from the five prompt-path flags promoted on
   2026-12-19 ([How the engine got here](#how-the-engine-got-here)).
+- **Since the comparison (2026-12-20, [session request-fixed-cost](benchmarks/reports/request-fixed-cost-20261220.md)):**
+  `WW_DEFER_CHECKPOINT_DECODER=1` in production (`white-whale:5f06f3b`). It runs the decoder passes that only the
+  stored prefix snapshots read after the first token.
+  - Cold TTFT 60k 4.03 → 3.83–3.84 s (15.6–15.7k tok/s, above vLLM V1's 15.4k), 196k 12.67–12.72 → 12.37–12.40 s
+    (15.8k tok/s), 505k 33.89 → 33.77 s (one sample); harness cold boots against neighbouring controls.
+  - Part of this gain moves work past the first token: token 2 comes 0.1–1.1 % earlier, not 2–5 %. With 512 / 2,048
+    generated tokens on identical text the whole request is 0.5–1.1 % (60k) and 0.1–0.5 % (196k) shorter.
+  - Agent turns (the closed-loop fixture): session wall flat, first request 2.96 → 2.69 s. Outputs identical.
+  - vLLM not re-run.
 
 ### Six-client cold prefill regressed
 
