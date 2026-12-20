@@ -158,6 +158,16 @@
 #     env -u SHELLOPTS bash tools/test_gpu.sh cuda_slow_builder_counts_every_missing_route -- --nocapture
 #     compute-sanitizer --tool racecheck --racecheck-report hazard --kernel-name "regex=build_decode_descriptors" \
 #       <that binary> moe::tests::cuda_slow_builder_counts_every_missing_route --include-ignored --exact --test-threads=1
+#
+# Decode-priority prefill interleave (WW_PREFILL_INTERLEAVE, docs/notes/interleave-revival-2026-12-19.md): checkpoint,
+#   both GPUs; a decoder beside a 3-chunk prompt, arms off / on (ROWS 1024) / on + the prefill round-2 levers / off
+#   through the runtime cells: prompt and decoder tokens, KV and DSpark snapshots at every checkpoint identical, the
+#   on arms paused. Production WW_* settings (the 12,288-row chunk needs WW_TP2_PREFILL=1) without production.env's
+#   container paths, and a cold plan that fits the 32 GiB test cap (session F's three failed attempts: this script's
+#   empty WW_PREFIX_DIR, the missing production settings, the container WW_COLD_PLAN path):
+#     env $(grep -E '^WW_' benchmarks/harness/production.env | grep -vE '^WW_(COLD_PLAN|SWAP_DIR|PREFIX_DIR|HOT_PIN)=' | xargs) \
+#     WW_COLD_PLAN=<336-expert subset plan, as in session prompt-sync-diet> WW_PREFIX_TURN_STEPS=0 \
+#       env -u SHELLOPTS bash tools/test_gpu.sh cuda_prefill_interleave_matches -- --nocapture
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=ww_env.sh

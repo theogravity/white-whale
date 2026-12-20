@@ -102,10 +102,12 @@ impl Engine {
     fn step(&mut self, sessions: &mut [Fake], config: Config) {
         self.steps += 1;
         let decoders = sessions.iter().filter(|s| s.decoding()).count();
-        let prompts = sessions.iter().filter(|s| s.prefilling()).count();
-        let ctx = StepContext { config, decoders, prompts, path_ok: true };
+        let ctx = StepContext { config, decoders, chunk: CHUNK, path_ok: true };
+        // Rows of the chunks paused now (`Model::step_batch` keeps the same tally).
+        let mut paused: usize = sessions.iter().filter_map(|s| s.run.as_ref().map(|r| r.n)).sum();
         let decoding: Vec<bool> = sessions.iter().map(Fake::decoding).collect();
         for s in sessions.iter_mut().filter(|s| s.prefilling()) {
+            let held = s.run.as_ref().map_or(0, |r| r.n);
             let (mut run, stop) = match s.run.take() {
                 Some(run) => {
                     let waited = Duration::from_secs_f64((self.clock - run.paused_at) / 1e3);
@@ -124,7 +126,7 @@ impl Engine {
                     }
                     let n = prefill_rows(s.pos, s.prompt, CHUNK, s.points.get(s.next_point).copied());
                     let work = if n > 128 { WORK } else { LAYERS };
-                    let started = start(&ctx, n, work, true);
+                    let started = start(&ctx, n, work, true, paused);
                     if eligible(&started) {
                         self.counts.eligible_chunks += 1;
                     }
@@ -160,9 +162,11 @@ impl Engine {
                 run.paused_at = self.clock;
                 s.stats.yields += 1;
                 self.counts.yielded_decode_steps += 1;
+                paused = paused - held + run.n;
                 s.run = Some(run);
                 continue;
             }
+            paused -= held;
             assert_eq!(run.pos, s.pos);
             s.chunks.push((run.pos, run.n));
             s.traces.push(run.layers);
@@ -382,14 +386,18 @@ fn a_full_chunk_fits_the_default_cap_at_rows_1024() {
 /// path fallback when a decoder waits.
 #[test]
 fn a_chunk_that_cannot_pause_is_a_path_fallback() {
-    let ctx = StepContext { config: config(true, 4096, 250), decoders: 1, prompts: 1, path_ok: true };
-    assert_eq!(start(&ctx, CHUNK, WORK, false), Err(Whole::Path));
-    assert!(eligible(&start(&ctx, CHUNK, WORK, false)));
-    assert_eq!(start(&ctx, 4096, WORK, false), Err(Whole::Small));
-    assert!(!eligible(&start(&ctx, 4096, WORK, false)));
+    let ctx = StepContext { config: config(true, 4096, 250), decoders: 1, chunk: CHUNK, path_ok: true };
+    assert_eq!(start(&ctx, CHUNK, WORK, false, 0), Err(Whole::Path));
+    assert!(eligible(&start(&ctx, CHUNK, WORK, false, 0)));
+    assert_eq!(start(&ctx, 4096, WORK, false, 0), Err(Whole::Small));
+    assert!(!eligible(&start(&ctx, 4096, WORK, false, 0)));
     let quiet = StepContext { decoders: 0, ..ctx };
-    assert_eq!(start(&quiet, CHUNK, WORK, false), Err(Whole::NoDecoder));
-    assert_eq!(start(&ctx, CHUNK, WORK, true), Ok(vec![7, 14]));
+    assert_eq!(start(&quiet, CHUNK, WORK, false, 0), Err(Whole::NoDecoder));
+    assert_eq!(start(&ctx, CHUNK, WORK, true, 0), Ok(vec![7, 14]));
+    // The paused-rows budget: one full chunk's activations in total.
+    assert_eq!(start(&ctx, 6144, WORK, true, 6144), Ok(vec![10]));
+    assert_eq!(start(&ctx, 6144, WORK, true, 6145), Err(Whole::OtherPrompt));
+    assert!(eligible(&start(&ctx, 6144, WORK, true, 6145)));
 }
 
 #[test]
@@ -481,18 +489,24 @@ fn a_runtime_flip_never_repeats_or_skips_a_layer() {
     assert_eq!(sessions[0].traces, [full.clone()]);
     assert_eq!(engine.counts.fallback_whole_chunks + engine.counts.fallback_finished_early, 0, "no decoder: not a fallback");
 
-    // A second prompt arriving mid-chunk: the paused one finishes whole and
-    // the newcomer's chunk is not sliced either (two counted fallbacks).
+    // A second prompt arriving mid-chunk: the paused one keeps its slices
+    // (it holds its activations already); the newcomer's full chunk would
+    // exceed the paused-rows budget and runs whole (one counted fallback).
     let mut sessions = vec![Fake::prompt(0, 30_000, 4), Fake::decoder(1, 50_000, 4_000)];
     let mut engine = Engine::default();
     engine.step(&mut sessions, on);
     sessions.push(Fake::prompt(2, 20_000, 4));
     engine.step(&mut sessions, on);
-    assert!(sessions[0].run.is_none() && sessions[2].run.is_none());
-    assert_eq!(sessions[0].traces, [full]);
-    assert_eq!(engine.counts.fallback_finished_early, 1);
+    assert_eq!(sessions[0].run.as_ref().map(|r| r.at), Some(14));
+    assert!(sessions[2].run.is_none());
+    assert_eq!(sessions[2].chunks, [(0, CHUNK)]);
+    assert_eq!(engine.counts.fallback_finished_early, 0);
     assert_eq!(engine.counts.fallback_whole_chunks, 1);
-    assert_eq!(engine.counts.fallback_other_prompt, 2);
+    assert_eq!(engine.counts.fallback_other_prompt, 1);
+    engine.run(&mut sessions, on);
+    assert_eq!(sessions[0].traces[0], full);
+    assert_eq!(sessions[0].chunks, cold_chunks(30_000));
+    assert_eq!(sessions[2].chunks, cold_chunks(20_000));
 }
 
 /// The rejected alternative: cutting a chunk's rows (12,288 -> 3 x 4,096)
@@ -528,4 +542,37 @@ fn live_guard_counts_paused_chunks() {
     drop((a, b));
     // No other CPU test creates a guard (the fake engine keeps its own state).
     assert_eq!(live(), before);
+}
+
+/// Turn tails at C3 (production's turn steps leave ~2.6k-row chunks): two
+/// prompts prefilling in the same step both slice while their rows fit the
+/// budget, and each still runs every layer once on the cold split.
+#[test]
+fn two_short_prompts_slice_in_the_same_step() {
+    let on = config(true, 1024, 10_000);
+    let mut sessions = vec![
+        Fake::prompt(0, 2_600, 4),
+        Fake::prompt(1, 3_100, 4),
+        Fake::decoder(2, 50_000, 4_000),
+    ];
+    let mut engine = Engine::default();
+    engine.step(&mut sessions, on);
+    assert!(sessions[0].run.is_some() && sessions[1].run.is_some(), "both paused in the first step");
+    engine.run(&mut sessions, on);
+    assert_eq!(engine.counts.fallback_whole_chunks + engine.counts.fallback_finished_early, 0);
+    assert_eq!(engine.counts.chunks, engine.counts.eligible_chunks);
+    for (s, prompt) in sessions.iter().zip([2_600, 3_100]) {
+        assert_eq!(s.chunks, cold_chunks(prompt));
+        assert!(s.traces.iter().all(|t| *t == (0..LAYERS).collect::<Vec<_>>()));
+    }
+    // The same tokens as the flag-off schedule.
+    let mut off = vec![
+        Fake::prompt(0, 2_600, 4),
+        Fake::prompt(1, 3_100, 4),
+        Fake::decoder(2, 50_000, 4_000),
+    ];
+    Engine::default().run(&mut off, config(false, 1024, 10_000));
+    for (a, b) in off.iter().zip(&sessions) {
+        assert_eq!(a.tokens, b.tokens);
+    }
 }

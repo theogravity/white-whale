@@ -3153,21 +3153,13 @@ impl Model {
             ((config.on && !self.warming) || paused).then(|| prefill_interleave::StepContext {
                 config,
                 decoders: verifying,
-                prompts: sessions
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, s)| {
-                        !lanes_ran[*i]
-                            && !s.is_suspended()
-                            && !s.finished
-                            && s.is_prefill()
-                            && (s.interleave.is_some()
-                                || (!share_wait[*i] && prompt_mask.as_ref().is_none_or(|mask| mask[*i])))
-                    })
-                    .count(),
+                chunk: self.chunk,
                 path_ok: !self.warming && self.lanes_now() != 2 && !batch::pipeline_prefill(),
             })
         };
+        // Rows of the chunks paused now (the budget of `prefill_interleave::start`);
+        // updated as each session's slice runs below.
+        let mut paused_rows: usize = sessions.iter().filter_map(|s| s.interleave.as_ref().map(|r| r.plan.n)).sum();
         let mut decoding = Vec::new();
         for (index, session) in sessions.iter_mut().enumerate() {
             if lanes_ran[index] {
@@ -3196,7 +3188,12 @@ impl Model {
                     prompt_order::stats::chunk(decoders_active);
                 }
                 results[index] = Some(match &interleave {
-                    Some(ctx) => self.prefill_step_interleaved(session, ctx),
+                    Some(ctx) => {
+                        let held = session.interleave.as_ref().map_or(0, |r| r.plan.n);
+                        let step = self.prefill_step_interleaved(session, ctx, paused_rows - held);
+                        paused_rows = paused_rows - held + session.interleave.as_ref().map_or(0, |r| r.plan.n);
+                        step
+                    }
                     None => self.prefill_step(session, false),
                 });
                 // A paused chunk ended no step: nothing to store yet.
@@ -4070,8 +4067,14 @@ impl Model {
     /// share of the session's prompt. A new chunk is prepared exactly as
     /// `prefill_step` does (same rows, checkpoints and replay decisions);
     /// when a decoder is waiting it runs in layer slices, one per step,
-    /// otherwise whole through `prefill_run`.
-    fn prefill_step_interleaved(&mut self, session: &mut Session, ctx: &prefill_interleave::StepContext) -> Result<Step> {
+    /// otherwise whole through `prefill_run`. `paused_rows`: the rows of
+    /// other sessions' chunks paused now (the activation budget).
+    fn prefill_step_interleaved(
+        &mut self,
+        session: &mut Session,
+        ctx: &prefill_interleave::StepContext,
+        paused_rows: usize,
+    ) -> Result<Step> {
         if let Some(mut run) = session.interleave.take() {
             if let Some(at) = run.paused_at.take() {
                 let waited = at.elapsed();
@@ -4100,7 +4103,7 @@ impl Model {
         // A chunk with image rows never pauses: its routing mask
         // (`Runtime::image_rows`) and encoded spans are per chunk.
         let chunk_ok = session.images.is_empty();
-        let started = prefill_interleave::start(ctx, plan.n, work_layers, chunk_ok);
+        let started = prefill_interleave::start(ctx, plan.n, work_layers, chunk_ok, paused_rows);
         if prefill_interleave::eligible(&started) {
             prefill_interleave::count::eligible();
         }

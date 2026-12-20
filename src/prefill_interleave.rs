@@ -203,8 +203,9 @@ pub(crate) struct StepContext {
     pub config: Config,
     /// Sessions that verify (decode) in this step.
     pub decoders: usize,
-    /// Prompt chunks (or chunk slices) this step runs, this one included.
-    pub prompts: usize,
+    /// The boot's prompt chunk (`--chunk-size`): the budget of rows that
+    /// paused chunks may hold together (one full chunk's activations).
+    pub chunk: usize,
     /// The engine path can pause a chunk: not the boot warm-up, not two
     /// prompt lanes (`WW_PROMPT_LANES=2`), not the two-chunk pipeline
     /// (`WW_PIPELINE_PREFILL`).
@@ -221,7 +222,8 @@ pub(crate) enum Whole {
     /// The engine path cannot pause (`StepContext::path_ok`), or the chunk
     /// cannot (image rows: its routing mask is per chunk).
     Path,
-    /// Another prompt chunk runs in the same step.
+    /// Other prompts' paused chunks plus this one would hold more rows than
+    /// one full chunk (the activation budget, `StepContext::chunk`).
     OtherPrompt,
     /// The chunk already waited `max_delay` in pauses.
     DelayCap,
@@ -243,8 +245,6 @@ fn refusal(ctx: &StepContext, delay: Duration) -> Option<Whole> {
         Some(Whole::NoDecoder)
     } else if !ctx.path_ok {
         Some(Whole::Path)
-    } else if ctx.prompts > 1 {
-        Some(Whole::OtherPrompt)
     } else if delay >= ctx.config.max_delay {
         Some(Whole::DelayCap)
     } else {
@@ -266,11 +266,23 @@ pub(crate) fn pause_points(rows: usize, per_slice: usize, work_layers: usize) ->
 }
 
 /// A chunk at its start: its pause points, or why it runs whole.
-/// `chunk_ok` = the chunk itself can pause (no image rows). A chunk too small
-/// to slice is `Small`, never a counted fallback.
-pub(crate) fn start(ctx: &StepContext, rows: usize, work_layers: usize, chunk_ok: bool) -> Result<Vec<usize>, Whole> {
+/// `chunk_ok` = the chunk itself can pause (no image rows); `paused_rows` =
+/// the rows of other sessions' chunks paused now. Several prompts' chunks may
+/// be sliced in one step (2026-12-19; it was one prompt per step, which sent
+/// every step with two prefilling clients to whole chunks) as long as the
+/// paused chunks together hold at most one full chunk's rows. A chunk too
+/// small to slice is `Small`, never a counted fallback.
+pub(crate) fn start(
+    ctx: &StepContext,
+    rows: usize,
+    work_layers: usize,
+    chunk_ok: bool,
+    paused_rows: usize,
+) -> Result<Vec<usize>, Whole> {
     let points = pause_points(rows, ctx.config.rows, work_layers);
-    let why = refusal(ctx, Duration::ZERO).or((!chunk_ok).then_some(Whole::Path));
+    let why = refusal(ctx, Duration::ZERO)
+        .or((!chunk_ok).then_some(Whole::Path))
+        .or((paused_rows + rows > ctx.chunk).then_some(Whole::OtherPrompt));
     match why {
         Some(why) if !why.is_fallback() => Err(why),
         _ if points.is_empty() => Err(Whole::Small),
@@ -283,7 +295,8 @@ pub(crate) fn start(ctx: &StepContext, rows: usize, work_layers: usize, chunk_ok
 /// `delay` = the time this chunk has spent paused): the layer this slice
 /// stops before (`LAYERS` = the rest of the chunk), and why the rest runs
 /// whole when it does so early. The plan never changes mid-chunk: a runtime
-/// change of `ROWS` applies from the next chunk.
+/// change of `ROWS` applies from the next chunk. A paused chunk keeps its
+/// slices when other prompts start (it holds its activations already).
 pub(crate) fn next_stop(ctx: &StepContext, points: &[usize], next: usize, delay: Duration) -> (usize, Option<Whole>) {
     let Some(&stop) = points.get(next) else {
         return (LAYERS, None);
@@ -360,11 +373,11 @@ pub(crate) struct Counts {
     pub subchunks: u64,
     /// Decode rounds run while a chunk was paused (= pauses).
     pub yielded_decode_steps: u64,
-    /// Eligible chunks that ran whole from their start (another prompt in the
-    /// step, a path or chunk that cannot pause, a zero delay cap).
+    /// Eligible chunks that ran whole from their start (the paused-rows
+    /// budget, a path or chunk that cannot pause, a zero delay cap).
     pub fallback_whole_chunks: u64,
     /// Paused chunks whose remaining layers ran in one step although a
-    /// decoder was waiting (delay cap, another prompt, the path).
+    /// decoder was waiting (delay cap, the path).
     pub fallback_finished_early: u64,
     /// By reason, over both kinds of fallback.
     pub fallback_delay_cap: u64,

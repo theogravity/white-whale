@@ -396,6 +396,24 @@ is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
 | `route_read_sm_mismatches` | u64 | C | Comparisons that differed in any byte (must stay 0) |
 | `hot_before_cold_groups` | u64 | C | Wide prompt groups whose hot experts were issued before the cold ones |
 
+**`prefill_interleave`** (object; present while `WW_PREFILL_INTERLEAVE` is on, or once anything was counted;
+[CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/interleave-revival-2026-12-19.md)). Fallback rate =
+`fallback_whole_chunks / eligible_chunks`:
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `rounds` | u64 | C | Steps that issued a slice of a sliced chunk beside a decoding session |
+| `eligible_chunks` | u64 | C | Chunks that started beside a decoding session with more than one slice of rows |
+| `chunks`, `subchunks` | u64 | C | Chunks that paused at least once; their slices |
+| `yielded_decode_steps` | u64 | C | Decode rounds run while a chunk was paused |
+| `fallback_whole_chunks` | u64 | C | Eligible chunks that ran whole from their start |
+| `fallback_finished_early` | u64 | C | Paused chunks whose remaining layers ran in one step although a decoder waited |
+| `fallback_delay_cap`, `fallback_other_prompt`, `fallback_path` | u64 | C | Both kinds of fallback by reason: the per-chunk delay cap, the paused-rows budget (other prompts' paused chunks plus this one above one full chunk), a path or chunk that cannot pause (lanes, pipeline, image rows) |
+| `delay_ms` | f64 | C | Wall time chunks spent paused |
+
+The request's `prefill tokens=` log line gains ` interleave_slices= yields= delay_ms= fallback_chunks=` when the
+prompt took part.
+
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,
 [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/resident-dispatch-2026-12-13.md)):
 

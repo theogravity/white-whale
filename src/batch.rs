@@ -1858,10 +1858,64 @@ mod tests {
                 ensure!(da == db, "DSpark snapshot differs at {pa} in the {name} arm");
             }
         }
+        // Two short prompts (turn-tail sized, together under one chunk) beside
+        // the decoder: both slice in the same steps (the paused-rows budget).
+        // Their tokens and their KV at the end of the prompt must equal the
+        // whole-chunk schedule's.
+        let short_a = ids[..2_600].to_vec();
+        let short_b = ids[5_000..8_100].to_vec();
+        type Pair = (Vec<Vec<u32>>, Vec<u32>, Vec<Vec<u8>>, u64);
+        let mut pair = |on: bool| -> Result<Pair> {
+            PREFILL_INTERLEAVE.set(Some(u64::from(on)));
+            PREFILL_INTERLEAVE_ROWS.set(Some(1024));
+            PREFILL_INTERLEAVE_MAX_DELAY_MS.set(Some(60_000));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = pauses();
+            let mut decoder = model.start_request(other.clone(), 512, 0.)?;
+            let mut decoded = Vec::new();
+            while decoder.is_prefill() {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            let mut a = model.start_request(short_a.clone(), 16, 0.)?;
+            let mut b = model.start_request(short_b.clone(), 16, 0.)?;
+            let (mut tokens, mut kv) = (vec![Vec::new(), Vec::new()], vec![Vec::new(), Vec::new()]);
+            while !a.finished || !b.finished {
+                ensure!(
+                    !(a.is_prefill() || b.is_prefill()) || !decoder.finished,
+                    "the decoder finished before the prompts: raise its limit"
+                );
+                let mut steps = model.step_batch(&mut [&mut decoder, &mut a, &mut b]);
+                tokens[1].extend(steps.pop().unwrap()?.tokens);
+                tokens[0].extend(steps.pop().unwrap()?.tokens);
+                decoded.extend(steps.pop().unwrap()?.tokens);
+                for (k, s) in [&a, &b].into_iter().enumerate() {
+                    if kv[k].is_empty() && !s.is_prefill() {
+                        kv[k] = s.cache.encode_snapshot(s.prompt_len)?;
+                    }
+                }
+            }
+            while !decoder.finished {
+                decoded.extend(model.step_batch(&mut [&mut decoder]).pop().unwrap()?.tokens);
+            }
+            Ok((tokens, decoded, kv, pauses() - before))
+        };
+        let p0 = pair(false);
+        let p1 = pair(true);
+        PREFILL_INTERLEAVE.set(None);
+        PREFILL_INTERLEAVE_ROWS.set(None);
+        PREFILL_INTERLEAVE_MAX_DELAY_MS.set(None);
+        let (p0, p1) = (p0?, p1?);
+        ensure!(p0.3 == 0 && p1.3 > 0, "pauses off / on: {} / {}", p0.3, p1.3);
+        ensure!(p0.0 == p1.0, "short prompts' tokens differ with two prompts sliced");
+        ensure!(p0.1 == p1.1, "decoder tokens differ with two prompts sliced");
+        ensure!(p0.2 == p1.2, "short prompts' KV at the prompt end differs with two prompts sliced");
         eprintln!(
-            "prefill interleave: on arm {} pauses, round-2 arm {} pauses; checkpoints {}; WW_HEAD_PARALLEL_MIXED={:?}",
+            "prefill interleave: on arm {} pauses, round-2 arm {} pauses, two short prompts {} pauses; checkpoints {}; \
+             WW_HEAD_PARALLEL_MIXED={:?}",
             b.3,
             c.3,
+            p1.3,
             b.2.len(),
             crate::env::var("WW_HEAD_PARALLEL_MIXED").ok()
         );

@@ -3037,7 +3037,7 @@ kind = "bool"
 default = "off; only \"1\" enables"
 status = "experimental"
 source = "src/prefill_interleave.rs"
-doc = "Decode-priority prefill interleave: a prompt chunk that runs while another session decodes is cut into layer slices, one per scheduler step, with a decode round between two slices. Rows are never split and the cuts are only at layer tops, so outputs and prefix snapshots are unchanged. Only when the chunk is the step's only prompt chunk; never with image rows, in the boot warm-up, WW_PROMPT_LANES=2 or WW_PIPELINE_PREFILL=1. /metrics prefill_interleave."
+doc = "Decode-priority prefill interleave: a prompt chunk that runs while another session decodes is cut into layer slices, one per scheduler step, with a decode round between two slices. Rows are never split and the cuts are only at layer tops, so outputs and prefix snapshots are unchanged. Several prompts' chunks may be sliced in one step while the paused chunks hold at most one full chunk's rows; never with image rows, in the boot warm-up, WW_PROMPT_LANES=2 or WW_PIPELINE_PREFILL=1. /metrics prefill_interleave."
 note = "Runtime registry: src/runtime_flags.rs@@Flag { name: \"WW_PREFILL_INTERLEAVE\", accepts: \"0 or 1\", valid: bool01, encode: enc_one,@@; read once per step; a paused chunk keeps its pause points and finishes its layers in the next step when the flag turns off. A paused chunk holds ~0.6 GiB of activations through the decode round; its request cannot be suspended until the chunk completes. Not a prompt-numerics flag (scheduling only). Design: docs/notes/interleave-revival-2026-12-19.md."
 
 [flags.WW_PREFILL_INTERLEAVE_MAX_DELAY_MS]
