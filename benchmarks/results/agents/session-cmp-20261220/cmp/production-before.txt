@@ -1,0 +1,7 @@
+white-whale:latest sha256:dd0247d0655212c797fd63cd9bf175fe0d1ad393f8349634f71049adecefe8f0 healthy 2026-12-20T08:42:18.046757696Z
+/home/theo/llm/white-whale/plans -> /plans
+/home/theo/.cache/white-whale/prefix -> /prefix
+/mnt/models/dsv41-flash-1214-exl3 -> /mnt/models/dsv41-flash-1214-exl3
+/usr/local/cuda -> /usr/local/cuda
+
+health=200

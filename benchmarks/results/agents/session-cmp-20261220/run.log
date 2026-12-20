@@ -1,0 +1,11 @@
+2026-12-20T00:49:46-08:00 session start (pid 3739350); Xid 0; cpu cap 225000000 uW; /home free  893G; harness eb63755f; image white-whale:3688164
+2026-12-20T00:49:46-08:00 production idle
+2026-12-20T00:49:46-08:00 production before: white-whale:latest sha256:dd0247d0655212c797fd63cd9bf175fe0d1ad393f8349634f71049adecefe8f0 healthy 2026-12-20T08:42:18.046757696Z; native flags 224
+2026-12-20T00:49:47-08:00 model-cli llm stop
+2026-12-20T00:49:56-08:00 model-cli stop rc=0
+2026-12-20T00:49:56-08:00 arm N1 native
+2026-12-20T00:49:56-08:00 begin N1 native [WW_IMAGE=white-whale:3688164]; gpu1/2 apps: [] home_free=893G xid=0
+2026-12-20T01:55:46-08:00 end N1 rc=0 fault=0 env_unexpected_diff=< WW_DEFAULT_MAX_TOKENS= > WW_DEFAULT_MAX_TOKENS=65536  engram_resident_serving=99.6% engram_resident_warm=100.0% prime_wall_s=227.629206447 engram_resident_prime=100.0% engram_resident_prompts=100.0% engram_resident_final=99.8% fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=64 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0  home_free=893G
+2026-12-20T01:55:46-08:00 arm N1 rc=0
+2026-12-20T01:55:46-08:00 arm V1 vllm
+2026-12-20T01:55:46-08:00 begin V1 vllm [WW_IMAGE=white-whale:3688164]; gpu1/2 apps: [] home_free=893G xid=0

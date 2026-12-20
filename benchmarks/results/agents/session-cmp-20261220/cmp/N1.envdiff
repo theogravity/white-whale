@@ -1,0 +1,16 @@
+0a1,4
+> CUDA_COREDUMP_FILE=/prefix/core.%h.%p
+> CUDA_COREDUMP_GENERATION_FLAGS=skip_nonrelocated_elf_images,skip_global_memory,skip_shared_memory,skip_local_memory
+> CUDA_COREDUMP_PIPE=/prefix/corepipe.cuda.%h.%p
+> CUDA_COREDUMP_SHOW_PROGRESS=1
+1a6,7
+> CUDA_ENABLE_COREDUMP_ON_EXCEPTION=1
+> CUDA_ENABLE_USER_TRIGGERED_COREDUMP=1
+30c36
+< WW_DEFAULT_MAX_TOKENS=
+---
+> WW_DEFAULT_MAX_TOKENS=65536
+196c202
+< WW_STEP_TIMING=0
+---
+> WW_STEP_TIMING=1
