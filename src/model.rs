@@ -3952,6 +3952,7 @@ impl Model {
         );
         self.rt.image_rows = None;
         self.rt.target_prefill = false;
+        self.rt.sync_diet = false;
         session.cache.replay_fresh_window = false;
         if !self.store_pending.is_empty() {
             self.finish_store_copies();

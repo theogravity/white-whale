@@ -10,6 +10,7 @@ mod attention;
 mod boot_progress;
 mod chat;
 mod copy_hide;
+mod sync_diet;
 mod cuda_fault;
 mod prompt_rebalance;
 mod prefix_store;

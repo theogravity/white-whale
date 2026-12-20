@@ -424,6 +424,21 @@ extern "C" int ds4_attn_upload(int dev, void *buffer, const uint8_t *bytes,
     return 0;
 }
 
+// `WW_PROMPT_SYNC_DIET=1`: `ds4_attn_upload` with the copy staged through a
+// pinned slot on ds_stream() (`ds_staged_h2d`, native/dense.cu) instead of a
+// synchronous pageable cudaMemcpy. Same growth, same bytes, same stream
+// position. Returns -2 when the staged copy failed (its text is in
+// `ds_dense_error`).
+extern "C" int ds_staged_h2d(int device, void *dst, const void *src, size_t bytes);
+extern "C" int ds4_attn_upload_staged(int dev, void *buffer, const uint8_t *bytes,
+                                       size_t old, size_t n) {
+    TRY(cudaSetDevice(dev));
+    auto *b = static_cast<Buffer *>(buffer);
+    TRY(b->grow(old + n, old));
+    if (n && ds_staged_h2d(dev, at<uint8_t>(b, old), bytes, n) != 0) return -2;
+    return 0;
+}
+
 extern "C" void *ds4_attn_data(void *handle) {
     return static_cast<Buffer *>(handle)->ptr;
 }

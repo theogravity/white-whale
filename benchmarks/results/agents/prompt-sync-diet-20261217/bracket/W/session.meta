@@ -1,0 +1,5 @@
+start 2026-12-17T19:10:07-08:00 image=white-whale:7dfbbc3 image_id=sha256:d896771109931d245290493062e667b2027095e03a356e3b7566fbc1131724be prime=warm prefix_dir=/home/theo/.cache/white-whale-bracket/d896771109931d24 (0 files, 0 bytes)
+phases=c1 session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 wt=/home/theo/src/ww-sync-diet prod_up=0 xid_before=0
+boot_start 2026-12-17T19:10:07-08:00
+serving 2026-12-17T19:11:26-08:00 boot_s=79
+xid_after=0 cores=0 rc=0 end 2026-12-17T19:18:39-08:00

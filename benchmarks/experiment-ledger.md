@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Prompt sync diet: promotion pending (added 2026-12-17, [session prompt-sync-diet](reports/prompt-sync-diet-20261217.md)).** `WW_PROMPT_SYNC_DIET=1` (branch `experiment/prompt-sync-diet`, image `white-whale:9c20bcd`) is bit-identical and −3 to −8 % cold TTFT at 60k / 196k / 505k against both controls, decode flat; promotion with owner-chain-fusion is the coordinator's call. Open: the router read-back now carries the idle (531 ms of waits per chunk); the lanes session's lazy drain was slower because of allocator churn, which the diet removes: re-measure it on top. Unmeasured: a warm decode check of lever E.
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
 - **Re-measure arrival prompt order on the current prefix tier (added 2026-12-15, [session cmp-1214](reports/final-native-vs-vllm-20261215.md)).** On the six-client 404k prime the first client waits 180.0 s on White Whale (round robin) against 37.7 s on vLLM, with the last first token at 180.2 against 186.3 s: prompt order, not prefill speed. `WW_PROMPT_ORDER=arrival:short=32768` (runtime-switchable) gave 30.9 / 107.0 s first / mean with identical outputs but cost the first warm C6 wave 3.9 % ([session W](reports/session-w-20261213.md)) / 1.9 % and the closed-loop user-turn median +0.6 / +0.7 s ([session X](reports/session-x-20261213.md)). Eviction changed since (`chain`, queue pins): a runtime bracket rr / arrival on one primed 1214 engine (prime, first warm wave, closed-loop agent turns) decides it.
@@ -1977,6 +1978,28 @@ cap 225 W and stock GPU clocks (reviewer-reported); a build ran beside the decod
   time (instrument invalid), 128k / 400k decode, two image sessions at once, the LiteLLM routes.
 
 [Report](reports/vision-20261217.md) · [Raw](results/vision-20261217/) · [Note](../docs/notes/vision-design-2026-12-16.md) · [Checklist](../docs/notes/vision-ship-checklist-2026-12-17.md)
+
+**Session prompt-sync-diet: host synchronisations off the single-lane prompt path; kept, candidate for promotion (2026-12-17 17:53 – 20:13 PST).**
+Branch `experiment/prompt-sync-diet` from `main` `11c29c75`; images `white-whale:7dfbbc3` (round 1, levers A–D) and
+`white-whale:9c20bcd` (round 2, + E), `LATEST=0`, every arm of a round on its image. CPU cap 225 W, stock GPU clocks.
+Xid 0 → 0.
+
+- **Census (production `c39f589`, cold 196k, per 12,288-row chunk, layers 0–19):** 23 `cudaFree` + 22 `cudaMalloc`
+  (transient-pool misses: returns stay quarantined several layers behind a lazy fence), 10 synchronous H2D copies,
+  5 stream syncs; the allocator owns 22 of the 36.5 ms with neither GPU busy and no copy.
+- **`WW_PROMPT_SYNC_DIET` (runtime, default off):** per-layer pool fences, staged uploads, stream-ordered peer-index
+  join and layer-20 hand-off, peer-index mirror headroom (round 2). Bit-identical by construction; no epoch bump.
+- **TTFT (two seeds, X vs both controls):** round 1 60k −3.5 / −3.1 %, 196k −2.9 / −7.1 %; round 2 60k −3.1 / −3.9 %,
+  196k −8.3 / −5.1 %, 505k −4.7 % (one control). Both 196k control pairs hold the slow seed-5818 prompt; seed 602042
+  alone −2.2 to −3.4 %.
+- **Syncs per chunk:** frees 23 → 3.5, mallocs 22 → 1, stream syncs and synchronous uploads 15 → 0; neither-busy
+  36.5 → 5.6 ms; most of the freed idle moves to the router read-back wait (381 → 531 ms per chunk).
+- **Identity:** GPU test passes; all cold-prompt hashes = controls = cmp-1214; planning `61da3309f2d4`.
+- **Decode:** planning 202.9 / 203.2 tok/s vs 203.1; warm C1 step −0.1 % (spread 0.81 %); decode VRAM floor
+  unchanged. Prompt-phase floor lower on one GPU per round (no failed allocation).
+- **Not run:** round-2 warm decode check, repeats (stopped at the user's request); racecheck (model scale).
+
+[Report](reports/prompt-sync-diet-20261217.md) · [Raw](results/agents/prompt-sync-diet-20261217/) · [Plan](harness/plans/prompt-sync-diet.md) · [Note](../docs/notes/prompt-sync-diet-2026-12-17.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

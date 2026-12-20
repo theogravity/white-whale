@@ -1,0 +1,1292 @@
+{
+ "chunks": [
+  86016,
+  98304,
+  110592,
+  122880,
+  135168,
+  147456,
+  159744,
+  172032
+ ],
+ "rows": [
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "RouterDrain::arm / RouterRead (router read-back)",
+   "scope": "L0-19",
+   "per_chunk": 20.0,
+   "host_ms": 531.4058495000002,
+   "idle_ms": {
+    "0": 85.77796387501171,
+    "1": 178.83036487501525
+   },
+   "both_idle_ms": 1.901260749999998,
+   "layers": {
+    "0": 8,
+    "1": 8,
+    "2": 8,
+    "3": 8,
+    "4": 8,
+    "5": 8,
+    "6": 8,
+    "7": 8,
+    "8": 8,
+    "9": 8,
+    "10": 8,
+    "11": 8,
+    "12": 8,
+    "13": 8,
+    "14": 8,
+    "15": 8,
+    "16": 8,
+    "17": 8,
+    "18": 8,
+    "19": 8
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "recipe_group upload_descriptors (descriptor stage)",
+   "scope": "L0-19",
+   "per_chunk": 168.5,
+   "host_ms": 167.25183812500012,
+   "idle_ms": {
+    "0": 1.5007033750000496,
+    "1": 14.014257624999013
+   },
+   "both_idle_ms": 0.11642112500000047,
+   "layers": {
+    "0": 70,
+    "1": 63,
+    "2": 71,
+    "3": 71,
+    "4": 67,
+    "5": 72,
+    "6": 64,
+    "7": 72,
+    "8": 72,
+    "9": 68,
+    "10": 67,
+    "11": 72,
+    "12": 63,
+    "13": 64,
+    "14": 63,
+    "15": 64,
+    "16": 56,
+    "17": 80,
+    "18": 65,
+    "19": 64
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "other",
+   "scope": "L0-19",
+   "per_chunk": 41.125,
+   "host_ms": 0.10844537499999989,
+   "idle_ms": {
+    "0": 0.020666000000000052,
+    "1": 12.137761999999993
+   },
+   "both_idle_ms": 0.020666000000000052,
+   "layers": {
+    "0": 16,
+    "1": 16,
+    "2": 16,
+    "3": 16,
+    "4": 16,
+    "5": 16,
+    "6": 16,
+    "7": 16,
+    "8": 16,
+    "9": 16,
+    "10": 16,
+    "11": 16,
+    "12": 16,
+    "13": 16,
+    "14": 16,
+    "15": 16,
+    "16": 16,
+    "17": 16,
+    "18": 16,
+    "19": 25
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMemGetInfo",
+   "site": "expert cache capacity() / reserve (free-VRAM probe)",
+   "scope": "L0-19",
+   "per_chunk": 41.125,
+   "host_ms": 2.296839250000002,
+   "idle_ms": {
+    "0": 0.08002562500000042,
+    "1": 6.188084124999992
+   },
+   "both_idle_ms": 0.06749400000000037,
+   "layers": {
+    "0": 19,
+    "1": 18,
+    "2": 17,
+    "3": 16,
+    "4": 16,
+    "5": 16,
+    "6": 16,
+    "7": 16,
+    "8": 17,
+    "9": 16,
+    "10": 16,
+    "11": 16,
+    "12": 16,
+    "13": 16,
+    "14": 17,
+    "15": 16,
+    "16": 16,
+    "17": 16,
+    "18": 16,
+    "19": 17
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "recipe_group upload_descriptors (descriptor stage)",
+   "scope": "L20+",
+   "per_chunk": 34.75,
+   "host_ms": 5.168791624999997,
+   "idle_ms": {
+    "0": 0.76935862500001,
+    "1": 4.088510500000005
+   },
+   "both_idle_ms": 0.11209925000000061,
+   "layers": {
+    "20": 14,
+    "21": 20,
+    "22": 11,
+    "23": 9,
+    "24": 16,
+    "25": 15,
+    "26": 16,
+    "27": 14,
+    "28": 16,
+    "29": 14,
+    "30": 15,
+    "31": 16,
+    "32": 13,
+    "33": 16,
+    "34": 12,
+    "35": 16,
+    "36": 14,
+    "37": 10,
+    "38": 11,
+    "39": 10
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaFree",
+   "site": "allocator: transient pool reclaim / deferred ds_free collect / native scratch regrow",
+   "scope": "L0-19",
+   "per_chunk": 3.5,
+   "host_ms": 6.9417314999999995,
+   "idle_ms": {
+    "0": 2.394566375,
+    "1": 3.986341125000001
+   },
+   "both_idle_ms": 0.4351892499999988,
+   "layers": {
+    "1": 6,
+    "2": 1,
+    "8": 1,
+    "14": 1,
+    "19": 19
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMemGetInfo",
+   "site": "expert cache capacity() / reserve (free-VRAM probe)",
+   "scope": "L20+",
+   "per_chunk": 14.5,
+   "host_ms": 3.419808875,
+   "idle_ms": {
+    "0": 2.8327742500000017,
+    "1": 2.1910947500000004
+   },
+   "both_idle_ms": 1.8466785000000006,
+   "layers": {
+    "20": 5,
+    "21": 6,
+    "22": 6,
+    "23": 5,
+    "24": 6,
+    "25": 6,
+    "26": 6,
+    "27": 6,
+    "28": 6,
+    "29": 6,
+    "30": 6,
+    "31": 6,
+    "32": 6,
+    "33": 6,
+    "34": 6,
+    "35": 6,
+    "36": 6,
+    "37": 6,
+    "38": 6,
+    "39": 4
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "RouterDrain::arm / RouterRead (router read-back)",
+   "scope": "L20+",
+   "per_chunk": 5.0,
+   "host_ms": 4.100490249999999,
+   "idle_ms": {
+    "0": 2.416969374999999,
+    "1": 1.780827749999989
+   },
+   "both_idle_ms": 0.09172850000000042,
+   "layers": {
+    "20": 2,
+    "21": 2,
+    "22": 2,
+    "23": 2,
+    "24": 2,
+    "25": 2,
+    "26": 2,
+    "27": 2,
+    "28": 2,
+    "29": 2,
+    "30": 2,
+    "31": 2,
+    "32": 2,
+    "33": 2,
+    "34": 2,
+    "35": 2,
+    "36": 2,
+    "37": 2,
+    "38": 2,
+    "39": 2
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaFree",
+   "site": "allocator: transient pool reclaim / deferred ds_free collect / native scratch regrow",
+   "scope": "L20+",
+   "per_chunk": 0.125,
+   "host_ms": 2.28571325,
+   "idle_ms": {
+    "0": 0.9000660000000001,
+    "1": 1.4074743749999963
+   },
+   "both_idle_ms": 0.037024750000000176,
+   "layers": {
+    "20": 1
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMemcpy",
+   "site": "other",
+   "scope": "L20+",
+   "per_chunk": 4.75,
+   "host_ms": 0.5290627500000001,
+   "idle_ms": {
+    "0": 0.5628327500000011,
+    "1": 0.22726725000000053
+   },
+   "both_idle_ms": 0.08748037500000004,
+   "layers": {
+    "21": 2,
+    "22": 2,
+    "23": 2,
+    "24": 2,
+    "25": 2,
+    "26": 2,
+    "27": 2,
+    "28": 2,
+    "29": 2,
+    "30": 2,
+    "31": 2,
+    "32": 2,
+    "33": 2,
+    "34": 2,
+    "35": 2,
+    "36": 2,
+    "37": 2,
+    "38": 2,
+    "39": 2
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMalloc",
+   "site": "allocator: transient pool miss / native scratch regrow",
+   "scope": "L0-19",
+   "per_chunk": 1.0,
+   "host_ms": 0.28396024999999997,
+   "idle_ms": {
+    "0": 0.12722125,
+    "1": 0.40598199999999707
+   },
+   "both_idle_ms": 0.0017224999999999999,
+   "layers": {
+    "0": 1,
+    "2": 1,
+    "3": 2,
+    "8": 1,
+    "14": 1,
+    "19": 2
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaEventSynchronize",
+   "site": "other",
+   "scope": "L20+",
+   "per_chunk": 10.125,
+   "host_ms": 0.020615000000000005,
+   "idle_ms": {
+    "0": 0.1405378749999996,
+    "1": 0.01590437500000001
+   },
+   "both_idle_ms": 0.014464875000000012,
+   "layers": {
+    "20": 4,
+    "21": 4,
+    "22": 4,
+    "23": 4,
+    "24": 4,
+    "25": 4,
+    "26": 4,
+    "27": 4,
+    "28": 4,
+    "29": 4,
+    "30": 4,
+    "31": 4,
+    "32": 4,
+    "33": 4,
+    "34": 4,
+    "35": 4,
+    "36": 4,
+    "37": 4,
+    "38": 4,
+    "39": 5
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaHostAlloc",
+   "site": "other",
+   "scope": "L0-19",
+   "per_chunk": 0.125,
+   "host_ms": 0.0977055,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.12842562499999985
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "0": 1
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMalloc",
+   "site": "allocator: transient pool miss / native scratch regrow",
+   "scope": "L20+",
+   "per_chunk": 5.0,
+   "host_ms": 0.15093700000000002,
+   "idle_ms": {
+    "0": 0.04080000000000001,
+    "1": 0.029492125000000032
+   },
+   "both_idle_ms": 0.009781875000000011,
+   "layers": {
+    "20": 2,
+    "21": 2,
+    "22": 2,
+    "23": 2,
+    "24": 2,
+    "25": 2,
+    "26": 2,
+    "27": 2,
+    "28": 2,
+    "29": 2,
+    "30": 2,
+    "31": 2,
+    "32": 2,
+    "33": 2,
+    "34": 2,
+    "35": 2,
+    "36": 2,
+    "37": 2,
+    "38": 2,
+    "39": 2
+   }
+  },
+  {
+   "thread": "engine",
+   "api": "cudaMemcpy",
+   "site": "other",
+   "scope": "L0-19",
+   "per_chunk": 1.0,
+   "host_ms": 0.005433749999999999,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.000672
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "19": 8
+   }
+  },
+  {
+   "thread": "workers",
+   "api": "cudaEventSynchronize",
+   "site": "peer worker: recipe_group upload_descriptors (descriptor stage)",
+   "scope": "L0-19",
+   "per_chunk": 180.5,
+   "host_ms": 150.97681600000018,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.0
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "0": 64,
+    "1": 73,
+    "2": 68,
+    "3": 78,
+    "4": 64,
+    "5": 75,
+    "6": 71,
+    "7": 76,
+    "8": 64,
+    "9": 80,
+    "10": 74,
+    "11": 85,
+    "12": 71,
+    "13": 62,
+    "14": 72,
+    "15": 63,
+    "16": 63,
+    "17": 82,
+    "18": 80,
+    "19": 79
+   }
+  },
+  {
+   "thread": "workers",
+   "api": "cudaStreamSynchronize",
+   "site": "peer worker: other",
+   "scope": "L0-19",
+   "per_chunk": 0.125,
+   "host_ms": 0.0010075,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.0
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "14": 1
+   }
+  },
+  {
+   "thread": "workers",
+   "api": "cudaFree",
+   "site": "peer worker: allocator: transient pool reclaim / deferred ds_free collect / native scratch regrow",
+   "scope": "L0-19",
+   "per_chunk": 0.125,
+   "host_ms": 0.228929875,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.0
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "14": 1
+   }
+  },
+  {
+   "thread": "workers",
+   "api": "cudaMalloc",
+   "site": "peer worker: allocator: transient pool miss / native scratch regrow",
+   "scope": "L0-19",
+   "per_chunk": 0.125,
+   "host_ms": 0.026199,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.0
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "14": 1
+   }
+  },
+  {
+   "thread": "workers",
+   "api": "cudaEventSynchronize",
+   "site": "peer worker: recipe_group upload_descriptors (descriptor stage)",
+   "scope": "L20+",
+   "per_chunk": 40.625,
+   "host_ms": 7.972495250000007,
+   "idle_ms": {
+    "0": 0.0,
+    "1": 0.0
+   },
+   "both_idle_ms": 0.0,
+   "layers": {
+    "20": 12,
+    "21": 14,
+    "22": 19,
+    "23": 17,
+    "24": 18,
+    "25": 21,
+    "26": 18,
+    "27": 16,
+    "28": 18,
+    "29": 20,
+    "30": 15,
+    "31": 18,
+    "32": 16,
+    "33": 18,
+    "34": 14,
+    "35": 20,
+    "36": 11,
+    "37": 12,
+    "38": 16,
+    "39": 12
+   }
+  }
+ ],
+ "gaps": {
+  "0": {
+   "ms": 0.14215275000000016,
+   "host": {
+    "(host code)": 0.1103691250000001,
+    "cudaEventSynchronize": 0.007043999999999999,
+    "cuKernelGetName": 0.0007937500000000001,
+    "cudaLaunchKernel": 0.0226725,
+    "cudaMemGetInfo": 0.000124375,
+    "cudaLaunchKernelExC": 0.0002245,
+    "cudaStreamWaitEvent": 3.6375e-05,
+    "cudaMemcpyAsync": 0.00018262499999999998,
+    "cudaMemcpyPeerAsync": 3.2e-05,
+    "cudaMalloc": 0.0005735,
+    "cudaMemsetAsync": 9.999999999999999e-05
+   }
+  },
+  "1": {
+   "ms": 0.5853477500000073,
+   "host": {
+    "(host code)": 0.16535450000000076,
+    "cuKernelGetName": 0.0004802500000000002,
+    "cudaLaunchKernelExC": 0.0009835,
+    "cudaLaunchKernel": 0.01159725,
+    "cudaEventSynchronize": 0.0009086250000000003,
+    "cudaEventQuery": 0.00420125,
+    "cudaEventDestroy": 0.00209125,
+    "cudaFree": 0.3843455,
+    "cudaMemGetInfo": 0.009923875000000002,
+    "cudaStreamWaitEvent": 0.0007847500000000001,
+    "cudaMemcpyAsync": 0.003888,
+    "cuLaunchKernelEx": 0.00054725,
+    "cudaEventRecord": 0.00018800000000000002,
+    "cuKernelSetAttribute": 2.25e-05,
+    "cudaMemPoolGetAttribute": 3.125e-05
+   }
+  },
+  "2": {
+   "ms": 0.18635712500000157,
+   "host": {
+    "(host code)": 0.14520237500000138,
+    "cudaStreamIsCapturing": 3.2375e-05,
+    "cuStreamGetGreenCtx": 2.625e-05,
+    "cuKernelSetAttribute": 3.625e-05,
+    "cuLaunchKernelEx": 0.000445625,
+    "cudaMemsetAsync": 0.0015802499999999996,
+    "cudaLaunchKernel": 0.01257312500000001,
+    "cuKernelGetName": 0.0005485000000000004,
+    "cudaEventSynchronize": 0.019254625000000036,
+    "cudaEventQuery": 0.0026275,
+    "cudaEventDestroy": 0.00096625,
+    "cudaMemGetInfo": 0.00014000000000000001,
+    "cudaLaunchKernelExC": 0.000238,
+    "cudaEventRecord": 0.00028525,
+    "cudaStreamWaitEvent": 0.00023875,
+    "cudaMemcpyPeerAsync": 0.000321875,
+    "cudaFree": 0.001536,
+    "cudaMalloc": 1.25e-07,
+    "cudaMemcpyAsync": 0.000304
+   }
+  },
+  "3": {
+   "ms": 0.12373712500000027,
+   "host": {
+    "cudaLaunchKernelExC": 0.000931375,
+    "(host code)": 0.071172375,
+    "cuKernelGetName": 0.00031887500000000004,
+    "cudaLaunchKernel": 0.008413375,
+    "cuLaunchKernelEx": 0.000262125,
+    "cudaMalloc": 5.9999999999999995e-05,
+    "cudaEventSynchronize": 0.03684425,
+    "cudaEventQuery": 0.00274875,
+    "cudaEventDestroy": 0.00112125,
+    "cudaEventRecord": 0.000138375,
+    "cuMemsetD8Async": 0.00031625,
+    "cudaStreamWaitEvent": 0.00024125,
+    "cudaMemcpyPeerAsync": 0.00047624999999999995,
+    "cudaMemGetInfo": 9.612499999999999e-05,
+    "cudaMemcpy2DAsync": 4.95e-05,
+    "cudaMemcpyAsync": 0.0005470000000000001
+   }
+  },
+  "4": {
+   "ms": 0.11096437500000016,
+   "host": {
+    "cudaEventSynchronize": 0.026270875000000013,
+    "(host code)": 0.07274199999999999,
+    "cudaEventQuery": 0.00264,
+    "cudaEventDestroy": 0.0009800000000000002,
+    "cuKernelGetName": 0.0002645,
+    "cudaLaunchKernel": 0.0061909999999999995,
+    "cudaMemGetInfo": 0.000128,
+    "cudaMemcpyAsync": 0.00165125,
+    "cudaEventRecord": 5.5e-05,
+    "cudaMemsetAsync": 4.175e-05
+   }
+  },
+  "5": {
+   "ms": 0.08697037500000007,
+   "host": {
+    "cudaEventSynchronize": 0.023117000000000047,
+    "(host code)": 0.05282424999999997,
+    "cudaEventQuery": 0.0026125000000000002,
+    "cudaEventDestroy": 0.00098125,
+    "cuKernelGetName": 0.0002862500000000001,
+    "cudaLaunchKernel": 0.006667625,
+    "cudaMemcpyAsync": 0.000303125,
+    "cuLaunchKernelEx": 2.8e-05,
+    "cudaMemGetInfo": 0.00012812499999999998,
+    "cudaEventRecord": 2.225e-05
+   }
+  },
+  "6": {
+   "ms": 0.096782375,
+   "host": {
+    "cudaEventSynchronize": 0.01984512500000002,
+    "(host code)": 0.0640215,
+    "cudaEventQuery": 0.0025724999999999997,
+    "cudaEventDestroy": 0.00102,
+    "cuKernelGetName": 0.000333625,
+    "cudaLaunchKernel": 0.00746725,
+    "cudaMemGetInfo": 9.625000000000001e-05,
+    "cudaMemcpyAsync": 0.001194625,
+    "cudaEventRecord": 0.00022424999999999998,
+    "cuLaunchKernelEx": 7.25e-06
+   }
+  },
+  "7": {
+   "ms": 0.12066950000000011,
+   "host": {
+    "cudaEventSynchronize": 0.037019125,
+    "(host code)": 0.07304349999999998,
+    "cudaEventQuery": 0.00256,
+    "cudaEventDestroy": 0.00097875,
+    "cuKernelGetName": 0.00028375000000000004,
+    "cudaLaunchKernel": 0.0062815,
+    "cuLaunchKernelEx": 6.4e-05,
+    "cudaMemGetInfo": 0.00018749999999999998,
+    "cudaMemcpyAsync": 0.00011274999999999999,
+    "cudaEventRecord": 0.00011125,
+    "cuStreamGetGreenCtx": 2.7375e-05
+   }
+  },
+  "8": {
+   "ms": 0.2201790000000027,
+   "host": {
+    "(host code)": 0.12025562500000084,
+    "cudaLaunchKernel": 0.03208700000000004,
+    "cuKernelGetName": 0.001183000000000001,
+    "cudaMemsetAsync": 0.0035798749999999997,
+    "cudaLaunchKernelExC": 0.0009326250000000001,
+    "cudaEventSynchronize": 0.04749812499999996,
+    "cudaEventQuery": 0.0029750000000000006,
+    "cudaEventDestroy": 0.00113,
+    "cudaMemcpyAsync": 0.00365925,
+    "cudaEventRecord": 0.000399625,
+    "cuLaunchKernelEx": 0.00023387499999999998,
+    "cudaMemGetInfo": 9.612499999999999e-05,
+    "cudaMemcpyPeerAsync": 0.00036325,
+    "cuMemsetD8Async": 2e-05,
+    "cudaFree": 0.005601624999999999,
+    "cudaStreamWaitEvent": 0.0001165,
+    "cudaStreamIsCapturing": 2e-05,
+    "cuStreamGetGreenCtx": 1e-05,
+    "cuKernelSetAttribute": 1.75e-05
+   }
+  },
+  "9": {
+   "ms": 0.09269699999999999,
+   "host": {
+    "cudaEventSynchronize": 0.01868512500000001,
+    "(host code)": 0.06355987499999997,
+    "cudaEventQuery": 0.0025137500000000004,
+    "cudaEventDestroy": 0.00088375,
+    "cuKernelGetName": 0.00029275000000000004,
+    "cudaLaunchKernel": 0.006071875,
+    "cudaMemGetInfo": 0.00017199999999999998,
+    "cudaEventRecord": 0.00018962500000000001,
+    "cudaStreamWaitEvent": 0.00032825
+   }
+  },
+  "10": {
+   "ms": 0.1051925000000001,
+   "host": {
+    "cudaEventSynchronize": 0.03115037500000003,
+    "(host code)": 0.06091224999999996,
+    "cudaEventQuery": 0.0024475,
+    "cudaEventDestroy": 0.0009249999999999999,
+    "cuKernelGetName": 0.000289875,
+    "cudaLaunchKernel": 0.00630975,
+    "cudaMemcpyAsync": 0.002490124999999999,
+    "cudaStreamWaitEvent": 5.4499999999999997e-05,
+    "cudaMemGetInfo": 0.00016800000000000002,
+    "cudaEventRecord": 0.000157125,
+    "cudaMemsetAsync": 0.000288
+   }
+  },
+  "11": {
+   "ms": 0.11565237500000011,
+   "host": {
+    "cudaEventSynchronize": 0.045663249999999926,
+    "(host code)": 0.057501625,
+    "cudaEventQuery": 0.00244125,
+    "cudaEventDestroy": 0.00075625,
+    "cuKernelGetName": 0.000241375,
+    "cudaLaunchKernel": 0.0051018750000000005,
+    "cudaMemcpyAsync": 0.0032321249999999998,
+    "cudaEventRecord": 0.00015250000000000002,
+    "cudaMemGetInfo": 0.00032412500000000003,
+    "cudaStreamWaitEvent": 0.000176125,
+    "cuLaunchKernelEx": 5.6e-05,
+    "cudaMemsetAsync": 5.875e-06
+   }
+  },
+  "12": {
+   "ms": 0.14465112500000027,
+   "host": {
+    "cudaEventSynchronize": 0.037615625000000014,
+    "(host code)": 0.09349187500000006,
+    "cudaEventQuery": 0.002915,
+    "cudaEventDestroy": 0.00130625,
+    "cuKernelGetName": 0.000316875,
+    "cudaLaunchKernel": 0.008417375000000001,
+    "cudaMemGetInfo": 0.000128,
+    "cudaStreamWaitEvent": 0.000172,
+    "cudaMemcpyAsync": 0.00028812499999999997
+   }
+  },
+  "13": {
+   "ms": 0.1315646250000002,
+   "host": {
+    "(host code)": 0.08138362500000001,
+    "cudaLaunchKernel": 0.009567625000000001,
+    "cuKernelGetName": 0.00039250000000000005,
+    "cudaEventSynchronize": 0.035565374999999996,
+    "cudaEventQuery": 0.002736375,
+    "cudaEventDestroy": 0.0012425,
+    "cudaLaunchKernelExC": 0.000186625,
+    "cudaMemGetInfo": 0.000236,
+    "cudaMemsetAsync": 1.425e-05,
+    "cudaStreamIsCapturing": 5.5625e-05,
+    "cuStreamGetGreenCtx": 1.9999999999999998e-05,
+    "cudaEventRecord": 1.6125e-05,
+    "cudaMemcpyPeerAsync": 3.2e-05,
+    "cuMemsetD8Async": 8.4e-05,
+    "cuLaunchKernelEx": 3.2e-05
+   }
+  },
+  "14": {
+   "ms": 0.18374925000000206,
+   "host": {
+    "(host code)": 0.1525265000000019,
+    "cudaLaunchKernel": 0.019044000000000005,
+    "cuKernelGetName": 0.0007020000000000001,
+    "cudaLaunchKernelExC": 0.00021512499999999998,
+    "cudaEventQuery": 0.00299,
+    "cudaEventDestroy": 0.00123375,
+    "cudaMemGetInfo": 0.0006240000000000001,
+    "cudaEventSynchronize": 0.0018366249999999997,
+    "cudaMemcpyAsync": 0.000957875,
+    "cudaMemcpyPeerAsync": 0.0006675,
+    "cudaMemsetAsync": 0.000983625,
+    "cudaEventRecord": 0.00041875000000000007,
+    "cudaStreamWaitEvent": 0.000245875,
+    "cudaFree": 0.0012755,
+    "cudaMalloc": 1.25e-07,
+    "cuLaunchKernelEx": 2.8e-05
+   }
+  },
+  "15": {
+   "ms": 0.13777237500000028,
+   "host": {
+    "cudaLaunchKernel": 0.008393374999999998,
+    "(host code)": 0.07909612499999998,
+    "cudaLaunchKernelExC": 0.00094275,
+    "cuKernelGetName": 0.0004636250000000001,
+    "cudaMemcpy2DAsync": 3.2e-05,
+    "cudaEventSynchronize": 0.04318912499999998,
+    "cudaEventQuery": 0.002628875,
+    "cudaEventDestroy": 0.000925,
+    "cuLaunchKernelEx": 0.00023175,
+    "cudaMemGetInfo": 0.00019624999999999997,
+    "cudaMemcpyPeerAsync": 0.000736,
+    "cudaEventRecord": 0.00033224999999999997,
+    "cudaStreamWaitEvent": 0.000352125,
+    "cuMemsetD8Async": 0.000225125,
+    "cudaStreamIsCapturing": 2.8e-05
+   }
+  },
+  "16": {
+   "ms": 0.14919000000000043,
+   "host": {
+    "(host code)": 0.08461812500000002,
+    "cudaLaunchKernel": 0.009287249999999999,
+    "cuKernelGetName": 0.0003862500000000001,
+    "cudaLaunchKernelExC": 0.000783625,
+    "cuLaunchKernelEx": 0.00017349999999999996,
+    "cudaEventSynchronize": 0.048457374999999935,
+    "cudaEventQuery": 0.0028637500000000004,
+    "cudaEventDestroy": 0.00113375,
+    "cudaMemGetInfo": 0.00022012499999999997,
+    "cudaMemcpyAsync": 4.4e-05,
+    "cudaEventRecord": 0.00017975,
+    "cudaStreamWaitEvent": 0.00045862500000000005,
+    "cuKernelSetAttribute": 3.8125000000000005e-05,
+    "cudaMemcpyPeerAsync": 0.000517125,
+    "cuStreamGetGreenCtx": 2.375e-06,
+    "cudaStreamIsCapturing": 2.625e-05
+   }
+  },
+  "17": {
+   "ms": 0.11636025000000018,
+   "host": {
+    "cudaLaunchKernel": 0.011616500000000004,
+    "(host code)": 0.06603024999999996,
+    "cudaLaunchKernelExC": 0.0008021250000000001,
+    "cudaMemcpy2DAsync": 0.0006992499999999999,
+    "cudaMemcpyPeerAsync": 0.00032625000000000004,
+    "cudaStreamWaitEvent": 0.000223625,
+    "cuLaunchKernelEx": 0.00050525,
+    "cudaEventSynchronize": 0.030662375000000013,
+    "cudaEventQuery": 0.002915,
+    "cudaEventDestroy": 0.001315,
+    "cuKernelGetName": 0.00039450000000000016,
+    "cudaMemGetInfo": 0.00022387499999999998,
+    "cudaEventRecord": 0.00012962500000000002,
+    "cudaStreamIsCapturing": 4.225e-05,
+    "cuStreamGetGreenCtx": 1.975e-05,
+    "cudaMemPoolGetAttribute": 2.4625e-05,
+    "cuMemsetD8Async": 0.00017,
+    "cudaMemcpyAsync": 0.00026000000000000003
+   }
+  },
+  "18": {
+   "ms": 0.1048923750000001,
+   "host": {
+    "cudaLaunchKernel": 0.0063549999999999995,
+    "(host code)": 0.06478699999999994,
+    "cuKernelGetName": 0.00028749999999999994,
+    "cudaLaunchKernelExC": 3.2e-05,
+    "cudaEventSynchronize": 0.028632250000000022,
+    "cudaEventQuery": 0.00260525,
+    "cudaEventDestroy": 0.0010237500000000001,
+    "cudaMemGetInfo": 0.0002,
+    "cuLaunchKernelEx": 0.00010274999999999999,
+    "cudaStreamIsCapturing": 3.125e-05,
+    "cudaMemcpyAsync": 0.0008205,
+    "cudaEventRecord": 1.5125e-05
+   }
+  },
+  "19": {
+   "ms": 0.17711437500000082,
+   "host": {
+    "cudaLaunchKernelExC": 0.00048487500000000006,
+    "(host code)": 0.102423,
+    "cudaLaunchKernel": 0.010958000000000006,
+    "cudaStreamIsCapturing": 4.0125e-05,
+    "cuStreamGetGreenCtx": 1.125e-05,
+    "cuMemsetD8Async": 0.00017387499999999998,
+    "cuLaunchKernelEx": 0.0009531250000000001,
+    "cuKernelGetName": 0.0004988750000000001,
+    "cudaEventRecord": 0.00042625,
+    "cudaMemcpyPeerAsync": 0.0009001250000000001,
+    "cudaEventSynchronize": 0.03446675000000003,
+    "cudaEventQuery": 0.002608875,
+    "cudaEventDestroy": 0.0013124999999999999,
+    "cudaMemGetInfo": 0.000172,
+    "cudaFree": 0.019147874999999998,
+    "cudaMemcpyAsync": 0.0017677499999999998,
+    "cuKernelSetAttribute": 8.5125e-05,
+    "cudaStreamWaitEvent": 0.000258,
+    "cudaMemPoolGetAttribute": 1.825e-05,
+    "cudaMemcpy2DAsync": 0.00040775
+   }
+  },
+  "20": {
+   "ms": 0.08790212499999966,
+   "host": {
+    "cudaEventSynchronize": 0.005648999999999999,
+    "(host code)": 0.06815849999999955,
+    "cudaMemcpyAsync": 0.002685999999999999,
+    "cudaEventRecord": 0.00137825,
+    "cuKernelGetName": 0.000273125,
+    "cudaLaunchKernel": 0.0049481249999999985,
+    "cudaMemsetAsync": 0.0008038749999999999,
+    "cudaStreamWaitEvent": 0.0010358750000000001,
+    "cudaEventQuery": 0.000580375,
+    "cudaEventDestroy": 0.000129,
+    "cudaFree": 0.00226
+   }
+  },
+  "21": {
+   "ms": 0.1558278750000001,
+   "host": {
+    "cudaLaunchKernel": 0.0014839999999999999,
+    "cudaEventRecord": 0.0007453749999999999,
+    "(host code)": 0.01272237499999999,
+    "cudaStreamWaitEvent": 0.0011200000000000003,
+    "cudaMemGetInfo": 0.12727987500000001,
+    "cudaMalloc": 0.0021625,
+    "cudaMemcpy": 0.004015874999999999,
+    "cuKernelGetName": 1.75e-05,
+    "cudaMemcpyPeerAsync": 6.4e-05,
+    "cudaEventSynchronize": 0.00398825,
+    "cudaMemPoolGetAttribute": 8.625000000000001e-05,
+    "cudaMemcpyAsync": 0.001974625,
+    "cudaEventQuery": 3.2e-05,
+    "cudaEventDestroy": 5.0875e-05,
+    "cudaEventCreateWithFlags": 8.4375e-05
+   }
+  },
+  "22": {
+   "ms": 0.14918550000000028,
+   "host": {
+    "(host code)": 0.026340500000000017,
+    "cudaLaunchKernel": 0.0025292500000000002,
+    "cuKernelGetName": 0.0001625,
+    "cudaStreamWaitEvent": 0.0015447500000000003,
+    "cudaMemGetInfo": 0.105196625,
+    "cudaMemcpy": 0.004430249999999999,
+    "cudaMemcpyPeerAsync": 0.000317,
+    "cudaEventSynchronize": 0.003787874999999998,
+    "cudaMemPoolGetAttribute": 0.00016375,
+    "cudaMemcpyAsync": 0.0035966249999999996,
+    "cudaEventRecord": 0.0011163750000000002
+   }
+  },
+  "23": {
+   "ms": 0.14657737499999987,
+   "host": {
+    "cudaLaunchKernel": 0.0040475,
+    "(host code)": 0.025375125000000012,
+    "cuKernelGetName": 0.000175,
+    "cudaStreamWaitEvent": 0.001524125,
+    "cudaMemcpyPeerAsync": 0.0012102500000000002,
+    "cudaMemGetInfo": 0.101283375,
+    "cudaMalloc": 0.00200925,
+    "cudaMemcpy": 0.00377425,
+    "cudaEventSynchronize": 0.003382374999999999,
+    "cudaMemPoolGetAttribute": 0.00010875,
+    "cudaMemcpyAsync": 0.00239825,
+    "cudaEventRecord": 0.00115725,
+    "cudaMemsetAsync": 0.000131875
+   }
+  },
+  "24": {
+   "ms": 0.1065065000000001,
+   "host": {
+    "cudaLaunchKernel": 0.0052384999999999975,
+    "(host code)": 0.010750499999999998,
+    "cudaStreamWaitEvent": 0.0004050000000000001,
+    "cuKernelGetName": 0.000250625,
+    "cudaMemGetInfo": 0.07688812499999999,
+    "cudaMalloc": 0.00021599999999999996,
+    "cudaMemcpy": 0.0035633749999999993,
+    "cudaEventRecord": 0.00047749999999999995,
+    "cudaEventSynchronize": 0.006466624999999998,
+    "cudaMemPoolGetAttribute": 8.625000000000001e-05,
+    "cudaMemcpyAsync": 0.0019056249999999998,
+    "cudaMemsetAsync": 0.00025837500000000003
+   }
+  },
+  "25": {
+   "ms": 0.14086837500000016,
+   "host": {
+    "cudaLaunchKernel": 0.0026655,
+    "(host code)": 0.019913375000000007,
+    "cuKernelGetName": 7.9625e-05,
+    "cudaStreamWaitEvent": 0.0015270000000000001,
+    "cudaMemcpyPeerAsync": 0.0009164999999999999,
+    "cudaMemGetInfo": 0.10347012500000004,
+    "cudaMemcpy": 0.004651374999999999,
+    "cudaEventSynchronize": 0.004032,
+    "cudaMemPoolGetAttribute": 0.00014125,
+    "cudaMemcpyAsync": 0.003054625,
+    "cudaEventRecord": 0.000417
+   }
+  },
+  "26": {
+   "ms": 0.1485766250000003,
+   "host": {
+    "cudaLaunchKernel": 0.0029326250000000008,
+    "(host code)": 0.021063250000000013,
+    "cuKernelGetName": 0.00015125,
+    "cudaStreamWaitEvent": 0.001643875,
+    "cudaMemGetInfo": 0.11174712499999999,
+    "cudaMemcpy": 0.0037763749999999994,
+    "cudaEventSynchronize": 0.0038758749999999982,
+    "cudaMemPoolGetAttribute": 0.00019,
+    "cudaMemcpyAsync": 0.001819125,
+    "cudaMemcpyPeerAsync": 0.000544,
+    "cudaEventRecord": 0.0008331249999999999
+   }
+  },
+  "27": {
+   "ms": 0.14057250000000007,
+   "host": {
+    "cudaLaunchKernel": 0.0029103749999999998,
+    "(host code)": 0.026142250000000023,
+    "cuKernelGetName": 9.187500000000001e-05,
+    "cudaStreamWaitEvent": 0.001407625,
+    "cudaMemcpyPeerAsync": 0.0006724999999999999,
+    "cudaMemGetInfo": 0.097715875,
+    "cudaMemcpy": 0.003966875,
+    "cudaEventSynchronize": 0.004247999999999998,
+    "cudaMemPoolGetAttribute": 0.00020624999999999997,
+    "cudaMemcpyAsync": 0.002335875,
+    "cudaEventRecord": 0.0008727499999999999,
+    "cudaEventCreateWithFlags": 2.25e-06
+   }
+  },
+  "28": {
+   "ms": 0.13463900000000015,
+   "host": {
+    "cudaMemcpyPeerAsync": 0.0005837500000000001,
+    "(host code)": 0.02886175,
+    "cudaStreamWaitEvent": 0.0020515,
+    "cuKernelGetName": 0.000175,
+    "cudaLaunchKernel": 0.0039187499999999995,
+    "cudaEventRecord": 0.0007648749999999999,
+    "cudaMemGetInfo": 0.084194625,
+    "cudaMalloc": 0.00022399999999999997,
+    "cudaMemcpy": 0.004583999999999999,
+    "cudaEventSynchronize": 0.004429749999999998,
+    "cudaMemPoolGetAttribute": 0.00022,
+    "cudaMemcpyAsync": 0.0046310000000000014
+   }
+  },
+  "29": {
+   "ms": 0.13894025000000015,
+   "host": {
+    "(host code)": 0.019138875,
+    "cudaLaunchKernel": 0.00493825,
+    "cuKernelGetName": 0.000215,
+    "cudaStreamWaitEvent": 0.000518125,
+    "cudaMemGetInfo": 0.10154337499999999,
+    "cudaMalloc": 0.000392625,
+    "cudaMemcpy": 0.003720625,
+    "cudaEventSynchronize": 0.004882625,
+    "cudaMemPoolGetAttribute": 0.0001275,
+    "cudaMemcpyAsync": 0.002238,
+    "cudaEventRecord": 0.0007583749999999998,
+    "cudaMemsetAsync": 0.00033125,
+    "cudaEventCreateWithFlags": 0.000106,
+    "cudaMemcpyPeerAsync": 2.9625e-05
+   }
+  },
+  "30": {
+   "ms": 0.13048787500000028,
+   "host": {
+    "cuKernelGetName": 0.000125125,
+    "cudaLaunchKernel": 0.0027535,
+    "(host code)": 0.01733850000000001,
+    "cudaMemGetInfo": 0.09662549999999998,
+    "cudaMemcpy": 0.004380375,
+    "cudaMemcpyPeerAsync": 9.6e-05,
+    "cudaMemcpyAsync": 0.0027733750000000002,
+    "cudaEventSynchronize": 0.004272874999999999,
+    "cudaMemPoolGetAttribute": 0.00015999999999999999,
+    "cudaStreamWaitEvent": 0.0009155,
+    "cudaEventRecord": 0.0010471249999999999
+   }
+  },
+  "31": {
+   "ms": 0.12305425000000035,
+   "host": {
+    "cudaLaunchKernel": 0.0033391249999999983,
+    "(host code)": 0.019426000000000013,
+    "cuKernelGetName": 0.00016125,
+    "cudaMemcpyPeerAsync": 0.00081025,
+    "cudaMemGetInfo": 0.08597274999999999,
+    "cudaMalloc": 0.000438375,
+    "cudaMemcpy": 0.003645125,
+    "cudaEventRecord": 0.0007860000000000001,
+    "cudaEventSynchronize": 0.005198125,
+    "cudaMemPoolGetAttribute": 8.625000000000001e-05,
+    "cudaMemcpyAsync": 0.00224625,
+    "cudaMemsetAsync": 0.000116125,
+    "cudaStreamWaitEvent": 0.000828625
+   }
+  },
+  "32": {
+   "ms": 0.09396612500000008,
+   "host": {
+    "cuKernelGetName": 0.000135375,
+    "(host code)": 0.009492999999999998,
+    "cudaLaunchKernel": 0.0036111249999999998,
+    "cudaMemGetInfo": 0.06631887499999999,
+    "cudaMalloc": 0.000148,
+    "cudaMemcpy": 0.004049249999999999,
+    "cudaMemcpyPeerAsync": 0.0005899999999999999,
+    "cudaStreamWaitEvent": 0.000942,
+    "cudaEventSynchronize": 0.006161750000000002,
+    "cudaMemPoolGetAttribute": 8.25e-05,
+    "cudaMemcpyAsync": 0.0022806249999999997,
+    "cudaEventRecord": 0.000153625
+   }
+  },
+  "33": {
+   "ms": 0.07645162500000013,
+   "host": {
+    "cudaLaunchKernel": 0.0027038749999999997,
+    "(host code)": 0.010668500000000006,
+    "cudaEventRecord": 0.000679625,
+    "cudaStreamWaitEvent": 0.00111975,
+    "cuKernelGetName": 0.00015999999999999999,
+    "cudaMemGetInfo": 0.05004925,
+    "cudaMemcpy": 0.004768374999999999,
+    "cudaEventSynchronize": 0.004352999999999998,
+    "cudaMemsetAsync": 0.000377625,
+    "cudaMemcpyPeerAsync": 0.00026362499999999997,
+    "cudaMemcpyAsync": 0.00125175,
+    "cudaMemPoolGetAttribute": 5.625e-05
+   }
+  },
+  "34": {
+   "ms": 0.14746075000000028,
+   "host": {
+    "cudaLaunchKernel": 0.00448825,
+    "(host code)": 0.022330625000000024,
+    "cuKernelGetName": 0.00022449999999999998,
+    "cudaMemGetInfo": 0.10746800000000001,
+    "cudaMalloc": 0.000196875,
+    "cudaMemcpy": 0.0032771249999999997,
+    "cudaEventSynchronize": 0.004690374999999998,
+    "cudaMemPoolGetAttribute": 0.000145,
+    "cudaMemcpyAsync": 0.0017450000000000002,
+    "cudaEventRecord": 0.000768625,
+    "cudaMemsetAsync": 0.0005922500000000001,
+    "cudaStreamWaitEvent": 0.000973875,
+    "cudaMemcpyPeerAsync": 0.00056025
+   }
+  },
+  "35": {
+   "ms": 0.13432825000000007,
+   "host": {
+    "(host code)": 0.018210000000000018,
+    "cudaLaunchKernel": 0.003760499999999999,
+    "cudaStreamWaitEvent": 0.000540875,
+    "cudaMemcpyPeerAsync": 0.000252,
+    "cudaEventRecord": 0.00074525,
+    "cuKernelGetName": 0.00013824999999999997,
+    "cudaMemGetInfo": 0.099249375,
+    "cudaMemcpy": 0.0053766249999999995,
+    "cudaEventSynchronize": 0.004082249999999997,
+    "cudaMemPoolGetAttribute": 0.00013125,
+    "cudaMemcpyAsync": 0.00170675,
+    "cudaEventCreateWithFlags": 8.1375e-05,
+    "cudaMemsetAsync": 5.375e-05
+   }
+  },
+  "36": {
+   "ms": 0.08860549999999992,
+   "host": {
+    "(host code)": 0.01633449999999999,
+    "cuKernelGetName": 0.00016112499999999997,
+    "cudaLaunchKernel": 0.004625999999999999,
+    "cudaMemcpyPeerAsync": 0.00033625,
+    "cudaEventRecord": 0.000746,
+    "cudaMemGetInfo": 0.054106375,
+    "cudaMemcpy": 0.005319374999999998,
+    "cudaEventQuery": 2.8e-05,
+    "cudaEventSynchronize": 0.0034519999999999985,
+    "cudaMemPoolGetAttribute": 3.3749999999999994e-05,
+    "cudaStreamWaitEvent": 0.001226125,
+    "cudaMemcpyAsync": 0.002236
+   }
+  },
+  "37": {
+   "ms": 0.14050887500000017,
+   "host": {
+    "cudaStreamWaitEvent": 0.00107825,
+    "cudaMemcpyPeerAsync": 0.001149625,
+    "(host code)": 0.016467875000000003,
+    "cudaEventRecord": 0.0007568749999999998,
+    "cuKernelGetName": 0.00018812499999999998,
+    "cudaLaunchKernel": 0.004194874999999999,
+    "cudaMemGetInfo": 0.106702125,
+    "cudaMemcpy": 0.0039169999999999995,
+    "cudaEventSynchronize": 0.0037879999999999993,
+    "cudaMemPoolGetAttribute": 0.00011875,
+    "cudaMemcpyAsync": 0.0019835,
+    "cudaMemsetAsync": 0.000163875
+   }
+  },
+  "38": {
+   "ms": 0.11057287500000003,
+   "host": {
+    "cudaLaunchKernel": 0.006426,
+    "(host code)": 0.021562000000000008,
+    "cudaEventRecord": 0.0006815,
+    "cudaStreamWaitEvent": 0.0016105,
+    "cudaMemcpyPeerAsync": 0.000352,
+    "cuKernelGetName": 0.000250375,
+    "cudaMemGetInfo": 0.06633649999999999,
+    "cudaMalloc": 0.002755375,
+    "cudaMemcpy": 0.003339125,
+    "cudaEventSynchronize": 0.005147874999999999,
+    "cudaMemcpyAsync": 0.0013836249999999999,
+    "cudaMemsetAsync": 0.00065925,
+    "cudaMemPoolGetAttribute": 6.874999999999999e-05
+   }
+  },
+  "39": {
+   "ms": 0.07002137500000002,
+   "host": {
+    "cudaMemcpyPeerAsync": 0.0011120000000000001,
+    "(host code)": 0.016547250000000003,
+    "cudaStreamWaitEvent": 0.0006556250000000001,
+    "cuKernelGetName": 0.000307625,
+    "cudaLaunchKernel": 0.006254874999999998,
+    "cudaMemGetInfo": 0.031635250000000004,
+    "cudaMalloc": 5.9999999999999995e-05,
+    "cudaMemcpy": 0.00328125,
+    "cudaEventSynchronize": 0.006650374999999999,
+    "cudaMemPoolGetAttribute": 4.75e-05,
+    "cudaMemcpyAsync": 0.0026603749999999995,
+    "cudaEventRecord": 0.00039175000000000006,
+    "cudaMemsetAsync": 0.0004175
+   }
+  }
+ }
+}

@@ -1,0 +1,12 @@
+2026-12-17T18:22:28-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-sync-diet/benchmarks/results/agents/prompt-sync-diet-20261217/bracket/production-stopped
+2026-12-17T18:25:29-08:00 session.sh 490020: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-17T18:25:29-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-17T18:26:45-08:00 session.sh 490020: restore outcome: production running
+2026-12-17T18:26:45-08:00 session.sh 490020: post-check production: up

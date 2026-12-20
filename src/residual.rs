@@ -454,7 +454,9 @@ pub(crate) fn initial_mix(rt: &mut Runtime, batch: usize) -> Result<Dev> {
     for row in weights.as_chunks_mut::<CONTROLS>().0 {
         row[0] = 1.;
     }
-    rt.to_device(&weights)
+    // Read by the residual kernels on the legacy stream (staged copy with
+    // `WW_PROMPT_SYNC_DIET=1`; the side-stream tails join after `prepare`).
+    rt.to_device_staged(&weights)
 }
 
 pub(crate) fn prepare(

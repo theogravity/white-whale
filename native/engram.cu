@@ -93,6 +93,21 @@ extern "C" int ds_engram_unpack(int device, const uint8_t *host, uint8_t *packed
     return cudaGetLastError();
 }
 
+// `WW_PROMPT_SYNC_DIET=1`: `ds_engram_unpack` with the record copy staged
+// through a pinned slot on ds_stream() (`ds_staged_h2d`, native/dense.cu)
+// instead of a synchronous pageable cudaMemcpy; the unpack kernel follows on
+// the same stream. Single-lane prompt chunks only (the lanes path already
+// copies asynchronously). Returns -2 when the staged copy failed.
+extern "C" int ds_staged_h2d(int device, void *dst, const void *src, size_t bytes);
+extern "C" int ds_engram_unpack_staged(int device, const uint8_t *host, uint8_t *packed,
+                                       float *out, int rows) {
+    auto e = cudaSetDevice(device);
+    if (e != cudaSuccess) return e;
+    if (ds_staged_h2d(device, packed, host, size_t(rows) * row_bytes) != 0) return -2;
+    unpack<<<rows, 256, 0, ds_stream()>>>(packed, out);
+    return cudaGetLastError();
+}
+
 extern "C" int ds_engram_apply(int device, float *h, const float *kv, const float *q,
                                const float *k, int batch) {
     auto e = cudaSetDevice(device);

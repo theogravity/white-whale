@@ -1,0 +1,10 @@
+# prompt-sync-diet step 1: engine under `nsys launch` with CUDA + NVTX tracing and backtraces of memory and sync API
+# calls over 20 us (call-site attribution of cudaFree / cudaMalloc / synchronous copies). Captures go to
+# /tmp/ww-sd/nsys (they embed the environment, so the API key: never committed).
+services:
+  white-whale:
+    entrypoint: ["/bin/sh", "-c", "b=/usr/local/bin/white-whale; exec /opt/nsys/target-linux-x64/nsys launch --session-new=ds4 -t cuda,nvtx --cuda-graph-trace=node --cudabacktrace=memory:20000,sync:20000 $$b \"$$@\"", "white-whale"]
+    volumes:
+      - ${NSYS_DIR:-/opt/nvidia/nsight-systems/2026.5.2}:/opt/nsys:ro
+      - /tmp/ww-sd/nsys:/out
+    cap_add: [SYS_ADMIN]

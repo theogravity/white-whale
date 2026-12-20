@@ -293,6 +293,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_PREFIX_SHARE_WINDOW_MS", &["1", "2000", "4097", "60000"]),
         ("WW_PREFIX_SHARE_MIN_TOKENS", &["1", "4096", "4097", "524288"]),
         ("WW_COLD_RESIDENT_FIRST", &["0", "1", "probe"]),
+        ("WW_PROMPT_SYNC_DIET", &["0", "1"]),
         // `check` only in `pdl-check` builds (src/pdl.rs `CHECK_BUILT`; refused otherwise, see the PDL test below).
         ("WW_PDL", if crate::pdl::CHECK_BUILT { &["0", "1", "check"][..] } else { &["0", "1"][..] }),
         ("WW_DECODE_FUSE", &["prep", "hop", "entry", "prep,hop", "hop,entry", "prep,hop,entry", "entry,prep"]),
@@ -558,7 +559,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &IDLE_OWN_OUTPUT, &IDLE_OWN_OUTPUT_MAX_ROWS, &PREFIX_OWN_OUTPUT_KV,
         &IDLE_OWN_OUTPUT_FIRST, &IDLE_OWN_OUTPUT_STEP_ROWS, &IDLE_OWN_OUTPUT_RAM_WATERMARK, &PDL, &DECODE_FUSE,
         &EXPERT_BALANCE, &EXPERT_BALANCE_BIAS, &EXPERT_BALANCE_TIMING, &DECODE_GRAPH, &RESIDENT_DISPATCH,
-        &MOE_CACHE_ADAPTIVE, &MOE_CACHE_MAX_GIB, &MOE_CACHE_ADAPTIVE_RESERVE_MIB, &TRANSIENT_FLOOR_MIB,
+        &MOE_CACHE_ADAPTIVE, &MOE_CACHE_MAX_GIB, &MOE_CACHE_ADAPTIVE_RESERVE_MIB, &TRANSIENT_FLOOR_MIB, &PROMPT_SYNC_DIET,
         &PREFIX_SHARE_EXTENT, &PROMPT_ORDER, &PREFIX_EVICT, &PREFIX_EVICT_BURST_S, &PREFIX_PROTECT_LAST,
         &PREFIX_RESTORE_ASYNC, &PREFIX_RESTORE_READERS, &PREFIX_CHECKSUM, &AGENT_TEXT_CACHE_MIB,
         &PREFIX_RESTORE_DIRECT, &PREFIX_RESTORE_CHUNK_MIB, &PREFIX_RESTORE_HASH_THREADS, &PREFIX_QUEUE_PIN,
@@ -1726,4 +1727,28 @@ fn tokenizer_switches_at_runtime_and_is_refused_without_the_fast_path() {
     assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
     assert_eq!(configured(), boot);
     assert_eq!(TOKENIZER.get(), None);
+}
+
+/// `WW_PROMPT_SYNC_DIET` (src/sync_diet.rs): a runtime value reaches the
+/// per-chunk reader with the boot reader's parse (only `1` enables), an unset
+/// value returns to the environment, a reset restores the boot value, and an
+/// invalid value is refused with the store's 400 text.
+#[test]
+fn prompt_sync_diet_switches_at_runtime_and_resets() {
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    let boot = crate::sync_diet::enabled();
+    assert_eq!(boot, crate::sync_diet::parse(crate::env::var("WW_PROMPT_SYNC_DIET").ok().as_deref()));
+    assert!(matches!(adopt_global(&[("WW_PROMPT_SYNC_DIET", "1")], true), Outcome::Applied { .. }));
+    assert!(crate::sync_diet::enabled(), "sessions may be resident: not idle-only");
+    assert!(matches!(adopt_global(&[("WW_PROMPT_SYNC_DIET", "0")], false), Outcome::Applied { .. }));
+    assert!(!crate::sync_diet::enabled());
+    assert!(matches!(adopt_global(&[("WW_PROMPT_SYNC_DIET", "")], false), Outcome::Applied { .. }));
+    assert_eq!(crate::sync_diet::enabled(), boot);
+    assert!(matches!(adopt_global(&[("WW_PROMPT_SYNC_DIET", "1")], false), Outcome::Applied { .. }));
+    assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+    assert_eq!(crate::sync_diet::enabled(), boot);
+    assert_eq!(PROMPT_SYNC_DIET.get(), None);
+    let refused = s.parse(&set(&[("WW_PROMPT_SYNC_DIET", "true")])).unwrap_err();
+    assert!(refused.contains("WW_PROMPT_SYNC_DIET") && refused.contains("0 or 1"), "{refused}");
 }

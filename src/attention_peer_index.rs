@@ -21,6 +21,7 @@ unsafe extern "C" {
         rows: i32,
     ) -> usize;
     fn ds4_index_peer_malloc_oom(cache: *const c_void) -> i32;
+    fn ds4_index_peer_set_headroom(cache: *mut c_void, on: i32);
     fn ds4_index_peer_begin(
         cache: *mut c_void,
         id: u64,
@@ -41,6 +42,7 @@ unsafe extern "C" {
         mode: i32,
     ) -> i32;
     fn ds4_index_peer_finish(cache: *mut c_void) -> i32;
+    fn ds4_index_peer_finish_async(cache: *mut c_void) -> i32;
     fn ds4_index_peer_trim_idle(cache: *mut c_void) -> i32;
     fn ds4_index_peer_free(cache: *mut c_void);
     #[cfg(test)]
@@ -123,6 +125,9 @@ impl Scan {
         };
         let key_bytes = positions * INDEX_BYTES;
         let rows = rows.try_into()?;
+        // `WW_PROMPT_SYNC_DIET=1`: a growing key mirror gets room for the next
+        // chunks (native `mirror_target`); capacity only, the same keys are copied.
+        unsafe { ds4_index_peer_set_headroom(scan.raw(), rt.sync_diet.into()) };
         let growth = unsafe { ds4_index_peer_growth(scan.raw(), id, key_bytes, work, rows) };
         if growth == usize::MAX {
             return Ok(None);
@@ -220,6 +225,30 @@ impl Scan {
         self.active = false;
         self.cache.take();
         cuda_ok(rc, "fencing peer access before owner fallback")
+    }
+    /// `finish`, or with `WW_PROMPT_SYNC_DIET=1` (`stream_ordered`) the join
+    /// as a stream wait of the owner on the peer's tiles instead of a host
+    /// wait (`ds4_index_peer_finish_async`; it keeps the host wait without
+    /// the allocator's lifetime fences, and says so with 1).
+    pub(super) fn finish_with(mut self, stream_ordered: bool) -> Result<()> {
+        if !stream_ordered {
+            return self.finish();
+        }
+        let rc = unsafe { ds4_index_peer_finish_async(self.raw()) };
+        self.active = false;
+        let rc = if rc == 1 {
+            crate::sync_diet::count(crate::sync_diet::HOST_WAITS_KEPT, 1);
+            0
+        } else {
+            if rc == 0 {
+                crate::sync_diet::count(crate::sync_diet::PEER_INDEX_JOINS, 1);
+            }
+            rc
+        };
+        if rc != 0 {
+            self.cache.take();
+        }
+        cuda_ok(rc, "joining tensor-parallel prompt index")
     }
     pub(super) fn finish(mut self) -> Result<()> {
         let rc = unsafe { ds4_index_peer_finish(self.raw()) };

@@ -44,6 +44,34 @@ impl<F> Epoch<F> {
         }
         Ok(())
     }
+    /// `WW_PROMPT_SYNC_DIET=1`, at a prompt layer boundary: publish a
+    /// completed fence, then fence every retirement so far at once, without
+    /// the coalescing thresholds of `advance` (a prompt layer returns a few
+    /// large buffers, fewer than the 16 / 8 that `advance` waits for, so its
+    /// snapshot came only after several layers and the next layers missed).
+    /// The fence semantics are unchanged: a snapshot covers the work issued
+    /// before it; while one is outstanding, later retirements wait for the
+    /// next one. Returns whether a snapshot was taken.
+    pub(super) fn advance_now<E>(
+        &mut self,
+        snapshot: impl FnOnce() -> Result<F, E>,
+        ready: impl FnOnce(&F) -> Result<bool, E>,
+    ) -> Result<bool, E> {
+        if let Some(outstanding) = self.outstanding.as_ref() {
+            if !ready(outstanding)? {
+                return Ok(false);
+            }
+            self.completed += 1;
+            self.outstanding = None;
+        }
+        if self.pending == 0 {
+            return Ok(false);
+        }
+        self.outstanding = Some(snapshot()?);
+        self.pending = 0;
+        self.misses = 0;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +114,52 @@ mod tests {
         assert!(epoch.advance(|| Err(()), |_| panic!()).is_err());
         assert!(epoch.advance(|| Ok(()), |_| Err(())).is_err());
         assert_eq!(epoch.completed(), 0);
+        epoch.advance(|| panic!(), |_| Ok::<_, ()>(true)).unwrap();
+        assert_eq!(epoch.completed(), 1);
+    }
+
+    #[test]
+    fn advance_now_fences_every_layer_without_coalescing() {
+        let mut epoch = Epoch::<u32>::default();
+        let mut fences = 0;
+        // Nothing retired: no snapshot.
+        assert!(!epoch.advance_now::<()>(|| panic!(), |_| panic!()).unwrap());
+        // Layer 1 returns two buffers: one snapshot at once (advance would wait for 16 / 8 misses).
+        assert_eq!(epoch.retire(), 1);
+        assert_eq!(epoch.retire(), 1);
+        assert!(epoch.advance_now::<()>(|| { fences += 1; Ok(fences) }, |_| panic!()).unwrap());
+        assert_eq!(epoch.completed(), 0);
+        // Layer 2: its returns wait for the next fence while the first is outstanding.
+        assert_eq!(epoch.retire(), 2);
+        // The first fence is not done yet: no new snapshot, nothing published.
+        assert!(!epoch.advance_now::<()>(|| panic!(), |f| { assert_eq!(*f, 1); Ok(false) }).unwrap());
+        assert_eq!(epoch.completed(), 0);
+        assert_eq!(epoch.retire(), 2);
+        // Layer 3: the first fence completed: generation 1 is published and generation 2 fenced.
+        assert!(epoch.advance_now::<()>(|| { fences += 1; Ok(fences) }, |f| { assert_eq!(*f, 1); Ok(true) }).unwrap());
+        assert_eq!(epoch.completed(), 1);
+        assert_eq!(epoch.retire(), 3);
+        // Layer 4: the second fence completed; the layer-3 return gets fence 3.
+        assert!(epoch.advance_now::<()>(|| { fences += 1; Ok(fences) }, |f| { assert_eq!(*f, 2); Ok(true) }).unwrap());
+        assert_eq!(epoch.completed(), 2);
+        assert!(!epoch.advance_now::<()>(|| panic!(), |_| Ok(false)).unwrap());
+        assert!(epoch.advance_now::<()>(|| panic!(), |_| Ok(true)).is_ok());
+        assert_eq!(epoch.completed(), 3);
+        assert!(!epoch.has_retirements());
+        assert_eq!(fences, 3);
+    }
+
+    #[test]
+    fn advance_now_errors_publish_nothing() {
+        let mut epoch = Epoch::<()>::default();
+        epoch.retire();
+        assert!(epoch.advance_now(|| Err(()), |_| panic!()).is_err());
+        assert_eq!(epoch.completed(), 0);
+        assert!(epoch.has_retirements());
+        assert!(epoch.advance_now(|| Ok::<_, ()>(()), |_| panic!()).unwrap());
+        assert!(epoch.advance_now(|| panic!(), |_| Err(())).is_err());
+        assert_eq!(epoch.completed(), 0);
+        // The lazy path and the eager path share the state: `advance` publishes the outstanding fence.
         epoch.advance(|| panic!(), |_| Ok::<_, ()>(true)).unwrap();
         assert_eq!(epoch.completed(), 1);
     }

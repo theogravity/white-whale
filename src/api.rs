@@ -1348,6 +1348,10 @@ struct Metrics {
     /// `WW_PREFILL_COPY_HIDE=1` (docs/prefill-copy-hiding-2026-12-08.md).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     prefill_copy_hide: Option<crate::copy_hide::Stats>,
+    /// `prompt_sync_diet_*` (top level); present while `WW_PROMPT_SYNC_DIET`
+    /// is on or once a chunk ran with it (docs/notes/prompt-sync-diet-2026-12-17.md).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    prompt_sync_diet: Option<crate::sync_diet::Stats>,
     /// `prompt_hc_side_tails`, `prefix_store_*`, `engram_return_*` (top
     /// level); present only when `WW_PROMPT_PEER_WORK`,
     /// `WW_PREFIX_STORE_ASYNC` or `WW_ENGRAM_RETURN_SLICED` is on
@@ -1564,6 +1568,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     sample.pdl = crate::pdl::stats();
     sample.decode_fuse = crate::decode_fuse::stats();
     sample.prefill_copy_hide = crate::copy_hide::stats();
+    sample.prompt_sync_diet = crate::sync_diet::stats();
     sample.prompt_rebalance = crate::prompt_rebalance::stats();
     sample.request_errors = request_errors::stats();
     sample.health = s.liveness.health();
