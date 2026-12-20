@@ -8,6 +8,10 @@ cold-prompt TTFT against vLLM.
 - Raw data: [results/agents/request-fixed-cost-20261220/](../results/agents/request-fixed-cost-20261220/) (`bracket/`
   steps M, G, C1 / X / C2, PV, PC, MX, W; `bracket-g2/` the G re-run; `analysis/`).
 
+> **Promoted (2026-12-20, [§9](#9-promotion-2026-12-20-1238--1310-pst)):** after the whole-request, agent-turn and
+> concurrency checks of [§8](#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token),
+> `white-whale:5f06f3b` with `WW_DEFER_CHECKPOINT_DECODER=1` is production. The verdict below is the original one.
+
 **Verdict: `WW_DEFER_CHECKPOINT_DECODER=1` shown and kept as a candidate; not merged, production unchanged.**
 
 - Cold TTFT against both neighbouring controls: 60k −4.5 / −4.5 %, 196k −2.2 / −2.0 % (control spread 0.05 / 0.29 %);
@@ -185,4 +189,29 @@ turn settings (`WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1`), fresh tier: every
 
 - TTFT better ✓. Total request time not worse than both controls: lower in all four sets ✓.
 - Agent-turn session wall not worse ✓.
-- **Promote.** The steps and checks follow in the promotion records (ledger, CHANGELOG).
+- **Promote** ([§9](#9-promotion-2026-12-20-1238--1310-pst)).
+
+## 9. Promotion (2026-12-20 12:38 – 13:10 PST)
+
+As the prime-regression fix was promoted ([plan §8](../harness/plans/request-fixed-cost.md#8-amendment-2026-12-20-1247-before-its-gpu-time-re-qualification-of-the-merged-image)):
+
+| Step | Result |
+|---|---|
+| Suites | `tools/test_all.sh` on the branch with the production default: every step passed (cargo production features 1,045 passed, Python 600 OK) |
+| Merge | `experiment/request-fixed-cost` into `main` (`5f06f3ba`); CI green |
+| Image | the measured `9cf33cb` differs from `main` (an always-zero `/metrics` field removed, test code), so `white-whale:5f06f3b` was built from the merge |
+| Re-qualification (`requal/`, 12:47–12:56) | GPU test passes, four arms (on: 3 deferred, held, run, published; inline arm: 3 inline); cold arms below |
+| Promote | `LATEST=1 deploy/build-image.sh promote white-whale:5f06f3b`; `white-whale:previous` = `2b0892a` |
+| Settings | `WW_DEFER_CHECKPOINT_DECODER=1` in the profile, published compose, README block, production.env (+ override.yml), configuration.toml (+ CONFIGURATION.md), the rotation template (synced, committed) |
+| Roll (13:05) | rotation tool stop + switch; container env and `/admin/flags` `WW_DEFER_CHECKPOINT_DECODER=1` (boot 1), `WW_X_PUSH_EARLY=2`; revision `5f06f3ba`; `/health` 200; chat through LiteLLM answers; Xid 0 → 0 |
+
+Re-qualification cold arms (one boot each; controls with the flag set to 0):
+
+| Arm | 60k TTFT s (602041 / 5817) | 60k tok/s | 196k TTFT s (602042 / 5818) | 196k tok/s |
+|---|---|---:|---|---:|
+| RC1 | 4.049 / 4.014 | 14,911 | 12.798 / 12.643 | 15,386 |
+| RX | **3.859 / 3.806** | **15,683** | **12.431 / 12.304** | **15,824** |
+| RC2 | 4.050 / 4.009 | 14,918 | 12.770 / 12.624 | 15,414 |
+
+- RX against RC1 / RC2: 60k −4.9 / −4.9 %, 196k −2.8 / −2.6 %; every hash equal to the references.
+- Scratch tiers and `/run/user/1000/ww-auth.*` deleted after the runs.

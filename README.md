@@ -105,7 +105,9 @@ sizes (untested; [details](BENCHMARKS.md#vllm-at-c5)).
 
 \* vLLM's prefill rows are its run V1, whose page cache matched the 2026-12-15 comparison; its run V2 ran with the
 Engram tables 40–43 % cached and was 18–29 % slower on these rows (both runs and their means in
-[BENCHMARKS.md](BENCHMARKS.md#prefill)). Other rows are the mean of two runs.
+[BENCHMARKS.md](BENCHMARKS.md#prefill)). Other rows are the mean of two runs. **Since the comparison (2026-12-20):**
+cold prefill 60k / 196k at 15.7k / 15.8k tok/s with `white-whale:5f06f3b`; part of the gain moves work past the first
+token ([details](BENCHMARKS.md#prefill)).
 
 - † **Six-client prime.** White Whale advances all six prompts together, so all first tokens arrive together; vLLM
   serves them roughly one at a time (45 / 122 / 195 s first / mean / last in V1). White Whale's last first token is

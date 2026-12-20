@@ -1164,13 +1164,22 @@ After L4 the 60k prompt was the one size where vLLM still led. Two sessions on p
 | Study | Lever | Result | Verdict | Record |
 |---|---|---|---|---|
 | Host route path | `WW_ROUTE_SPLIT=1` / `=2`: each GPU's route list built straight from the read-back, the peer's first | 60k −0.7 to +0.7 %, 196k −0.3 to +0.0 %, 505k +0.4 / −0.3 % (modes 1 / 2); control spread 0.1–0.3 %; hashes identical | Flat, not kept, not merged | [report](benchmarks/reports/prompt-route-host-path-20261220.md), [note](docs/notes/prompt-route-host-path-2026-12-20.md) |
-| Fixed cost per request | `WW_DEFER_CHECKPOINT_DECODER=1`: store-point decoder passes run after the first token | 60k −4.5 %, 196k −2.0 to −2.2 %, 505k −0.4 % (one sample); snapshots and outputs identical | Merged as the production default | [report](benchmarks/reports/request-fixed-cost-20261220.md) |
+| Fixed cost per request | `WW_DEFER_CHECKPOINT_DECODER=1`: store-point decoder passes run after the first token | 60k −4.5 to −4.9 %, 196k −2.0 to −2.8 %, 505k −0.4 % (one sample); snapshots and outputs identical | Promoted as `white-whale:5f06f3b` | [report](benchmarks/reports/request-fixed-cost-20261220.md) |
 
 - **Why the route split was flat.** Mode 2 moved the peer's first expert kernel 0.31 ms earlier per layer, but the
   peer is compute-bound: the layer end moved 0.17–0.29 ms (0.4–0.7 % per chunk), under the noise.
 - **What the route study found instead.** A TTFT fit gives White Whale a 0.44 s intercept against vLLM's 0.11 s: the
   60k gap is per request (store-point decoder passes, the tail step), not per layer. Session request-fixed-cost then
   measured it and moved the largest part after the first token.
+
+- **The fixed cost per request** ([note](docs/notes/request-fixed-cost-2026-12-20.md)):
+  - White Whale's per-token slope was already below vLLM's; the fixed part of a cold request was 355–440 ms at 60k
+    (9–11 % of TTFT) and 523–694 ms at 196k (4–5 %).
+  - Its largest piece: the decoder passes of the steps that end at a prefix store point (layers 20–39 on 128 rows,
+    60–110 ms each, cold experts read from host), which only the stored snapshot reads.
+  - Part of the lever's gain is moved work: token 2 gains only 0.1–1.1 %. The whole request is still 0.1–1.1 %
+    shorter (a pass after the prompt ~60 ms against 60–110 ms inside a step); agent-turn wall flat.
+  - Lesson: split TTFT into slope and per-request cost before tuning kernels: the 60k gap was a fixed cost, not a rate.
 
 **Side study: decode-priority prefill interleave revived** (2026-12-19/20, planning C3, not cold prefill;
 branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/interleave-revival-20261219.md),

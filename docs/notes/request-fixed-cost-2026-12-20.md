@@ -1,8 +1,14 @@
-<!-- status: measured
-conclusion: Measured 2026-12-20 (session request-fixed-cost, branch experiment/request-fixed-cost, not merged). On production (white-whale:2b0892a) the fixed per-request part of a cold prompt is 355-440 ms at 60k (8.9-10.8 % of TTFT) and 523-694 ms at 196k (4.1-5.4 %), against a slope of 60-62 ms per 1k tokens; its largest part is the decoder passes (layers 20-39 on 128 rows) of the full-chunk store-point steps, which only the stored snapshot reads (3 at 60k, 5 at 196k, 60-110 ms each). WW_DEFER_CHECKPOINT_DECODER=1 (runtime, default off) runs them after the first token on a scratch state and patches the held store image: cold TTFT 60k -4.5 / -4.5 %, 196k -2.2 / -2.0 % against both neighbouring controls, 505k -0.4 % (one sample); 60k 15,645 tok/s (vLLM V1 15,446 in cmp-20261220). Identity holds (GPU test with an inline arm, every cold hash, warm re-sends, planning 61da3309f2d4); warm C1 decode flat. Kept as a candidate; not merged.
+<!-- status: promoted
+conclusion: Promoted 2026-12-20 (white-whale:5f06f3b, WW_DEFER_CHECKPOINT_DECODER=1, merged into main; whole request on identical text -0.1 to -1.1 %, token 2 -0.1 to -1.1 %, agent-turn wall flat, re-qualified on the merged image). Measured 2026-12-20 (session request-fixed-cost, branch experiment/request-fixed-cost, not merged). On production (white-whale:2b0892a) the fixed per-request part of a cold prompt is 355-440 ms at 60k (8.9-10.8 % of TTFT) and 523-694 ms at 196k (4.1-5.4 %), against a slope of 60-62 ms per 1k tokens; its largest part is the decoder passes (layers 20-39 on 128 rows) of the full-chunk store-point steps, which only the stored snapshot reads (3 at 60k, 5 at 196k, 60-110 ms each). WW_DEFER_CHECKPOINT_DECODER=1 (runtime, default off) runs them after the first token on a scratch state and patches the held store image: cold TTFT 60k -4.5 / -4.5 %, 196k -2.2 / -2.0 % against both neighbouring controls, 505k -0.4 % (one sample); 60k 15,645 tok/s (vLLM V1 15,446 in cmp-20261220). Identity holds (GPU test with an inline arm, every cold hash, warm re-sends, planning 61da3309f2d4); warm C1 decode flat. Kept as a candidate; not merged.
 link: ../../benchmarks/reports/request-fixed-cost-20261220.md
 -->
 # Request fixed cost of cold prompts (2026-12-20)
+
+> **Correction (2026-12-20, later the same day):** promoted as `white-whale:5f06f3b` after whole-request, agent-turn
+> and concurrency checks: part of the first-token gain moves work past it (token 2 −0.1 to −1.1 %), the whole request
+> is still 0.1–1.1 % shorter and the agent-turn wall is flat
+> ([report §8–§9](../../benchmarks/reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)).
+> The text below is unchanged.
 
 > **GPU result (2026-12-20, [session report](../../benchmarks/reports/request-fixed-cost-20261220.md)):** the lever is
 > shown: 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots. Kept as a

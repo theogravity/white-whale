@@ -1,0 +1,11 @@
+2026-12-20T12:47:02-08:00 session start: image white-whale:5f06f3b xid 0 power_cap 225000000 steps [G RC1:WW_DEFER_CHECKPOINT_DECODER=0,WARM=0 RX:WW_DEFER_CHECKPOINT_DECODER=1 RC2:WW_DEFER_CHECKPOINT_DECODER=0,WARM=0]
+2026-12-20T12:47:02-08:00 begin G (GPU identity test cuda_defer_checkpoint_decoder_matches)
+2026-12-20T12:49:45-08:00 end G rc=0 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1189 filtered out; finished in 89.73s 
+2026-12-20T12:49:45-08:00 begin RC1 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=0]
+2026-12-20T12:51:49-08:00 end RC1 rc=0 60k:4.05s:3fc17bbcefdd 196k:12.80s:0875c8c13364 60k:4.01s:c9381c90daa7 196k:12.64s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T12:51:49-08:00 begin RX plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1]
+2026-12-20T12:53:57-08:00 end RX rc=0 60k:3.86s:3fc17bbcefdd 196k:12.43s:0875c8c13364 60k:3.81s:c9381c90daa7 196k:12.30s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T12:53:57-08:00 begin RC2 plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=0]
+2026-12-20T12:56:06-08:00 end RC2 rc=0 60k:4.05s:3fc17bbcefdd 196k:12.77s:0875c8c13364 60k:4.01s:c9381c90daa7 196k:12.62s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T12:56:06-08:00 session end xid 0
+production: up
