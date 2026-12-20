@@ -1,8 +1,13 @@
-<!-- status: measured
-conclusion: Measured 2026-12-20 (session prime-regression, branch experiment/prime-regression, not merged). The six-client 404k cold prime of white-whale:3688164 (224-227 s against 181.7 s on 12-15) is a pool-churn storm caused by the pair WW_PROMPT_SYNC_DIET + WW_PROMPT_FUSE_CHAIN: either off restores it (169.5 s). Inside diet chunks the full-slot capacity checks freed the pooled transients the next layers re-allocated (68k allocations, 16k meminfo invalidations, 4.4k retries). Fix (image white-whale:2b0892a): diet chunks keep the pool (a shortfall evicts a slot) and reuse a fenced idle buffer on OOM. Prime 160.2 / 160.2 s (-29 % against production, -11.6 % against all levers off), hashes identical; single cold prompts 60k -2 %, 196k flat, hashes identical. Planning, decode guards and the essays not measured.
+<!-- status: promoted
+conclusion: Promoted 2026-12-20 (white-whale:2b0892a, merged into main; qualification: essays' cold prime 226.7 -> 159.4 s, decode and plan1 flat, hashes identical, GPU test passes). Measured 2026-12-20 (session prime-regression, branch experiment/prime-regression, not merged). The six-client 404k cold prime of white-whale:3688164 (224-227 s against 181.7 s on 12-15) is a pool-churn storm caused by the pair WW_PROMPT_SYNC_DIET + WW_PROMPT_FUSE_CHAIN: either off restores it (169.5 s). Inside diet chunks the full-slot capacity checks freed the pooled transients the next layers re-allocated (68k allocations, 16k meminfo invalidations, 4.4k retries). Fix (image white-whale:2b0892a): diet chunks keep the pool (a shortfall evicts a slot) and reuse a fenced idle buffer on OOM. Prime 160.2 / 160.2 s (-29 % against production, -11.6 % against all levers off), hashes identical; single cold prompts 60k -2 %, 196k flat, hashes identical. Planning, decode guards and the essays not measured.
 link: ../../benchmarks/reports/prime-regression-20261220.md
 -->
 # Six-client cold prime regression (2026-12-20)
+
+> **Correction (2026-12-20, later the same day):** the fix was qualified against production and promoted
+> (`white-whale:2b0892a`, merged into `main`;
+> [report sections 7–8](../../benchmarks/reports/prime-regression-20261220.md#7-addendum-2026-12-20-0800--0827-pst-qualification-against-production)).
+> The text below is unchanged.
 
 Why the six-client 404k cold prime got 25 % slower after the prefill round-2 levers, with the evidence from the
 comparison runs and the ranked hypotheses. For whoever brackets the prompt levers or changes the transient pool or the

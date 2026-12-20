@@ -1138,6 +1138,25 @@ Session cmp-20261220 re-ran both engines on `white-whale:3688164`
   180.2 s), with near-zero free VRAM and ~4,400 scratch recoveries each. The brackets had timed single prompts only;
   a lever that adds memory in the prompt path needs a six-client gate too.
 
+#### L6. The regression found and fixed (2026-12-20)
+
+Session prime-regression ([report](benchmarks/reports/prime-regression-20261220.md),
+[note](docs/notes/prime-regression-2026-12-20.md)):
+
+- **Cause:** the pair sync diet + fusion. Either one off removes the slowdown.
+  - With the expert cache at its budget, free VRAM sat under the expert headroom.
+  - Every expert upload in a diet chunk then freed the pooled transients that the next layers allocated again: ~69k
+    allocations and ~4,400 retries per prime.
+  - Prompt rank shards had avoided this since an earlier round; full slots, which prompts use in production, had
+    not.
+- **Fix, inside `WW_PROMPT_SYNC_DIET`:** diet chunks keep the pool, and a shortfall evicts a slot.
+  - Six-client prime 224–227 → 160.2 s.
+  - Essays' cold prime 226.7 → 159.4 s.
+  - Single prompts and decode flat, outputs identical.
+  - Promoted as `white-whale:2b0892a`.
+- **Lesson:** a lever that changes how far the host runs ahead of the GPUs changes how much transient memory is in
+  flight. Single-prompt brackets do not see that; the six-client cold prime does.
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from

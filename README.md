@@ -111,6 +111,10 @@ Engram tables 40–43 % cached and was 18–29 % slower on these rows (both runs
   serves them roughly one at a time (45 / 122 / 195 s first / mean / last in V1). White Whale's last first token is
   25 % later than on 2026-12-15 (180.2 s): near-zero free VRAM and constant scratch recoveries in this fixture since
   the 2026-12-19 prompt-path flags, an open item ([details](BENCHMARKS.md#six-client-cold-prefill-regressed)).
+  **Since the comparison (2026-12-20):** fixed in `white-whale:2b0892a`.
+  - Prime 160.2 s (last first token 158.6 / 158.7 s).
+  - Essays' cold prime 159.4 s.
+  - Method: harness boots, vLLM not re-run ([session prime-regression](benchmarks/reports/prime-regression-20261220.md)).
 
 Notes on the comparison:
 

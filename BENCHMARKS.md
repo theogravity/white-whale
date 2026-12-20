@@ -228,6 +228,12 @@ identical outputs:
   memory is not isolated; it is an open item in the [ledger](benchmarks/experiment-ledger.md#open-items-2026-12-09)
   ([report](benchmarks/reports/final-native-vs-vllm-20261220.md#six-client-cold-prefill-regressed)).
 
+- **Since the comparison (2026-12-20, [session prime-regression](benchmarks/reports/prime-regression-20261220.md)):**
+  the regression is fixed in `white-whale:2b0892a` (production since 2026-12-20).
+  - Six-client 404k cold prime: 160.2 s, last first token 158.6 / 158.7 s (two cold boots with production's flags).
+  - Essays' cold prime: 159.4 s.
+  - Method: the harness on this workstation, not the comparison driver; vLLM not re-run.
+
 ### Time to first token
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |

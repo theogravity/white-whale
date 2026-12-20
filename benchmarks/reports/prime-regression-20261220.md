@@ -168,3 +168,14 @@ sync diet off / on / off: tokens and KV + DSpark snapshots at 4 checkpoints.
 
 **Verdict:** identical outputs everywhere, no regression beyond noise, the prime and single-prompt gains held.
 Promoted (section 8).
+
+## 8. Promotion
+
+| Step | What |
+|---|---|
+| Merge | `experiment/prime-regression` into `main`, `da755d8b`; `tools/test_all.sh` passed on the merged tree; CI green |
+| Promote | `LATEST=1 deploy/build-image.sh promote white-whale:2b0892a` (a retag of the session-tested image; `white-whale:previous` = `3688164`, id `dd0247d0`; `latest` = id `15ed3218`) |
+| Settings | Unchanged: the fix lives inside `WW_PROMPT_SYNC_DIET`, so no profile, compose, `production.env` or rotation-template change |
+| Rollback | `tools/ww rollback` (→ `3688164`) |
+| Roll | 2026-12-20 10:23 PST: `model-cli llm stop && model-cli llm switch white-whale` under the GPU job lock. Before it, the route-host-path session's restore had already started `latest`; the rotation tool restarted it |
+| Checks | Container `white-whale` on id `15ed3218` (`WW_BUILD_REVISION` `2b0892a1`), `/health` 200; environment equal to the 05:34 rotation-tool record except `WW_BUILD_REVISION`; `/admin/flags` 111 runtime flags, the five prompt-path flags 1 / 1 / 1 / 1 / 2; `/metrics` carries `prompt_sync_diet_oom_reuses` and `prompt_sync_diet_pool_kept`; one chat through LiteLLM (`DeepSeek V4.1 Flash`): answer, `finish_reason` stop; Xid 0 |
