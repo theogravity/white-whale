@@ -754,6 +754,8 @@ pub(crate) static ROUTE_READ_SM: Override = Override::new();
 pub(crate) static HOT_BEFORE_COLD: Override = Override::new();
 /// `WW_X_PUSH_EARLY`: 0, 1 or 2 (src/owner_window.rs; read once per prompt layer by the fused FFN expand).
 pub(crate) static X_PUSH_EARLY: Override = Override::new();
+/// `WW_ROUTE_SPLIT`: 0 today, 1 per-device route decode, 2 verify (src/owner_window.rs; read per prompt MoE layer).
+pub(crate) static ROUTE_SPLIT: Override = Override::new();
 /// `WW_ENGRAM_RETURN_SLICES`: the slice count (src/prompt_rebalance.rs; read per sliced Engram projection).
 pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
@@ -916,7 +918,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 111] = [
+pub(crate) static FLAGS: [Flag; 112] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1346,6 +1348,11 @@ pub(crate) static FLAGS: [Flag; 111] = [
     Flag { name: "WW_X_PUSH_EARLY", accepts: "0, 1 or 2", valid: crate::owner_window::valid_x_push_early,
            encode: crate::owner_window::encode_x_push_early,
            target: Target::Cell(&X_PUSH_EARLY), idle_only: false },
+    // The host route path of a prompt layer: read once per prompt MoE layer; the same per-device lists (order,
+    // ranks, weights) built on each device's thread, so no state crosses a layer and sessions may be resident.
+    Flag { name: "WW_ROUTE_SPLIT", accepts: "0, 1 or verify", valid: crate::owner_window::valid_route_split,
+           encode: crate::owner_window::encode_route_split,
+           target: Target::Cell(&ROUTE_SPLIT), idle_only: false },
     // Copy slice counts of the prompt exchanges (`wo_b` halves, the peer's FP16
     // collect, the Engram return): read per call (the collect: per layer's
     // reduce, which records the count its collect follows); every buffer is

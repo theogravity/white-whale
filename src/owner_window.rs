@@ -15,6 +15,11 @@
 //!   three quarters of the 125.8 MB cross the link while the owner still waits for the last `wo_b` result slice.
 //!   `2` also starts the push after the previous layer's last reader of the peer's landing buffer instead of the
 //!   peer stream's position at issue time. Same bytes, same destination, the peer waits for the last slice.
+//! - `WW_ROUTE_SPLIT=1` (docs/notes/prompt-route-host-path-2026-12-20.md): the host route path after the read-back. The
+//!   packed routes are counted per expert, then each device's thread decodes its own expert-major list straight from
+//!   the read-back (the peer's on its worker) instead of the engine thread building, sorting and splitting all 73,728
+//!   routes before either device starts. Same lists, same order, same ranks; `verify` also builds them today's way and
+//!   compares (counters `route_split_verified` / `_mismatches`).
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::OnceLock;
 
@@ -65,6 +70,46 @@ pub(crate) fn hot_before_cold() -> bool {
     }
     static BOOT: OnceLock<bool> = OnceLock::new();
     *BOOT.get_or_init(|| crate::env::var("WW_HOT_BEFORE_COLD").as_deref() == Ok("1"))
+}
+
+/// `WW_ROUTE_SPLIT` value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RouteSplit {
+    /// The engine thread builds and splits every route (today).
+    Off,
+    /// Per-device decode from the packed read-back.
+    On,
+    /// `On`, then compared with today's lists.
+    Verify,
+}
+
+pub(crate) fn valid_route_split(v: &str) -> bool {
+    matches!(v, "0" | "1" | "verify")
+}
+
+pub(crate) fn encode_route_split(v: Option<&str>) -> u64 {
+    match v {
+        Some("1") => 1,
+        Some("verify") => 2,
+        _ => 0,
+    }
+}
+
+fn decode_route_split(code: u64) -> RouteSplit {
+    match code {
+        1 => RouteSplit::On,
+        2 => RouteSplit::Verify,
+        _ => RouteSplit::Off,
+    }
+}
+
+/// Read once per prompt MoE layer.
+pub(crate) fn route_split() -> RouteSplit {
+    if let Some(code) = crate::runtime_flags::ROUTE_SPLIT.get() {
+        return decode_route_split(code);
+    }
+    static BOOT: OnceLock<RouteSplit> = OnceLock::new();
+    *BOOT.get_or_init(|| decode_route_split(encode_route_split(crate::env::var("WW_ROUTE_SPLIT").ok().as_deref())))
 }
 
 /// `WW_X_PUSH_EARLY`: `0` (today), `1` per-slice source events, `2` also the early free.
@@ -145,6 +190,17 @@ pub(crate) static ROUTE_READS_SM: AtomicU64 = AtomicU64::new(0);
 pub(crate) static ROUTE_VERIFIED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static ROUTE_MISMATCHES: AtomicU64 = AtomicU64::new(0);
 pub(crate) static HOT_FIRST_GROUPS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ROUTE_SPLIT_LAYERS: AtomicU64 = AtomicU64::new(0);
+static ROUTE_SPLIT_VERIFIED: AtomicU64 = AtomicU64::new(0);
+static ROUTE_SPLIT_MISMATCHES: AtomicU64 = AtomicU64::new(0);
+
+/// `WW_ROUTE_SPLIT=verify`: one layer's comparison.
+pub(crate) fn route_split_verified(equal: bool) {
+    ROUTE_SPLIT_VERIFIED.fetch_add(1, Relaxed);
+    if !equal {
+        ROUTE_SPLIT_MISMATCHES.fetch_add(1, Relaxed);
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Stats {
@@ -164,6 +220,12 @@ pub(crate) struct Stats {
     pub x_push_early_free: u64,
     /// Layers with recorded slice events whose staging took the unsliced copy instead.
     pub x_push_early_declined: u64,
+    /// Prompt MoE layers whose devices decoded their own routes (`WW_ROUTE_SPLIT`).
+    pub route_split: u64,
+    /// Of those, compared with today's lists (`verify`).
+    pub route_split_verified: u64,
+    /// Comparisons that differed.
+    pub route_split_mismatches: u64,
 }
 
 /// `WW_X_PUSH_EARLY`: recorded slice events that the layer's staging could not use (another staging path, a shape
@@ -181,13 +243,17 @@ pub(crate) fn raw_stats() -> Stats {
         x_push_early_slices,
         x_push_early_free,
         x_push_early_declined: X_PUSH_DECLINED.load(Relaxed),
+        route_split: ROUTE_SPLIT_LAYERS.load(Relaxed),
+        route_split_verified: ROUTE_SPLIT_VERIFIED.load(Relaxed),
+        route_split_mismatches: ROUTE_SPLIT_MISMATCHES.load(Relaxed),
     }
 }
 
 pub(crate) fn stats() -> Option<Stats> {
     let s = raw_stats();
     let used = s != Stats::default();
-    (used || route_read() != RouteRead::Copy || hot_before_cold() || x_push_early() != 0).then_some(s)
+    (used || route_read() != RouteRead::Copy || hot_before_cold() || x_push_early() != 0 || route_split() != RouteSplit::Off)
+        .then_some(s)
 }
 
 /// `verify`: compare the bytes the stores delivered with a copy-engine read of the same device buffer.
@@ -218,6 +284,18 @@ mod tests {
         assert_eq!(decode_route_read(encode_route_read_sm(Some("0"))), RouteRead::Copy);
         assert_eq!(decode_route_read(encode_route_read_sm(Some("1"))), RouteRead::Sm);
         assert_eq!(decode_route_read(encode_route_read_sm(Some("verify"))), RouteRead::Verify);
+    }
+
+    #[test]
+    fn route_split_parse_is_strict() {
+        assert!(valid_route_split("0") && valid_route_split("1") && valid_route_split("verify"));
+        for bad in ["", "2", "on", " 1", "Verify"] {
+            assert!(!valid_route_split(bad), "{bad:?}");
+        }
+        assert_eq!(decode_route_split(encode_route_split(None)), RouteSplit::Off);
+        assert_eq!(decode_route_split(encode_route_split(Some("0"))), RouteSplit::Off);
+        assert_eq!(decode_route_split(encode_route_split(Some("1"))), RouteSplit::On);
+        assert_eq!(decode_route_split(encode_route_split(Some("verify"))), RouteSplit::Verify);
     }
 
     #[test]

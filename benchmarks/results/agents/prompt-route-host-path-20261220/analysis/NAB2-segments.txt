@@ -1,0 +1,11 @@
+NAB2.sqlite 184 layers; ms
+  routes on host                             median  0.283 p10  0.226 p90  0.393
+  CPU routes->first MemGetInfo               median  0.570 p10  0.457 p90  0.989
+  capacity calls (first..last MemGetInfo)    median  0.087 p10  0.073 p90  0.142
+  last MemGetInfo -> gpu0 hot API            median  0.201 p10  0.177 p90  0.232
+  gpu0 hot API                               median  1.172 p10  1.017 p90  4.818
+  peer worker first API                      median  1.270 p10  1.095 p90  4.855
+  peer hot API                               median  1.477 p10  1.271 p90  5.060
+  peer hot API - routes on host              median  1.171 p10  0.984 p90  1.777
+  gpu0 hot API - routes on host              median  0.873 p10  0.736 p90  1.438
+  peer hot kernel start                      median  3.254 p10  2.614 p90  5.089

@@ -2583,19 +2583,23 @@ impl DeviceCache {
     }
 
     fn can_reuse_capacity(&self, layer: Layer, routes: &[Route]) -> bool {
+        self.can_reuse_capacity_for(layer, routes.len(), routes.chunk_by(|a, b| a.expert == b.expert).map(|g| g[0].expert))
+    }
+
+    /// `can_reuse_capacity` from the row count and the distinct experts in
+    /// route order (`WW_ROUTE_SPLIT` knows both before it builds the rows).
+    fn can_reuse_capacity_for(&self, layer: Layer, rows: usize, mut experts: impl Iterator<Item = usize>) -> bool {
         // Even in the most expensive split (8) and with one job per row, this
         // group needs no new device allocation. External VRAM consumers cannot
         // change that. A miss or larger scratch request uses a fresh query.
-        let max_rows = routes.len().min(MAX_GROUP_ROWS);
+        let max_rows = rows.min(MAX_GROUP_ROWS);
         let row_bytes = (8 * HIDDEN + 2 * INTER) * size_of::<f32>()
             + HIDDEN * size_of::<half::f16>()
             + size_of::<Job>()
             + size_of::<RoutedRow>();
         self.cached_capacity
             && self.scratch_bytes >= max_rows * row_bytes
-            && routes
-                .chunk_by(|a, b| a.expert == b.expert)
-                .all(|group| self.slots.contains_key(&layer.full(group[0].expert)))
+            && experts.all(|expert| self.slots.contains_key(&layer.full(expert)))
     }
 
     /// Device storage for the resident decode descriptors, grown on demand.
@@ -8273,6 +8277,118 @@ fn routes_from_gpu<const E: usize, const K: usize>(
     Ok(order_routes::<E>(output, batch))
 }
 
+/// `WW_ROUTE_SPLIT`: routes per expert of a GPU-router read-back, checked as
+/// `routes_from_gpu` checks them (same errors). `side_routes` needs it first.
+fn route_counts<const E: usize, const K: usize>(packed: &[f32], batch: usize) -> Result<Vec<u32>> {
+    ensure!(packed.len() == batch * K * 2, "GPU router shape mismatch");
+    let mut counts = vec![0u32; E];
+    for pair in packed.chunks_exact(2) {
+        let expert = pair[0].to_bits() as usize;
+        ensure!(expert < E, "GPU router produced expert {expert}");
+        counts[expert] += 1;
+    }
+    Ok(counts)
+}
+
+/// `WW_ROUTE_SPLIT`: the routes of the experts with `side[expert]`, exactly as
+/// `routes_from_gpu` followed by the partition by device gives them:
+/// expert-major, token-ascending (a token's repeated expert in pick order),
+/// rank = the route's position in its token's expert-ascending order (what
+/// `order_routes` assigns). One pass over the read-back per device instead of
+/// building, sorting and splitting every route. `counts` from `route_counts`
+/// on the same `packed` (it validated the expert ids).
+fn side_routes<const E: usize, const K: usize>(packed: &[f32], counts: &[u32], side: &[bool; E]) -> Vec<Route> {
+    debug_assert_eq!(counts.len(), E);
+    let mut starts = vec![0usize; E];
+    let mut total = 0;
+    for e in 0..E {
+        starts[e] = total;
+        if side[e] {
+            total += counts[e] as usize;
+        }
+    }
+    let mut out = vec![Route::default(); total];
+    for (token, row) in packed.chunks_exact(K * 2).enumerate() {
+        let mut experts = [0usize; K];
+        for (k, pair) in row.chunks_exact(2).enumerate() {
+            experts[k] = pair[0].to_bits() as usize;
+        }
+        for k in 0..K {
+            let e = experts[k];
+            if !side[e] {
+                continue;
+            }
+            let rank = experts.iter().filter(|&&o| o < e).count() + experts[..k].iter().filter(|&&o| o == e).count();
+            out[starts[e]] = Route { expert: e, token, rank, weight: row[2 * k + 1] };
+            starts[e] += 1;
+        }
+    }
+    out
+}
+
+/// `WW_ROUTE_SPLIT`: a layer's packed GPU-router read-back, left packed so
+/// each device's thread decodes its own routes (`side_routes`).
+struct SplitRead {
+    /// The read-back (`RouterRead`'s pinned host buffer). It is rewritten only
+    /// by the next router read of this device, after this layer's groups are
+    /// issued and the peer worker joined.
+    packed: usize,
+    len: usize,
+    counts: Vec<u32>,
+    /// `WW_ROUTE_SPLIT=verify`: compare with `routes_from_gpu` + the partition.
+    verify: bool,
+}
+
+impl SplitRead {
+    fn packed(&self) -> &[f32] {
+        // SAFETY: see `packed`: the buffer outlives every use within the layer
+        // and nothing writes it meanwhile (only reads, from both threads).
+        unsafe { std::slice::from_raw_parts(self.packed as *const f32, self.len) }
+    }
+
+    fn decode<const E: usize, const K: usize>(&self, side: &[bool; E]) -> Vec<Route> {
+        side_routes::<E, K>(self.packed(), &self.counts, side)
+    }
+
+    /// The lists as today's path builds them, compared field by field
+    /// (weights by bits); a difference is counted and logged (`/metrics`
+    /// `route_split_mismatches`), as `WW_ROUTE_READ_SM=verify` does.
+    fn verify_against<const E: usize, const K: usize>(
+        &self,
+        batch: usize,
+        side: &[bool; E],
+        local: &[Route],
+        remote: &[Route],
+    ) -> Result<()> {
+        let reference = routes_from_gpu::<E, K>(self.packed(), batch)?;
+        let (ref_local, ref_remote): (Vec<Route>, Vec<Route>) =
+            reference.iter().copied().partition(|r| side[r.expert]);
+        let same = |a: &[Route], b: &[Route]| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(x, y)| {
+                    (x.expert, x.token, x.rank, x.weight.to_bits()) == (y.expert, y.token, y.rank, y.weight.to_bits())
+                })
+        };
+        let equal = same(local, &ref_local) && same(remote, &ref_remote);
+        crate::owner_window::route_split_verified(equal);
+        if !equal {
+            eprintln!(
+                "WW_ROUTE_SPLIT verify: per-device route lists differ from the reference ({} / {} vs {} / {} rows)",
+                local.len(),
+                remote.len(),
+                ref_local.len(),
+                ref_remote.len()
+            );
+        }
+        Ok(())
+    }
+}
+
+/// `WW_ROUTE_SPLIT`: `primary_has` for every expert of `layer`, once per layer.
+fn primary_side<const E: usize>(rt: &Runtime, layer: Layer) -> [bool; E] {
+    std::array::from_fn(|e| primary_has(rt, layer, e))
+}
+
 fn sort_by_expert<const E: usize>(routes: Vec<Route>) -> Vec<Route> {
     let mut starts = vec![0usize; E + 1];
     for r in &routes {
@@ -8714,10 +8830,23 @@ impl Placement {
         owned: &[Route],
         select: bool,
     ) -> Result<Self> {
+        let experts = owned.chunk_by(|a, b| a.expert == b.expert).map(|g| g[0].expert);
+        Self::prepare_for(cache, layer, owned.len(), experts, select)
+    }
+
+    /// `prepare` from the owned route count and the distinct experts in route
+    /// order (`WW_ROUTE_SPLIT`: before the rows exist).
+    fn prepare_for(
+        cache: &mut DeviceCache,
+        layer: Layer,
+        rows: usize,
+        experts: impl Iterator<Item = usize>,
+        select: bool,
+    ) -> Result<Self> {
         if select {
             cuda(unsafe { cudaSetDevice(cache.device) })?;
         }
-        let query = !owned.is_empty() && !cache.can_reuse_capacity(layer, owned);
+        let query = rows > 0 && !cache.can_reuse_capacity_for(layer, rows, experts);
         Ok(Self {
             device: cache.device,
             capacity: if query {
@@ -9738,6 +9867,31 @@ fn forward<const E: usize, const K: usize>(
         && !cache.slot_table.is_null()
         && expert_stats::path().is_none()
         && peer_table_ready;
+    // `WW_ROUTE_SPLIT` (src/owner_window.rs): the wide threaded full-slot
+    // prompt path with one whole-layer group per device, where nothing but
+    // the two devices' lists reads the routes (no stats, no router verify).
+    let split_mode = if use_gpu_router
+        && rt.target_prefill
+        && batch >= 128
+        && matches!(layer, Layer::Backbone(_))
+        && parallel
+        && !tp2
+        && stage_copy
+        && peer_work.is_some()
+        && prompt_threads()
+        && cache.recipe_prefill
+        && cold_prompt()
+        && !cold_experts().is_empty()
+        && whole_groups()
+        && !cache.metrics
+        && expert_stats::path().is_none()
+        && !router_verify()
+    {
+        crate::owner_window::route_split()
+    } else {
+        crate::owner_window::RouteSplit::Off
+    };
+    let mut split: Option<SplitRead> = None;
     let (routes, mut shared_out) = if use_gpu_router {
         let packed = match pre_packed.take() {
             Some(packed) => packed,
@@ -9800,7 +9954,18 @@ fn forward<const E: usize, const K: usize>(
         crate::runtime::phase::add(crate::runtime::phase::ROUTER_WAIT, t);
         let verify_copy = (route_read == crate::owner_window::RouteRead::Verify).then(|| packed_host.to_vec());
         let t = crate::runtime::phase::start();
-        let gpu_routes = routes_from_gpu::<E, K>(packed_host, batch)?;
+        let gpu_routes = if split_mode == crate::owner_window::RouteSplit::Off {
+            routes_from_gpu::<E, K>(packed_host, batch)?
+        } else {
+            // Each device decodes its own routes from the read-back below.
+            split = Some(SplitRead {
+                packed: packed_host.as_ptr() as usize,
+                len: packed_host.len(),
+                counts: route_counts::<E, K>(packed_host, batch)?,
+                verify: split_mode == crate::owner_window::RouteSplit::Verify,
+            });
+            Vec::new()
+        };
         if let Some(stored) = verify_copy {
             let reference = rt.to_host(&packed)?;
             crate::owner_window::verify_routes(&stored, &reference[..stored.len().min(reference.len())]);
@@ -9875,11 +10040,21 @@ fn forward<const E: usize, const K: usize>(
     } else {
         (&routes, &[])
     };
+    // `WW_ROUTE_SPLIT`: the lists do not exist yet (`routes` is empty); the
+    // sizes and the distinct experts come from the counts.
+    let split_side = split.as_ref().map(|_| primary_side::<E>(rt, layer));
+    let (n_local, n_remote) = match (&split, &split_side) {
+        (Some(s), Some(side)) => (0..E).fold((0, 0), |(l, r), e| {
+            let n = s.counts[e] as usize;
+            if side[e] { (l + n, r) } else { (l, r + n) }
+        }),
+        _ => (local.len(), remote.len()),
+    };
     // Wide prompt batches: the peer sums its rows per token before the
     // collect, so batch x H floats cross instead of rows x H (~3x fewer).
     let reduce = stage_copy && rt.target_prefill && batch >= 128 && peer_reduce();
-    let mut compact = if stage_copy && !remote.is_empty() {
-        Some(collect_dest(rt, rt.device, if reduce { batch } else { remote.len() })?)
+    let mut compact = if stage_copy && n_remote > 0 {
+        Some(collect_dest(rt, rt.device, if reduce { batch } else { n_remote })?)
     } else {
         None
     };
@@ -9904,7 +10079,12 @@ fn forward<const E: usize, const K: usize>(
     }
     let device = rt.moe_cache.device(rt.device)?;
     let cuda_graph = !rt.target_prefill && device.cuda_graph;
-    let mut primary = Placement::prepare(device, layer, local, false)?;
+    let mut primary = match (&split, &split_side) {
+        (Some(s), Some(side)) => {
+            Placement::prepare_for(device, layer, n_local, (0..E).filter(|&e| side[e] && s.counts[e] > 0), false)?
+        }
+        _ => Placement::prepare(device, layer, local, false)?,
+    };
     let report = device.metrics;
     let mut peer = if let Some(work) = &peer_work {
         let buffers = if compact.is_some() {
@@ -9917,7 +10097,7 @@ fn forward<const E: usize, const K: usize>(
                 PeerStorage::Staging,
                 half,
                 if half.is_null() { x.len() } else { x.len() * 2 },
-                remote.len() + extra_rows,
+                n_remote + extra_rows,
             )?;
             let mut buffers = PeerBuffers {
                 x: ptr::null_mut(),
@@ -9931,7 +10111,7 @@ fn forward<const E: usize, const K: usize>(
                         work.0,
                         xh.as_ptr().cast(),
                         x.len() * 2,
-                        remote.len() + extra_rows,
+                        n_remote + extra_rows,
                         &mut staged_x,
                         &mut buffers.output,
                     )
@@ -9943,7 +10123,7 @@ fn forward<const E: usize, const K: usize>(
                         work.0,
                         x.as_ptr(),
                         x.len(),
-                        remote.len() + extra_rows,
+                        n_remote + extra_rows,
                         &mut buffers.x,
                         &mut buffers.output,
                     )
@@ -9954,7 +10134,17 @@ fn forward<const E: usize, const K: usize>(
             None
         };
         // Staging already occupies its physical bytes before sizing expert slots.
-        let mut placement = Placement::prepare(rt.moe_cache.device(peer_id)?, layer, remote, true)?;
+        let peer_cache = rt.moe_cache.device(peer_id)?;
+        let mut placement = match (&split, &split_side) {
+            (Some(s), Some(side)) => Placement::prepare_for(
+                peer_cache,
+                layer,
+                n_remote,
+                (0..E).filter(|&e| !side[e] && s.counts[e] > 0),
+                true,
+            )?,
+            _ => Placement::prepare(peer_cache, layer, remote, true)?,
+        };
         placement.staged = buffers;
         Some(placement)
     } else {
@@ -9985,7 +10175,12 @@ fn forward<const E: usize, const K: usize>(
         && whole_groups();
     let mut plan: Vec<(usize, usize, usize, usize, i32)> = Vec::new();
     let (mut begin, mut ni, mut pi) = (0, 0, 0);
-    while begin < routes.len() {
+    if split.is_some() {
+        // What the loop below gives for whole-layer groups: one entry.
+        ensure!(whole_layer_groups && peer.is_some(), "WW_ROUTE_SPLIT outside whole-layer groups");
+        plan.push((0, n_local, 0, n_remote, 8));
+    }
+    while split.is_none() && begin < routes.len() {
         let (count, splits) = if whole_layer_groups {
             (routes.len() - begin, 8)
         } else {
@@ -10005,6 +10200,7 @@ fn forward<const E: usize, const K: usize>(
         begin += count;
     }
     let threaded = prompt_threads() && rt.target_prefill && batch >= 128 && peer.is_some();
+    let mut split_remote: Vec<Route> = Vec::new();
     let _ep_range = crate::runtime::phase::range(c"ep_groups");
     if threaded {
         // Wide prompt batches on full slots: each device stages its misses
@@ -10021,45 +10217,68 @@ fn forward<const E: usize, const K: usize>(
         let peer_place = peer.as_mut().unwrap();
         let dispatch_ref = &dispatch;
         let plan_ref = &plan;
+        // `WW_ROUTE_SPLIT`: each thread decodes its device's routes from the
+        // packed read-back, the peer's on the worker, in parallel.
+        let split_ref = split.as_ref().zip(split_side.as_ref());
         // `WW_PROMPT_LANES=2`: the worker issues for the same lane (its
         // thread-local streams are the lane's; -1 outside a pair).
         let lane = crate::runtime::lanes::current();
-        let result = std::thread::scope(|scope| {
+        let result = std::thread::scope(|scope| -> Result<(Option<Vec<Route>>, Option<Vec<Route>>)> {
             let worker = std::thread::Builder::new()
-                .spawn_scoped(scope, move || -> Result<()> {
+                .spawn_scoped(scope, move || -> Result<Option<Vec<Route>>> {
                     let _lane = crate::runtime::lanes::ThreadLane::enter(lane)?;
+                    let built = split_ref.map(|(s, side)| s.decode::<E, K>(&side.map(|on| !on)));
+                    let rows = built.as_deref().unwrap_or(remote);
                     for &(_, _, pi, nr, splits) in plan_ref {
                         peer_place.run(
                             peer_cache,
                             dispatch_ref,
-                            &remote[pi..pi + nr],
+                            &rows[pi..pi + nr],
                             splits,
                             true,
                         )?;
                     }
-                    Ok(())
+                    Ok(built)
                 })
                 .context("starting the peer expert worker")?;
-            let local_result = (|| -> Result<()> {
+            let local_result = (|| -> Result<Option<Vec<Route>>> {
+                let built = split_ref.map(|(s, side)| s.decode::<E, K>(side));
+                let rows = built.as_deref().unwrap_or(local);
                 for &(ni, nl, _, _, splits) in plan_ref {
                     primary.run(
                         primary_cache,
                         dispatch_ref,
-                        &local[ni..ni + nl],
+                        &rows[ni..ni + nl],
                         splits,
                         true,
                     )?;
                 }
-                Ok(())
+                Ok(built)
             })();
             let peer_result = worker
                 .join()
                 .map_err(|_| anyhow::anyhow!("peer expert worker panicked"))?;
-            local_result.and(peer_result)
+            Ok((local_result?, peer_result?))
         });
         cuda(unsafe { cudaSetDevice(primary_id) })?;
-        result?;
+        let (built_local, built_remote) = result?;
+        if let (Some(s), Some(side)) = (&split, &split_side) {
+            let (built_local, built_remote) = (
+                built_local.context("WW_ROUTE_SPLIT: primary list")?,
+                built_remote.context("WW_ROUTE_SPLIT: peer list")?,
+            );
+            ensure!(
+                built_local.len() == n_local && built_remote.len() == n_remote,
+                "WW_ROUTE_SPLIT: list sizes differ from the counts"
+            );
+            if s.verify {
+                s.verify_against::<E, K>(batch, side, &built_local, &built_remote)?;
+            }
+            crate::owner_window::ROUTE_SPLIT_LAYERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            split_remote = built_remote;
+        }
     } else {
+        ensure!(split.is_none(), "WW_ROUTE_SPLIT without the peer worker");
         for &(ni, nl, pi, nr, splits) in &plan {
             if let Some(peer) = &mut peer {
                 peer.run(
@@ -10079,6 +10298,8 @@ fn forward<const E: usize, const K: usize>(
             )?;
         }
     }
+    // `WW_ROUTE_SPLIT`: the peer's list the worker built (the reduce reads it).
+    let remote: &[Route] = if split.is_some() { &split_remote } else { remote };
     let mut finished = false;
     // `WW_Y_BF16`: the caller's fused residual expand reads a BF16 output.
     let want_y16 = std::mem::take(&mut rt.moe_y_b16);
@@ -15755,5 +15976,207 @@ mod cold_resident_first_tests {
         for good in ["0", "1", "probe"] {
             assert!(valid_cold_resident_first(good));
         }
+    }
+}
+
+/// Host cost of the prompt route path after the read-back (CPU only, timing
+/// printout): decode + order, partition, the plan's peer count and both
+/// devices' `group_lists` for one 12,288-row layer. Run with `--ignored
+/// --nocapture`; not a gate.
+#[cfg(test)]
+mod route_host_bench {
+    use super::*;
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    fn packed(batch: usize, seed: u64) -> Vec<f32> {
+        let mut s = seed;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let mut out = Vec::with_capacity(batch * TOP_K * 2);
+        for _ in 0..batch {
+            let mut picked: Vec<usize> = Vec::new();
+            while picked.len() < TOP_K {
+                // Skewed: half the picks from the first 64 experts.
+                let r = next();
+                let e = if r & 1 == 0 { (r >> 8) as usize % 64 } else { (r >> 8) as usize % EXPERTS };
+                if !picked.contains(&e) {
+                    picked.push(e);
+                }
+            }
+            for e in picked {
+                out.push(f32::from_bits(e as u32));
+                out.push(0.01 + (next() % 1000) as f32 / 1000.0);
+            }
+        }
+        out
+    }
+
+    fn median(mut v: Vec<f64>) -> f64 {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        v[v.len() / 2]
+    }
+
+    #[test]
+    #[ignore = "timing printout, not a gate"]
+    fn route_host_path_timing() {
+        let batch = 12_288;
+        let layer = Layer::Backbone(7);
+        let cold: HashMap<Key, usize> =
+            (0..EXPERTS).filter(|e| e % 3 == 0).map(|e| (layer.full(e), 0xA000 + e)).collect();
+        let resident: HashMap<Key, usize> = (0..EXPERTS).map(|e| (layer.full(e), 0x5000 + e)).collect();
+        let mut t: [Vec<f64>; 8] = Default::default();
+        for i in 0..40 {
+            let p = packed(batch, 0x9e37_79b9 + i);
+            let a = Instant::now();
+            let routes = routes_from_gpu::<EXPERTS, TOP_K>(&p, batch).unwrap();
+            let b = Instant::now();
+            let (local, remote): (Vec<Route>, Vec<Route>) = routes.iter().copied().partition(|r| on_primary(r.expert));
+            let c = Instant::now();
+            let nr = routes.iter().filter(|r| !on_primary(r.expert)).count();
+            assert_eq!(nr, remote.len());
+            let d = Instant::now();
+            let mut ctx = ();
+            let mut run = |rows: &[Route], compact: bool| {
+                group_lists(
+                    &mut ctx,
+                    layer,
+                    rows,
+                    TOP_K,
+                    compact,
+                    128,
+                    true,
+                    ColdResidentFirst::On,
+                    |k| cold.get(&k).copied(),
+                    |_: &(), k| resident.get(&k).copied(),
+                    |_: &mut (), k| Ok(resident[&k]),
+                )
+                .unwrap()
+            };
+            let gl = run(&local, false);
+            let e = Instant::now();
+            let gr = run(&remote, true);
+            let f = Instant::now();
+            assert!(!gl.rows.is_empty() && !gr.rows.is_empty());
+            // `WW_ROUTE_SPLIT`: counts, then each side from the read-back.
+            let side: [bool; EXPERTS] = std::array::from_fn(on_primary);
+            let g = Instant::now();
+            let counts = route_counts::<EXPERTS, TOP_K>(&p, batch).unwrap();
+            let h = Instant::now();
+            let sl = side_routes::<EXPERTS, TOP_K>(&p, &counts, &side);
+            let i2 = Instant::now();
+            let sr = side_routes::<EXPERTS, TOP_K>(&p, &counts, &side.map(|on| !on));
+            let j = Instant::now();
+            assert!(sl == local && sr == remote);
+            for (v, (x, y)) in t.iter_mut().zip([(a, b), (b, c), (c, d), (d, e), (e, f), (g, h), (h, i2), (i2, j)]) {
+                v.push((y - x).as_secs_f64() * 1e3);
+            }
+        }
+        for (name, v) in [
+            "routes_from_gpu",
+            "partition",
+            "peer count",
+            "group_lists primary",
+            "group_lists peer",
+            "split: route_counts",
+            "split: primary side",
+            "split: peer side",
+        ]
+        .iter()
+        .zip(t)
+        {
+            eprintln!("{name:<22} median {:.3} ms", median(v));
+        }
+    }
+}
+
+/// `WW_ROUTE_SPLIT`: the per-device lists decoded from the read-back equal
+/// `routes_from_gpu` + the partition by device, field by field, for any side
+/// table and with repeated experts in a token; the counts reject what
+/// `routes_from_gpu` rejects. CPU only.
+#[cfg(test)]
+mod route_split_tests {
+    use super::*;
+
+    fn packed(batch: usize, seed: u64, repeats: bool) -> Vec<f32> {
+        let mut s = seed | 1;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let mut out = Vec::with_capacity(batch * TOP_K * 2);
+        for _ in 0..batch {
+            let mut picked: Vec<usize> = Vec::new();
+            while picked.len() < TOP_K {
+                let e = (next() >> 11) as usize % EXPERTS;
+                if repeats || !picked.contains(&e) {
+                    picked.push(e);
+                }
+            }
+            for e in picked {
+                out.push(f32::from_bits(e as u32));
+                // Weights with distinct bit patterns, including -0.0 and a NaN payload.
+                let w = match next() % 97 {
+                    0 => -0.0,
+                    1 => f32::from_bits(0x7fc0_1234),
+                    r => r as f32 / 97.0,
+                };
+                out.push(w);
+            }
+        }
+        out
+    }
+
+    fn bits(r: &[Route]) -> Vec<(usize, usize, usize, u32)> {
+        r.iter().map(|r| (r.expert, r.token, r.rank, r.weight.to_bits())).collect()
+    }
+
+    #[test]
+    fn side_lists_equal_the_partitioned_routes() {
+        let mut sides: Vec<[bool; EXPERTS]> = vec![
+            std::array::from_fn(|e| e % 2 == 0),
+            std::array::from_fn(|e| e % 2 == 1),
+            std::array::from_fn(|e| e % 3 != 0),
+            [true; EXPERTS],
+            [false; EXPERTS],
+        ];
+        sides.push(std::array::from_fn(|e| (e * 2_654_435_761) % 7 < 3));
+        for &(batch, repeats) in &[(1, false), (7, true), (128, false), (129, true), (2048, true), (12_288, false)] {
+            for seed in [1u64, 0x5eed, 0xdead_beef] {
+                let p = packed(batch, seed, repeats);
+                let reference = routes_from_gpu::<EXPERTS, TOP_K>(&p, batch).unwrap();
+                let counts = route_counts::<EXPERTS, TOP_K>(&p, batch).unwrap();
+                assert_eq!(counts.iter().map(|&c| c as usize).sum::<usize>(), batch * TOP_K);
+                for side in &sides {
+                    let (want_l, want_r): (Vec<Route>, Vec<Route>) = reference.iter().copied().partition(|r| side[r.expert]);
+                    let got_l = side_routes::<EXPERTS, TOP_K>(&p, &counts, side);
+                    let got_r = side_routes::<EXPERTS, TOP_K>(&p, &counts, &side.map(|on| !on));
+                    assert_eq!(bits(&got_l), bits(&want_l), "batch {batch} seed {seed:#x} repeats {repeats}");
+                    assert_eq!(bits(&got_r), bits(&want_r), "batch {batch} seed {seed:#x} repeats {repeats}");
+                    // `Placement::prepare_for` gets the distinct experts from the counts: the same ones,
+                    // in the same order, as `prepare` takes from the list.
+                    let from_counts: Vec<usize> = (0..EXPERTS).filter(|&e| side[e] && counts[e] > 0).collect();
+                    let from_list: Vec<usize> =
+                        got_l.chunk_by(|a, b| a.expert == b.expert).map(|g| g[0].expert).collect();
+                    assert_eq!(from_counts, from_list);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counts_reject_what_the_full_decode_rejects() {
+        let mut p = packed(3, 9, false);
+        assert!(route_counts::<EXPERTS, TOP_K>(&p[..p.len() - 2], 3).is_err(), "shape");
+        p[2 * 7] = f32::from_bits(EXPERTS as u32);
+        let full = routes_from_gpu::<EXPERTS, TOP_K>(&p, 3).unwrap_err().to_string();
+        let counted = route_counts::<EXPERTS, TOP_K>(&p, 3).unwrap_err().to_string();
+        assert_eq!(full, counted);
     }
 }

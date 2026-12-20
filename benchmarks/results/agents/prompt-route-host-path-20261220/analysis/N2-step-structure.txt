@@ -1,0 +1,25 @@
+prompt 195753: 17 steps (pos, rows, decoder, total_ms, gap_ms)
+        0  12288 True    950.9  331.2
+    12288  12288 True    904.8    0.9
+    24576  12288 False   813.8   11.0
+    36864  12288 True    886.4    0.0
+    49152  12288 False   819.5   14.6
+    61440  12288 False   826.8    0.0
+    73728  12288 False   937.1    0.1
+    86016  12288 True    933.7    0.0
+    98304  12288 False   834.7   32.4
+   110592  12288 False   831.2    0.0
+   122880  12288 False   838.7    0.1
+   135168  12288 False   844.3    0.0
+   147456  12288 False   840.0    0.0
+   159744  12288 False   849.2    0.0
+   172032  12288 True    949.6    0.0
+   184320  11392 True    909.4   59.3
+   195712     41 True     96.7   53.1
+decoder step extra vs neighbouring skip steps (ms): [91.0, 69.8, 47.8, 100.4] median 80.4
+
+steps per prompt size (chunk 12288, bounded replay)
+  tokens   steps  decoder-steps  tail rows
+    60050      6              5         18
+   195738     17              7         26
+   504976     43              9         16
