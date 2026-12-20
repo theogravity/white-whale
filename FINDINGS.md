@@ -1036,7 +1036,7 @@ shipping, one commit and one test per finding:
 The lesson: every limit was set by comparing with vLLM's code, not its documentation. vLLM's 256 MiB cap and its
 retries were missing from the design note's own parity table.
 
-### Phase L. Cold prefill against vLLM, three rounds (2026-12-17 to 12-19)
+### Phase L. Cold prefill against vLLM, four rounds (2026-12-17 to 12-20)
 
 **Starting point.** On the 1214 pack at 225 W vLLM led cold single prompts by +18 / +14 / +10 % at 60k / 196k / 505k
 (session cmp-1214, §6). The 196k profile showed overlap, not kernels: per 12,288-row chunk ~900 ms wall, both GPUs busy
@@ -1048,9 +1048,9 @@ Three experiments, each on its own branch, all bit-identical where they ran, non
 
 | Experiment | Mechanism | Result | Record |
 |---|---|---|---|
-| prompt-mirror-h | The peer keeps a replica of the residual stream; the x push goes away | +1.8 to +2.0 % TTFT | branch `experiment/prompt-mirror-h` (`ad3be01f`), its report |
-| prompt-lanes-threaded | A second prompt lane on its own host thread, two chunks of one session paired | pair / serial 1.01–1.06 (gate 0.85), +0.3 to +5.1 % TTFT | branch `experiment/prompt-lanes-threaded` (`f0bc5d42`), not mergeable as is (a 47 MB log in its history) |
-| cold-prefetch-copy-hide | Next layer's cold experts uploaded during this layer's attention | +4.5 to +6.3 % TTFT | branch `experiment/cold-prefetch-copy-hide` (`6f100936`), its report |
+| prompt-mirror-h | The peer keeps a replica of the residual stream; the x push goes away | +1.8 to +2.0 % TTFT | branch `experiment/prompt-mirror-h` (`ad3be01f`), [report](benchmarks/reports/prompt-mirror-h-20261217.md) |
+| prompt-lanes-threaded | A second prompt lane on its own host thread, two chunks of one session paired | pair / serial 1.01–1.06 (gate 0.85), +0.3 to +5.1 % TTFT | branch `experiment/prompt-lanes-threaded` (`f0bc5d42`), not mergeable as is (a 47 MB log in its history), [report](benchmarks/reports/prompt-lanes-threaded-20261217.md) |
+| cold-prefetch-copy-hide | Next layer's cold experts uploaded during this layer's attention | +4.5 to +6.3 % TTFT | branch `experiment/cold-prefetch-copy-hide` (`6f100936`), [report](benchmarks/reports/cold-prefetch-copy-hide-20261217.md) |
 
 - **The PCIe lesson.** Without NVLink every peer-to-peer byte shares the host PCIe paths with the expert uploads.
   Mirror-h removed the x push but added ~1.6 GB of other traffic per chunk; the prefetch moved uploads into the
@@ -1093,8 +1093,8 @@ One image with all four, bracketed lever by lever on cold boots
 
 Two design studies on top of the four flags, each with a cold-boot bracket whose controls ran the four flags too.
 
-**Collect wait** (branch `experiment/collect-wait`, image `white-whale:60f07d5`; its report, ledger entries and note
-`docs/notes/collect-wait-2026-12-19.md` are on that branch, not merged):
+**Collect wait** (branch `experiment/collect-wait`, not merged, image `white-whale:60f07d5`;
+[report](benchmarks/reports/collect-wait-20261219.md), [note](docs/notes/collect-wait-2026-12-19.md)):
 
 - **The hot-group delay explained.** In production before round 2 the peer's hot group started 1.6 ms after its issue
   because it queued behind the cold group's join. With hot-before-cold it waits for the x push instead, and the push
@@ -1156,6 +1156,30 @@ Session prime-regression ([report](benchmarks/reports/prime-regression-20261220.
   - Promoted as `white-whale:2b0892a`.
 - **Lesson:** a lever that changes how far the host runs ahead of the GPUs changes how much transient memory is in
   flight. Single-prompt brackets do not see that; the six-client cold prime does.
+
+#### L7. Round 4: the host route path and the fixed cost per request (2026-12-20)
+
+After L4 the 60k prompt was the one size where vLLM still led. Two sessions on production's prompt flags:
+
+| Study | Lever | Result | Verdict | Record |
+|---|---|---|---|---|
+| Host route path | `WW_ROUTE_SPLIT=1` / `=2`: each GPU's route list built straight from the read-back, the peer's first | 60k −0.7 to +0.7 %, 196k −0.3 to +0.0 %, 505k +0.4 / −0.3 % (modes 1 / 2); control spread 0.1–0.3 %; hashes identical | Flat, not kept, not merged | [report](benchmarks/reports/prompt-route-host-path-20261220.md), [note](docs/notes/prompt-route-host-path-2026-12-20.md) |
+| Fixed cost per request | `WW_DEFER_CHECKPOINT_DECODER=1`: store-point decoder passes run after the first token | 60k −4.5 %, 196k −2.0 to −2.2 %, 505k −0.4 % (one sample); snapshots and outputs identical | Merged as the production default | [report](benchmarks/reports/request-fixed-cost-20261220.md) |
+
+- **Why the route split was flat.** Mode 2 moved the peer's first expert kernel 0.31 ms earlier per layer, but the
+  peer is compute-bound: the layer end moved 0.17–0.29 ms (0.4–0.7 % per chunk), under the noise.
+- **What the route study found instead.** A TTFT fit gives White Whale a 0.44 s intercept against vLLM's 0.11 s: the
+  60k gap is per request (store-point decoder passes, the tail step), not per layer. Session request-fixed-cost then
+  measured it and moved the largest part after the first token.
+
+**Side study: decode-priority prefill interleave revived** (2026-12-19/20, planning C3, not cold prefill;
+branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/interleave-revival-20261219.md),
+[note](docs/notes/interleave-revival-2026-12-19.md)):
+
+- session F's hash difference was the head-parallel gate; with it fixed, identity holds (C3 greedy 12 / 12);
+- T = 1 bracket: per-client +1.6 % (inside the 4.9 % control spread), aggregate −4.9 %, TTFT of prefilling requests
+  +20 %;
+- parked: reopen only as decode rows in the prompt chunk's forward.
 
 ## 4. What made the difference, ranked
 

@@ -16,10 +16,15 @@ Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). No
 
 - **Deferred store-point decoder passes: shown, not merged (added 2026-12-20, [session request-fixed-cost](reports/request-fixed-cost-20261220.md)).** `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
+- **60k cold prefill: per-request steps, not the route path (added 2026-12-20, [session prompt-route-host-path](reports/prompt-route-host-path-20261220.md), [note §2](../docs/notes/prompt-route-host-path-2026-12-20.md#2-what-makes-60k-different-per-request-steps)).** A TTFT fit gives White Whale a 0.44 s intercept against vLLM's 0.11 s with a lower per-token slope; the 60k gap is per request. Estimate from a 2026-12-17 per-step log: steps ending at a prefix store point (12,288, 24,576, 49,152, … and the last full chunk) run the decoder layers 21–39 (~80 ms each), and the last < 64 tokens are a separate 40-layer step (~97 ms): 5 of 6 steps at 60k, 7 of 17 at 196k, ~10 % of 60k TTFT against ~4.5 % at 196k. Next: a per-step log of production (`WW_PREFILL_TIMING=1`), then an identity study of fewer store points for cold prompts (the plan sequence decides the arithmetic; it also changes which prefixes are stored) and of folding the tail into the previous step. `WW_ROUTE_SPLIT` (measured, not kept): reopen only with a lever that shortens the peer's expert phase. **2026-12-20 (later):** the per-step log and the store-point study were done in [session request-fixed-cost](reports/request-fixed-cost-20261220.md) (`WW_DEFER_CHECKPOINT_DECODER`, its own item).
 - **x push per fused-expand slice: promoted 2026-12-19, two items left ([session router-early-fp8-push](reports/router-early-fp8-push-20261219.md)).** `WW_X_PUSH_EARLY=2` is production (`white-whale:3688164`). (1) 60k is flat (−0.4 / −0.0 %) although the expected gain per layer is the same as at 196k; unexplained, no 60k capture was made (likeliest: fewer of the 60k chunks' layers are push-bound). (2) The host route path (top-k → descriptors → issue) is now the floor of the peer's start (nsys: peer's first expert kernel 1.57 ms after the top-k, push end 0.65 ms): the next prompt-path bottleneck.
+- **Prompt owner share: on hold, decode cost (added 2026-12-19, [session collect-wait](reports/collect-wait-20261219.md)).** `WW_PROMPT_OWNER_SHARE=0.53` with `WW_BALANCE_PLAN=/plans/owner-share-1214.json` (branch `experiment/collect-wait`, image `white-whale:60f07d5`): cold TTFT −2.6 to −4.0 % against both controls, quality per item identical. Before promotion: a 505k pair, a warm decode guard (C1 404k, C6; the replicas take ~1.2 GiB per GPU from the expert cache), a planning run; the prefix-tier key changes once. Also: the placement overshoots (0.53 → 0.559), so try a target-aware stop or 0.50; `WW_COLD_AFTER_X` (exact, not shown alone) re-measured on top of the share. **2026-12-19 ([session share-decode](reports/collect-wait-20261219.md#5-decode-impact-of-the-owner-share-2026-12-19-2145--2246-pst)):** decode costs −1 to −3 % tok/s (+58–62 % expert-cache misses from the replicas), about the prefill gain; the user put promotion on hold. Next version: replicas that do not shrink the decode cache.
 - **Mock pressure harness: three hop-fusion cases fail on `main` (added 2026-12-19).** `tests/run_moe_pressure.sh` aborts in `hop-staging`, `hop-staging-direct` (both `WW_EXPAND_PREPARE_V2` values) and `hop-collect` at the `ds_hop_init(...) == 0` assertion (`tests/moe_pressure.cu`). Reproduced on `main` `6d3560c8` before the router-early merge and again after it, so the merge did not cause it; the router branch saw the same. Not in `tools/test_all.sh` or CI; cause not investigated (likely a CUDA call in `ds_hop_init`'s path that the mock does not wrap).
 - **Prefill round 2: planning scratch recoveries (added 2026-12-19, [session prefill-round2-combo](reports/prefill-round2-combo-20261219.md)).** With the four flags promoted, traced planning boots log 264 pooled-scratch recoveries (`evicted 0 slots` retries) against 45 flag off; sync diet + fusion alone 264, `WW_ROUTE_READ_SM` alone 318, `WW_HOT_BEFORE_COLD` alone 48. The review's `release_retired_shared` fix did not remove the jump, so the fused `retired_shared` buffer is not the only cause. No time cost (planning wall −3.4 %, identical tokens). Next: attribute the retries per call site from the `WW_ALLOC_TRACE` logs in the raw data.
 - **Prefill round 2: `WW_ROUTE_READ_SM` flat alone (added 2026-12-19, [session prefill-round2-combo](reports/prefill-round2-combo-20261219.md)).** Alone it is not faster than both controls (60k +0.5 / −0.4 %, 196k +1.3 / −2.9 %); inside the four it accounts for ~1.4 % (difference of arm means: the read-back becomes the critical path once the sync diet removes the allocator churn). Promoted with the others; a held-engine flip of it on top of the other three would measure its share directly. Still open from the owner-window session: what holds the peer's hot group 1.8 ms after its issue, and the lazy router drain re-measured on top of the sync diet.
+- **Prompt residual replica on the peer: rejected 2026-12-17 ([session prompt-mirror-h](reports/prompt-mirror-h-20261217.md)).** Identical outputs but +0.7 to +3.4 % cold TTFT. Open only as harness fixes: clear arm settings between boots in one driver shell (`apply_env` exports persist), stop `harness_bg` children with their subshell, and a larger default build scope for model-loading GPU tests.
+- **Prompt overlap after prompt lanes stage 2 (added 2026-12-17, [session prompt-lanes-threaded](reports/prompt-lanes-threaded-20261217.md)).** Threaded issue and same-session pairs are exact but not faster (pair / serial 1.01–1.06): the lanes serialise on device-wide syncs (allocator churn, scratch-preflight slot-pool releases) and per-layer cross-lane fences. Reopen only with a boot-sized per-lane transient pool and fence-free fills; also open: lane-B admission against its measured working set (planning task 2 failed out of memory twice with lanes on).
+- **Cold prefill: the cold-expert uploads cannot move earlier (added 2026-12-17, [session cold-prefetch-copy-hide](reports/cold-prefetch-copy-hide-20261217.md)).** Prefetching them a layer ahead (`WW_COLD_PREFETCH_LAYERS`, built, default 0) slows the attention-phase peer copies (+4.5 to +6.3 % TTFT); copy hiding is flat on 1214. The remaining cold-prefill gap to vLLM (+10 to +18 %) needs a lever that adds no PCIe traffic beside the peer copies; the step-1 profile (neither GPU busy 163 ms per chunk, P2P exposed 63 + 48 ms) is the current baseline.
 - **Image input: encoded-rows cache and first-token time (added 2026-12-17, [session vision](reports/vision-20261217.md)).** (1) A resent image whose span straddles the last stored 512-row checkpoint is encoded again (live: 1 of 2 spans restored); a host-RAM cache of encoded rows keyed by image digest and grid would skip it. Not built. (2) The image first-token time is unmeasured: the live script's reading (0.00 s) timed urllib's buffered SSE read, not the first token; re-measure with a token-level client, beside two image sessions at once and the LiteLLM routes.
 - **C6 decode plateau (added 2026-12-16, [session decode-matrix](reports/decode-matrix-20261216.md)).** On the distinct-module code edits the aggregate stops growing after C5 at ~25k–~400k (C6 −4.1 to +0.6 % of C5; per client −12 to −16 %). Not investigated: where the sixth sequence's step time goes (step timing per batch size on the matrix fixture would show it).
 - **Re-measure arrival prompt order on the current prefix tier (added 2026-12-15, [session cmp-1214](reports/final-native-vs-vllm-20261215.md)).** On the six-client 404k prime the first client waits 180.0 s on White Whale (round robin) against 37.7 s on vLLM, with the last first token at 180.2 against 186.3 s: prompt order, not prefill speed. `WW_PROMPT_ORDER=arrival:short=32768` (runtime-switchable) gave 30.9 / 107.0 s first / mean with identical outputs but cost the first warm C6 wave 3.9 % ([session W](reports/session-w-20261213.md)) / 1.9 % and the closed-loop user-turn median +0.6 / +0.7 s ([session X](reports/session-x-20261213.md)). Eviction changed since (`chain`, queue pins): a runtime bracket rr / arrival on one primed 1214 engine (prime, first warm wave, closed-loop agent turns) decides it.
@@ -30,7 +35,7 @@ Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). No
 
 - **Runtime-switchable flags (merged 2026-12-11, `feature/runtime-flags` + fixes; [audit](../docs/notes/runtime-flags-2026-12-11.md), [review](../docs/notes/runtime-flags-2026-12-11-review.md), MERGE-with-fixes):** 15 more flags flip through `/admin/flags` (57 in total; 291 stay boot-only with reasons per group); harness `plan1` phase, per-arm phases, `warm_bracket.py flip`. Rule ([CONTRIBUTING](../CONTRIBUTING.md)): new flags are runtime-switchable by default. **GPU identity checks ([session J](reports/session-j-20261211.md#runtime-flag-identity-checks-runtime-flags-note-6)):** one boot at non-production values, all flipped together to production: planning greedy hash and decode steps (5,973 / 6,728) = a cold production boot, for `WW_CONFIDENCE_POLICY` none→prod, `_SOLO` cap:3→unset, `WW_ADAPTIVE_LOOKUP` 0→1, `WW_OUTPUT_LOOKUP` 0→repeated, `WW_C1_OUTPUT_CONSENSUS`, `WW_EXTEND_REPETITION`, `WW_CONFIDENCE_TRACE`, `WW_LOOKUP_K` 32→128 and `WW_PROMPT_LOOKUP` 1→0→1 on a lookup boot (0→1 on a lookup-off boot is refused by design); `WW_IDLE_TOOL_PREFILL_MAX_TOKENS` and the share window/floor only as output/steps (their paths do not run at C1 with a 40k history); `WW_PREFIX_TURN_STEPS` 0→1 = a cold flag-on boot (2/2) with 409 while busy. **Session K ([report](reports/session-k-20261211.md#runtime-flag-identity-head-parallel-and-share-flips-on-the-held-boot)):** `WW_HEAD_PARALLEL_PREFILL` / `_MIXED` 1 → 0 took effect (0 head-parallel layers on 14/14 chunks over 128 rows) and 0 → 1 reproduces the boot's text on a fresh C3 first pass wherever the prompt path is equal (5/5 requests, 20 head-parallel layers again); `WW_PREFIX_SHARE` flipped and read back, but inert on that fixture. **Open:** the share flip on the session G share fixture, the r82 digests after the flips, and the idle-cap and share-window flips on fixtures where they act. In production since session J (`white-whale:a56ac98`).
 - **Full vLLM re-comparison (session V): done 2026-12-14 with two runs per engine** (user's decision; [report](reports/final-native-vs-vllm-20261214.md)). Open: (1) vLLM's prefill rows ran with its Engram tables mostly out of the page cache (2.4 % cached in V2); a vLLM prefill comparison at a stated warm cache, and what evicts the tables during a vLLM run, are not measured. (2) A third run per engine was not taken (N3 complete, outside the tables; V3 stopped).
-- **Decode-priority prefill interleave (`WW_PREFILL_INTERLEAVE`, branch `perf/prefill-interleave` 916c417c, unmerged, parked; measured in session F):** layer-sliced prompt chunks interleaved with decode steps. Measured at ROWS 1024 on planning C3 (same text): per-client decode −0.5 %, the prefill-overlapped bin −0.5 %, TTFT of prefilling requests +12 %; 45–58 % of chunks fall back to whole-chunk. The GPU identity test passes (6 pauses, 4 checkpoints) but needs the production env and an unset `WW_PREFIX_DIR` (the plan's `test_gpu.sh` command fails as written); with the flag on 1 of 12 C3 task hashes differed from the flag-off arm (decode-side, unsliced request): fix the test runner and locate that difference before any reuse ([session F](reports/session-f-20261210.md#c-decode-priority-prefill-interleave-measurement-only)).
+- **Decode-priority prefill interleave (`WW_PREFILL_INTERLEAVE`, branch `perf/prefill-interleave` 916c417c, unmerged, parked; measured in session F):** layer-sliced prompt chunks interleaved with decode steps. Measured at ROWS 1024 on planning C3 (same text): per-client decode −0.5 %, the prefill-overlapped bin −0.5 %, TTFT of prefilling requests +12 %; 45–58 % of chunks fall back to whole-chunk. The GPU identity test passes (6 pauses, 4 checkpoints) but needs the production env and an unset `WW_PREFIX_DIR` (the plan's `test_gpu.sh` command fails as written); with the flag on 1 of 12 C3 task hashes differed from the flag-off arm (decode-side, unsliced request): fix the test runner and locate that difference before any reuse ([session F](reports/session-f-20261210.md#c-decode-priority-prefill-interleave-measurement-only)). **2026-12-19:** revived on `experiment/interleave-revival` (CPU phase): the difference was the head-parallel gate (`WW_HEAD_PARALLEL_MIXED` unset in session F), the runner is fixed, the delay cap is per chunk and several prompts may slice in one step; **2026-12-20:** measured, not kept: identity holds (C3 greedy 12 / 12), fallback rate 0, per-client +1.6 % inside noise, aggregate −4.9 %, prefilling TTFT +20 %; parked, reopen only as decode rows in the prompt forward ([report](reports/interleave-revival-20261219.md), [note](../docs/notes/interleave-revival-2026-12-19.md)).
 - **Prompt-path identity across concurrency: closed by `WW_HEAD_PARALLEL_MIXED=1` (2026-12-11).** Prompt chunks
   now take the head-parallel split whether or not another session decodes, so fresh planning C3 = solo per client
   (12/12) and fresh prompts during a 6-client wave = solo (12/12). Left open: the gathered path (used only when the
@@ -1984,6 +1989,77 @@ cap 225 W and stock GPU clocks (reviewer-reported); a build ran beside the decod
 
 [Report](reports/vision-20261217.md) · [Raw](results/vision-20261217/) · [Note](../docs/notes/vision-design-2026-12-16.md) · [Checklist](../docs/notes/vision-ship-checklist-2026-12-17.md)
 
+**Session cold-prefetch-copy-hide: cold-expert prefetch a layer ahead, with and without copy hiding; rejected (2026-12-17 13:23 – 14:36 PST host clock).**
+Branch `experiment/cold-prefetch-copy-hide` from `origin/main` `11c29c75`; image `white-whale:f02174e` (`LATEST=0`) for
+every arm, production settings + harness pins, one cold boot per arm. CPU cap 225 W, stock GPU clocks. Xid 0 → 0.
+
+- **Step 1 (production `c39f589`, cold 196k, nsys):** 900 ms per 12,288-row chunk, neither GPU busy 163 ms (copy
+  running 123); cold uploads 84 / 74 ms of link per GPU per chunk, all in the expert phase and never beside a peer
+  copy; indexer 28 / 36 ms (r78 at 218k: 132 / 142).
+- **Premise false:** ~640 of 2,108 cold-plan experts (layers 0–20) get rows per chunk, ~16 per layer per GPU; built
+  `WW_COLD_PREFETCH_LAYERS` (runtime, default 0) with a previous-chunk prediction: 70 % of uploads prefetched, 82 % of
+  prefetches read.
+- **TTFT (two seeds; controls C1 / C2 4.62 / 4.56 s at 60k, 14.83 / 14.36 s at 196k):** prefetch +6.3 / +4.8 %,
+  prefetch + copy hide +4.5 / +5.9 %, copy hide alone −0.2 / +1.0 %.
+- **Why:** uploads moved into the attention window slow its peer copies on the shared host PCIe fabric: P2P 1→0 link
+  119 → 181 ms, exposed 48 → 96 ms per chunk.
+- **Identity:** all cold-prompt hashes = C1 = session cmp-1214; planning `61da3309f2d4` on every flag arm. VRAM: no
+  new allocation; floors 66–1,118 MiB free across arms, controls included.
+- **GPU test** `cuda_cold_prefetch_matches` passes (lead 0 / 1 / 2 / 0, tokens + KV + DSpark identical).
+- **Not run:** 505k, decode check (no arm passed the gate).
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/cold-prefetch-copy-hide-20261217.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/cold-prefetch-copy-hide/benchmarks/results/agents/cold-prefetch-copy-hide-20261217/) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/cold-prefetch-copy-hide/benchmarks/harness/plans/cold-prefetch-copy-hide.md) · [Note](../docs/notes/cold-prefetch-copy-hide-2026-12-17.md)
+
+**Session prompt-lanes-threaded: lane B on its own host thread and same-session prompt pairs, bit identical, not faster; rejected (2026-12-17 14:47 – 16:52 PST).**
+Branch `experiment/prompt-lanes-threaded` from `main` `11c29c75`; images `white-whale:1d7f7b1` and `c1b3cdf`,
+`LATEST=0`; CPU cap 225 W, stock GPU clocks; Xid 0 → 0; production down 14:47 – 16:52, restored by the session's exit.
+
+- **2026-11-30 `WW_PIPELINE_PREFILL` divergence located and fixed:** both chunks shared the indexer picks that
+  `select` writes at layer 2 for layers 3–7. Shared: lane A's attention differs from layer 3 (17 / 20 layers); per-lane
+  set: 20 / 20 identical, KV snapshots identical (`cuda_pipeline_prefill_selection`).
+- **Identity:** same-session pairs (one thread and threaded, drafter-observed pairs included) and threaded
+  cross-session pairs bit identical in the GPU tests; cold 60k / 196k / 505k hashes = cmp-1214's production outputs;
+  planning task 1 = reference (flags off: `61da3309f2d4`).
+- **Speed:** pair / serial 1.010–1.059 on four boots (gate 0.85); cold TTFT X2 against C2 (same image) 60k +5.1 %,
+  196k +0.3 %, 505k +3.1 %; two concurrent 196k prompts threaded +4.3 % against stage 1.
+- **Why:** the lanes' kernels share GPU 0 for 1–2 % of the time; device-wide syncs grow with lanes (`cudaFree`
+  231 → 803, `cudaDeviceSynchronize` 16 → 147 per 6 s window) and each pair carries 80 cross-lane publish fences
+  beyond the attention ones.
+- **Also measured:** `WW_ROUTER_DRAIN_LAZY=1` (the eager router-read wait, 48 % of the engine thread's time, removed)
+  +0.9 to +3.1 % slower; `WW_RECIPE_DESC_STAGES=8` no gain; `WW_MOE_CACHE_GIB=72` no change in the pair ratio. All
+  default off.
+- **Memory:** lane B 5.32 / 3.34 GiB; with lanes on, planning task 2 failed out of memory on both candidate boots
+  (flags off: 4 / 4).
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/prompt-lanes-threaded-20261217.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/prompt-lanes-threaded/benchmarks/results/agents/prompt-lanes-threaded-20261217/) · [Note](../docs/notes/prompt-lanes-threaded-2026-12-17.md) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/prompt-lanes-threaded/benchmarks/harness/plans/prompt-lanes-threaded.md)
+
+**Session prompt-mirror-h: a residual replica on the peer for prompt chunks, identical but slower (rejected, 2026-12-17 16:51 – 17:34 PST).**
+Branch `experiment/prompt-mirror-h` from `origin/main` `11c29c75`; image `white-whale:b6bc372` (`LATEST` not set) for
+every arm. CPU socket cap 225 W and stock GPU clocks, recorded at each run's start. Xid 0 → 0.
+
+- **Lever:** `WW_PROMPT_MIRROR_H=1` (boot-only, default off): the peer keeps `h` / `mix` for layers 0–19, computes its
+  own FFN input (no 125.8 MB x push) and owns the streams at layer 20 (no 503 MB hand-off); it receives the owner's
+  `wo_b` output half, the finished MoE output and, at the Engram layers, `h` and `mix`. +1.6 GB per chunk on 0→1.
+- **Identity:** all five cold prompts hash-identical across five arms; planning greedy `61da3309f2d4` with the
+  mirror on; `WW_PROMPT_MIRROR_VERIFY=1` 0 mismatches in 2,914 + 186 comparisons; `cuda_prompt_mirror_matches`
+  passes (tokens, KV and DSpark snapshots).
+- **Speed (C3 / M3 / C4):** M3 60k / 196k / 505k 4.70 / 15.02 / 39.93 s against 4.62–4.60 / 14.91–14.59 /
+  38.29–40.13 s: +2.0 / +1.8 / +1.8 %; the looser C1 / M2 / C3 bracket +3.4 / +0.7 / +3.4 %. Gate ≥ 8 % lower TTFT:
+  **rejected**. Not profiled; likely the extra P2P traffic sharing host PCIe with the cold-expert uploads, and the
+  peer's extra residual work.
+- **VRAM:** cold-prompt minima of the mirror arms inside the controls' range; the verify + planning arm reached 4 MiB
+  on the peer (no control for that fixture in the session).
+- **Harness lessons:** `apply_env` exports persist across arms in one driver shell (a planned control ran with the
+  flag); a foreign request on port 8001 fails `cold_prefill.py`'s check; `harness_bg` kill leaves `nvidia-smi -lms`
+  running; model-loading GPU tests need a larger `WW_BUILD_MEM_MAX` than the 32 GiB default.
+- **Reopen if:** the link has headroom (NVLink, or the cold uploads off the P2P paths), or the replica needs less
+  inbound traffic (the Engram re-syncs and the `y` pulls dominate).
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/prompt-mirror-h-20261217.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/prompt-mirror-h/benchmarks/results/agents/prompt-mirror-h-20261217/) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/prompt-mirror-h/benchmarks/harness/plans/prompt-mirror-h.md) · [Note](../docs/notes/prompt-mirror-h-2026-12-17.md)
+
 **Session prompt-sync-diet: host synchronisations off the single-lane prompt path; kept, candidate for promotion (2026-12-17 17:53 – 20:13 PST).**
 Branch `experiment/prompt-sync-diet` from `main` `11c29c75`; images `white-whale:7dfbbc3` (round 1, levers A–D) and
 `white-whale:9c20bcd` (round 2, + E), `LATEST=0`, every arm of a round on its image. CPU cap 225 W, stock GPU clocks.
@@ -2068,6 +2144,8 @@ image (`LATEST=1 deploy/build-image.sh promote white-whale:3688164`; `previous` 
 - **Not merged:** `experiment/collect-wait` (its levers stay off; its report and ledger entries live on that branch).
   The merge conflicts in `native/moe.cu`, `src/owner_window.rs` and `src/runtime_flags.rs`: both branches change the
   peer's x staging, and `WW_COLD_AFTER_X`'s landing event would also need the per-slice staging path.
+- **Correction (2026-12-20):** the collect-wait report, note and ledger entries are now on main
+  ([report](reports/collect-wait-20261219.md)); its code stays on the branch.
 
 **Session owner-window-critical-path: route read-back by SM stores, hot-before-cold, slice counts (open, measurement pending, 2026-12-17 18:09 – 20:16 PST).**
 Branch `experiment/owner-window-critical-path` from `main` `11c29c75`; image `white-whale:88a04fd` (`LATEST` not set).
@@ -2112,6 +2190,49 @@ CPU cap 225 W, stock GPU clocks. Xid 0 → 0.
   505k sample.
 
 [Report](reports/prefill-round2-combo-20261219.md) · [Raw](results/agents/prefill-round2-combo-20261219/) · [Plan](harness/plans/prefill-round2-combo.md) · [Review](../docs/notes/prefill-round2-combo-review-2026-12-19.md)
+
+**Session collect-wait: cold uploads after the x push, and the prompt owner share (2026-12-19 20:30 – 21:08 PST).**
+Branch `experiment/collect-wait`, image `white-whale:60f07d5`, one cold boot per arm, every arm on the four round-2
+flags (production's configuration). CPU cap 225 W, stock GPU clocks. Xid 0 → 0.
+
+- **Cold TTFT, mean of two seeds (60k / 196k):** C1 4.19 / 12.96, XD 4.10 / 12.86, **XS53 4.02 / 12.54**, XS56
+  4.03 / 12.71, C2 4.13 / 12.94 s; control spread 1.4 / 0.2 %.
+- **`WW_COLD_AFTER_X=1` (exact):** hashes and planning `61da3309f2d4` equal; −2.0 / −0.6 % (60k), −0.7 / −0.6 % (196k)
+  against C1 / C2: not shown (inside the noise). Code kept, default off.
+- **`WW_PROMPT_OWNER_SHARE=0.53` (quality-gated):** −4.0 / −2.6 % (60k), −3.3 / −3.1 % (196k); owner row share 0.469 →
+  0.559; GSM8K 198 / 200, HumanEval 161 / 164 per item identical to N2 and C2, needles equal or better; content hashes
+  even equal. **Kept, candidate for promotion** (open item). 0.56: −3.8 / −2.4 %, −1.9 / −1.8 %, quality identical.
+- **VRAM floor** in the timed prompts 396–1,100 MiB on every arm, controls included; no failed allocation.
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/collect-wait-20261219.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/collect-wait/benchmarks/results/agents/collect-wait-20261219/) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/collect-wait/benchmarks/harness/plans/collect-wait.md) · [Note](../docs/notes/collect-wait-2026-12-19.md)
+
+**Session share-decode: decode impact of `WW_PROMPT_OWNER_SHARE` (2026-12-19 21:45 – 22:46 PST, measurement only).**
+Image `white-whale:60f07d5`, four boots (C1, S50, S53, C2; c6 / c1 / plan1 after a cold prime), 225 W, Xid 0 → 0.
+S53 against C1 / C2: c6 −2.9 / −3.2 %, c1 +1.6 / +2.3 % ms per step, expert-cache misses +58–62 % (the ~1.2 GiB of
+replicas per GPU displace LFU slots), GPU 2 c6 VRAM floor 1,550 against 2,636 MiB; 505k 47.01 against 48.01 s (one
+held sample each). Controls within 0.35–0.7 %, hashes equal the references. Verdict: the decode cost about equals
+the prefill gain; not a promotion candidate as built (replicas outside the decode cache would be the next version).
+[Report §5](reports/collect-wait-20261219.md#5-decode-impact-of-the-owner-share-2026-12-19-2145--2246-pst) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/collect-wait/benchmarks/results/agents/share-decode-20261219/)
+
+**Session interleave-revival: decode-priority prefill interleave on planning C3; not kept, parked (2026-12-19 23:15 – 2026-12-20 00:44 PST).**
+Branch `experiment/interleave-revival` from `candidate/prefill-round2`; image `white-whale:3b7f12b` (`LATEST` not set);
+the four round-2 levers on in every arm, production's `WW_X_PUSH_EARLY=2` absent (not on the branch). CPU cap 225 W,
+stock GPU clocks; Xid 0 → 0; production stopped and restored by the trap for each of three invocations.
+
+- **CPU phase:** session F's hash difference located (the head-parallel gate, `WW_HEAD_PARALLEL_MIXED` unset then),
+  GPU test runner fixed, delay cap per chunk, several prompts slice under a paused-rows budget, prefix-share guards,
+  fallback rate defined as `fallback_whole_chunks / eligible_chunks`.
+- **Identity:** GPU test passes (33 pauses; with the round-2 levers 33; two prompts together 4); C3 planning H1
+  greedy: off fresh = on replayed 6 / 6, on fresh (31 / 35 chunks sliced) = off replayed 6 / 6.
+- **T = 1 bracket (H1, C3, turn steps on, C X C X C):** per-client 105.9 / **113.0** / 111.2 / **106.3** / 106.6 tok/s
+  (+1.6 % on the mean, spread 4.9 %); aggregate 289.9 / **259.1** / 289.0 / **286.7** / 282.4 (−4.9 %); TTFT of
+  prefilling requests 0.94 / **1.20** / 0.99 / **1.18** / 1.04 s (+20 %); fallback rate 0 / 0 (15 and 16 chunks).
+- **Verdict:** no gain outside noise, TTFT cost real; parked. Reopen only as decode rows in the prompt chunk's forward
+  (needs row-invariant prompt kernels).
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/interleave-revival-20261219.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/interleave-revival/benchmarks/results/agents/interleave-revival-20261219/) · [Note](../docs/notes/interleave-revival-2026-12-19.md) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/interleave-revival/benchmarks/harness/plans/interleave-revival.md)
 
 **Session cmp-20261220: White Whale against vLLM re-run on the current production image (2026-12-20 00:49 – 05:34 PST).**
 Branch `session/cmp-20261220` from `origin/main` `aea8abf9`; session cmp-1214's Part 2 repeated exactly (fixtures,
@@ -2189,6 +2310,35 @@ promoted the session-tested image (`LATEST=1 deploy/build-image.sh promote white
   - GPU test `cuda_prompt_sync_diet_matches` passes at production settings and with `WW_MOE_HEADROOM_MIB=24000`;
   - Xid 0 → 0.
 - **Not measured:** planning beyond plan1, the app fixture.
+
+**Session prompt-route-host-path: the host route path of wide prompt layers (`WW_ROUTE_SPLIT`); not shown, not kept (2026-12-20 08:28 – 08:58 and 09:50 – 10:17 PST).**
+Branch `experiment/prompt-route-host-path` from `main` `aea8abf9`; images `white-whale:4e73b4d` (mode 1) and
+`white-whale:b96a8a1` (mode 2), `LATEST` not set. Every arm runs production settings (the five prompt-path flags) and
+the harness pins. One cold boot per arm, CPU cap 225 W, stock GPU clocks. Xid 0 → 0 in both sessions.
+
+- **Host timeline (capture NAB2, CPU phase):** routes on the host 0.28 ms after the top-k; 0.57 ms of CPU (build, sort,
+  split all 73,728 routes); peer's hot group launched 1.17 ms after the routes. About 23 ms per 12,288-row chunk
+  (2.8 %), at every prompt size.
+- **Built (runtime, default off):** per-expert counts, then each device's list decoded straight from the read-back into
+  buffers the device cache keeps (CPU bench: the peer's list after 0.17 instead of 0.50 ms). Mode 1: the peer's list on
+  its per-layer worker thread; mode 2: both on the engine thread, the peer's first; `verify`: mode 2 + comparison.
+- **Identity:** GPU test passes (modes 0 / 1 / 2 / verify / 0; 1,336 digests, tokens, KV + DSpark); every cold hash
+  equals the controls' and cmp-1214's; planning `61da3309f2d4`; 0 of 3,040 verify mismatches.
+- **TTFT (two seeds):**
+  - session 1, X (`=1`) against C1 / C2: 60k −0.7 / −0.4 %, 196k −0.3 / −0.1 %, 505k +0.4 % (C2);
+  - session 2, X2 (`=2`): 60k +0.7 / +0.4 %, 196k +0.0 / −0.1 %, 505k −0.3 % (C2);
+  - control spreads 0.1–0.3 %. Warm c1 (mode 1): 17.20 against 17.30 / 17.20 ms per step.
+- **Mechanism (nsys):** mode 1 cut the engine thread's 0.54 ms, but the fresh per-layer worker ran the decode 3–4×
+  slower (spawn → hot group 0.87 against 0.22 ms on the engine thread): the peer gained 0.09 ms. Mode 2 moved the
+  peer's first expert kernel 1.49 → 1.18 ms, but the peer is compute-bound (10.4 ms busy): its MoE end moved 0.18 ms,
+  the layer end 0.17–0.29 ms (0.4–0.7 % per chunk), under the noise.
+- **Not regressed:** VRAM floors inside the controls' ranges; one kernel-scratch OOM retry (recovered) in session 1's
+  X and the same kind in session 2's C1 (a control), so not the lever's.
+- **Found (CPU phase):** the 60k-only gap is per-request step structure, not the per-layer route path (open item
+  "60k cold prefill: per-request steps"). Not merged, not promoted.
+- **Record (2026-12-20):** report, note and ledger entry copied to main; code and raw data stay on the branch (not merged).
+
+[Report](reports/prompt-route-host-path-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/prompt-route-host-path/benchmarks/results/agents/prompt-route-host-path-20261220/) · [Plan](https://github.com/theogravity/white-whale/blob/experiment/prompt-route-host-path/benchmarks/harness/plans/prompt-route-host-path.md) · [Note](../docs/notes/prompt-route-host-path-2026-12-20.md)
 
 **Session request-fixed-cost: the fixed per-request cost of cold prompts (2026-12-20 10:29 – 11:47 PST).**
 Branch `experiment/request-fixed-cost` from `main` `45d97d28`; image `white-whale:9cf33cb` (`LATEST` not set). One
