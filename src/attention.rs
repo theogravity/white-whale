@@ -28,7 +28,7 @@ const HIDDEN: usize = 5120;
 const HEADS: usize = 64;
 const DIM: usize = 512;
 const ROPE: usize = 64;
-const WINDOW: usize = 128;
+pub(crate) const WINDOW: usize = 128;
 /// Bytes of one BF16 window row (`WW_PREFIX_STORE_ASYNC` image parts).
 pub(crate) const WINDOW_ROW_BYTES: usize = DIM * 2;
 const INDEX_HEADS: usize = 32;
@@ -3200,6 +3200,23 @@ pub(crate) fn write_last_source(
     x: &Dev,
     retain: usize,
 ) -> Result<()> {
+    write_last_source_keep(rt, state, pos, batch, x, retain, false).map(drop)
+}
+
+/// `write_last_source`; with `keep` (`WW_DEFER_CHECKPOINT_DECODER`, a
+/// store-point step that runs without its decoder pass) it also returns the
+/// packed window rows it wrote into the layer-20 ring (the last
+/// `min(batch, 256)` rows, ending at `pos + batch`), from which
+/// `AttentionState::decoder_scratch` rebuilds that ring and the replay window.
+pub(crate) fn write_last_source_keep(
+    rt: &mut Runtime,
+    state: &mut AttentionState,
+    pos: usize,
+    batch: usize,
+    x: &Dev,
+    retain: usize,
+    keep: bool,
+) -> Result<Option<Dev>> {
     let owner = FIRST_LOCAL_DECODER - 1;
     let prefix = format!("layers.{owner}.attn");
     require_state!(
@@ -3285,7 +3302,113 @@ pub(crate) fn write_last_source(
             Some(rt.slice(&packed, (kept - retain) * DIM / 2, retain * DIM / 2)?);
         state.replay_fresh_window = true;
     }
-    Ok(())
+    Ok(keep.then_some(packed))
+}
+
+impl AttentionState {
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): the state the
+    /// decoder pass of a store-point step at `end` ran on, for that pass run
+    /// later. The compressed sources (and the prompt's peer pages) move in
+    /// from `self` (append-only below `end`; `decoder_scratch_end` moves them
+    /// back); the layer-20 ring is rebuilt from the step's `packed` rows (the
+    /// source write overwrote the whole ring with them); the layer-20 and
+    /// decoder windows stand where `write_last_source(.., retain)` left them
+    /// (`end - retain`, decoder rings dropped, zero placeholder rows), and the
+    /// replay window is the retained rows' slice of `packed`. Nothing else of
+    /// `self` is read by layers 20–39 of a prompt pass: the index picks and
+    /// candidate blocks are recomputed at layer 20.
+    pub(crate) fn decoder_scratch(&mut self, rt: &mut Runtime, packed: &Dev, end: usize, retain: usize) -> Result<Self> {
+        let owner = FIRST_LOCAL_DECODER - 1;
+        let kept = packed.len() * 2 / DIM;
+        require_state!(
+            self.verify.is_none() && kept >= retain && retain > 0 && end >= kept && packed.len() == kept * DIM / 2,
+            "invalid deferred decoder state"
+        );
+        let at = end - retain;
+        let mut scratch = Self {
+            prompt_len: self.prompt_len,
+            capacity_limit: self.capacity_limit,
+            sources: std::mem::take(&mut self.sources),
+            peer_pages: std::mem::take(&mut self.peer_pages),
+            ..Self::default()
+        };
+        for layer in owner..40 {
+            let w = scratch.windows.entry(layer).or_default();
+            w.next_pos = at;
+            w.rows = vec![0; at.min(WINDOW - 1) * DIM];
+        }
+        let result = (|| -> Result<()> {
+            let window = scratch.windows.get_mut(&owner).unwrap();
+            window.epoch += 1;
+            let ring = window.on(rt.device, Some(&mut rt.moe_cache))?;
+            cuda_ok(
+                unsafe {
+                    ds4_attn_window(
+                        rt.device,
+                        ring.ptr.as_ptr(),
+                        (end - kept) as i32,
+                        kept as i32,
+                        packed.as_ptr() as *mut c_void,
+                        DEVICE_TO_DEVICE,
+                    )
+                },
+                "rebuilding the deferred replay window",
+            )?;
+            scratch.replay_window = Some(rt.slice(packed, (kept - retain) * DIM / 2, retain * DIM / 2)?);
+            scratch.replay_fresh_window = true;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.sources = std::mem::take(&mut scratch.sources);
+            self.peer_pages = std::mem::take(&mut scratch.peer_pages);
+            return Err(error);
+        }
+        Ok(scratch)
+    }
+
+    /// Move `scratch`'s sources back into `self` (always) and return the
+    /// decoder windows (layers 20–39) at `end` as `encode_snapshot` writes
+    /// them, in layer order.
+    pub(crate) fn decoder_scratch_end(&mut self, mut scratch: Self, end: usize) -> Result<Vec<u8>> {
+        self.sources = std::mem::take(&mut scratch.sources);
+        self.peer_pages = std::mem::take(&mut scratch.peer_pages);
+        let owner = FIRST_LOCAL_DECODER - 1;
+        let window_len = end.min(WINDOW - 1) * DIM;
+        let mut out = Vec::with_capacity((40 - owner) * window_len * 2);
+        for layer in owner..40 {
+            let w = scratch.windows.get(&layer).context("missing deferred decoder window")?;
+            require_state!(w.next_pos == end, "deferred decoder window at {} of {end} (layer {layer})", w.next_pos);
+            let host;
+            let rows = if w.ring.is_some() {
+                host = w.host_snapshot()?;
+                &host.rows
+            } else {
+                &w.rows
+            };
+            require_state!(rows.len() == window_len, "invalid deferred decoder window at layer {layer}");
+            for x in rows {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Ok(out)
+    }
+
+    /// The inline completion of a deferred store point (src/defer_decoder.rs):
+    /// install the pass's decoder windows into the live state at `end`, which
+    /// is then the state the step with its decoder pass would have left.
+    pub(crate) fn decoder_scratch_install(&mut self, mut scratch: Self, end: usize) -> Result<()> {
+        self.sources = std::mem::take(&mut scratch.sources);
+        self.peer_pages = std::mem::take(&mut scratch.peer_pages);
+        let owner = FIRST_LOCAL_DECODER - 1;
+        for layer in owner..40 {
+            let w = scratch.windows.remove(&layer).context("missing deferred decoder window")?;
+            require_state!(w.next_pos == end, "deferred decoder window at {} of {end} (layer {layer})", w.next_pos);
+            let live = self.windows.get(&layer).context("missing live decoder window")?;
+            require_state!(live.next_pos == end, "live decoder window at {} of {end} (layer {layer})", live.next_pos);
+            self.windows.insert(layer, w);
+        }
+        Ok(())
+    }
 }
 
 /// A small read-only kernel input of the grouped decode attention: today's

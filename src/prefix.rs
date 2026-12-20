@@ -2716,6 +2716,12 @@ impl PrefixCache {
     pub(crate) fn clear_issued(&mut self) {
         self.issued.clear();
     }
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): the RAM tier
+    /// holds `key`, or a store of it is in flight or issued (`needs_encode`
+    /// would then not encode it). No side effects.
+    pub(crate) fn holds_or_pending(&self, key: &Key) -> bool {
+        self.ram.iter().any(|(k, _)| k == key) || self.store_pending(key).is_some()
+    }
     /// Review N5: a store of `key` is in flight or issued: `Some(carries a
     /// DSpark sidecar)`. An asynchronous store of the key then has nothing
     /// to add (and its synchronous fallback would only wait for the landing).

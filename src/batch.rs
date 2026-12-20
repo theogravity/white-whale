@@ -10,6 +10,14 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+/// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): the layer-20 inputs
+/// of a deferred decoder pass (`Model::forward_decoder_resume`).
+pub(crate) struct Resume {
+    pub h: Dev,
+    pub mix: Dev,
+    pub x: Dev,
+}
+
 static MULTI_PASSES: AtomicU64 = AtomicU64::new(0);
 static SIX_PASSES: AtomicU64 = AtomicU64::new(0);
 static PEAK_BATCH: AtomicUsize = AtomicUsize::new(0);
@@ -735,11 +743,28 @@ impl Model {
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
     ) -> Result<Vec<Result<Target>>> {
-        let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows);
+        let result = self.forward_layers_body(items, ids, skip_decoder, engram_rows, None);
         // `WW_PROMPT_SYNC_DIET`: the chunk's value never outlives it.
         self.rt.sync_diet = false;
         crate::sync_diet::set_chunk_active(false);
         result
+    }
+
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): the deferred
+    /// decoder pass of a store-point step, layers 20–39 of its last rows from
+    /// the stashed layer-20 inputs, on `item.cache` (the scratch state).
+    /// `item.rows` = the stash's rows, `item.pos` their first position.
+    pub(super) fn forward_decoder_resume(&mut self, mut item: ForwardItem<'_>, resume: Resume) -> Result<Target> {
+        ensure!(
+            item.logit_rows == 0 && item.feed.is_none() && item.images.is_none(),
+            "a deferred decoder pass has no logits, feed or images"
+        );
+        self.rt.set_home(item.home);
+        let ids = history(&item)?;
+        let result = self.forward_layers_body(&mut [&mut item], ids, false, None, Some(resume));
+        self.rt.sync_diet = false;
+        crate::sync_diet::set_chunk_active(false);
+        result?.pop().context("missing deferred decoder result")?
     }
 
     fn forward_layers_body(
@@ -748,9 +773,14 @@ impl Model {
         ids: &[u32],
         skip_decoder: bool,
         engram_rows: Option<std::sync::mpsc::Receiver<Result<EngramRows>>>,
+        resume: Option<Resume>,
     ) -> Result<Vec<Result<Target>>> {
         let mut errors = (0..items.len()).map(|_| None).collect::<Vec<_>>();
         let mut rows = ids.len();
+        // A deferred decoder pass (`forward_decoder_resume`) enters at layer 20
+        // with the step's stashed h, mix and attention input (already on the
+        // layer-20 device, after its attention prepare).
+        let first_layer = if resume.is_some() { attention::FIRST_LOCAL_DECODER - 1 } else { 0 };
         // R4-9 direct producers: no record crosses a step (§10.13).
         crate::hop::clear_direct();
         let bounded =
@@ -766,12 +796,21 @@ impl Model {
             crate::sync_diet::mark_used();
             crate::sync_diet::count(crate::sync_diet::CHUNKS, 1);
         }
-        self.rt.layer(0)?;
+        self.rt.layer(first_layer)?;
         let t = crate::runtime::phase::start();
         // `WW_SPEC_SAMPLING_DEVICE`: rows whose drawn ids are still on the
         // device are scattered into the embedding's ids there (src/spec_feed.rs).
         let fed = items.iter().any(|s| s.feed.is_some());
-        let mut h = if fed {
+        let (mut resume_h, mut resume_mix, resume_x) = match resume {
+            Some(r) => {
+                ensure!(items.len() == 1 && r.x.len() == rows * DIM, "deferred decoder rows do not match");
+                (Some(r.h), Some(r.mix), Some(r.x))
+            }
+            None => (None, None, None),
+        };
+        let mut h = if let Some(h) = resume_h.take() {
+            h
+        } else if fed {
             let mut offset = 0;
             let mut rows_at = Vec::with_capacity(items.len());
             for s in items.iter() {
@@ -796,7 +835,10 @@ impl Model {
             }
             _ => ensure!(items.iter().all(|s| s.images.is_none()), "image rows in a batched forward"),
         }
-        let mut mix = residual::initial_mix(&mut self.rt, rows)?;
+        let mut mix = match resume_mix.take() {
+            Some(mix) => mix,
+            None => residual::initial_mix(&mut self.rt, rows)?,
+        };
         // `WW_HC_SIDE_STREAM=1` (decode) / `WW_PROMPT_PEER_WORK=1` (prompt
         // chunks): a fused boundary's side-stream tail reads h and writes
         // mix; join it on every exit before they drop (declared after them,
@@ -846,8 +888,8 @@ impl Model {
         // this layer's attention input (never across an Engram apply, the
         // layer-20 device move or a decoder skip).
         let fuse = residual::fuse_residual();
-        let mut prepared: Option<Dev> = None;
-        for layer in 0..40 {
+        let mut prepared: Option<Dev> = resume_x;
+        for layer in first_layer..40 {
             if layer == attention::FIRST_LOCAL_DECODER && skip_decoder && !bounded {
                 for s in items.iter_mut() {
                     s.cache.advance_deferred_windows(s.pos, s.rows)?;
@@ -862,8 +904,10 @@ impl Model {
                 // The move reads mix and h (no-op unless a side tail is pending).
                 residual::hc_join()?;
                 self.rt.layer(layer)?;
-                h = self.rt.move_activation_bf16(h)?;
-                mix = self.rt.move_activation(mix)?;
+                if first_layer == 0 {
+                    h = self.rt.move_activation_bf16(h)?;
+                    mix = self.rt.move_activation(mix)?;
+                }
                 if let Some(bucket) = graph_bucket {
                     use crate::decode_graph::{adopt, Part};
                     h = adopt(&mut self.rt, h, Part::H, rows, bucket)?;
@@ -909,8 +953,33 @@ impl Model {
                     anyhow::bail!("source-only replay expects one prefill");
                 };
                 let retain = if skip_decoder { 0 } else { 128 };
-                attention::write_last_source(&mut self.rt, s.cache, s.pos, s.rows, &x, retain)?;
+                // `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): a
+                // store-point step that runs as a skip step keeps what its
+                // decoder pass needs (the request is taken once per step).
+                let stash = skip_decoder && std::mem::take(&mut self.defer_stash_request);
+                let packed =
+                    attention::write_last_source_keep(&mut self.rt, s.cache, s.pos, s.rows, &x, retain, stash)?;
                 if retain == 0 {
+                    if let Some(packed) = packed {
+                        let keep = crate::defer_decoder::RETAIN;
+                        let skip = rows - keep;
+                        let mix_cols = mix.len() / rows;
+                        let h_row = residual::h_row(&h, rows);
+                        // The fused boundary's side tail writes mix (joined
+                        // before every reader of h / mix, as at the move).
+                        residual::hc_join()?;
+                        self.defer_stash_out = Some(self.rt.step_outliving(|rt| -> Result<_> {
+                            Ok(crate::defer_decoder::DecoderStash {
+                                end: s.pos + s.rows,
+                                chunk_pos: s.pos,
+                                h: rt.slice(&h, skip * h_row, keep * h_row)?,
+                                mix: rt.slice(&mix, skip * mix_cols, keep * mix_cols)?,
+                                x: rt.slice(&x, skip * DIM, keep * DIM)?,
+                                packed,
+                                issued: false,
+                            })
+                        })?);
+                    }
                     break;
                 }
                 let skip = rows - retain;
@@ -1560,6 +1629,104 @@ mod tests {
             b.1.len()
         );
         ensure!(on.iter().all(|&n| n > 0), "the on arm did not take every diet site: {on:?} (production flags set?)");
+        Ok(())
+    }
+
+    /// `WW_DEFER_CHECKPOINT_DECODER` identity (docs/notes/request-fixed-cost-2026-12-20.md): A/B/A on one model
+    /// after a discarded pass. A 3 x 12288 + 5000-token prompt has the 60k step structure: store points 12,288,
+    /// 24,576, 36,864 (the last full chunk) and 41,856, so the three full-chunk store points defer (each next step
+    /// has more than 128 rows) and 41,856 keeps its pass (the 8-row tail reads its windows). Each arm runs 16 greedy
+    /// tokens from a fresh RAM prefix tier; then every published target and DSpark entry must be byte-identical
+    /// across the arms and the tokens equal; the on arm must have deferred, held, run and published three passes
+    /// and inlined none; the off arms count nothing. Run through tools/test_gpu.sh (GPU job lock), production
+    /// settings, no disk prefix directory.
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
+    fn cuda_defer_checkpoint_decoder_matches() -> Result<()> {
+        use crate::defer_decoder::Stats;
+        use crate::prefix::PrefixCache;
+        use crate::runtime_flags::DEFER_CHECKPOINT_DECODER;
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json"))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        ensure!(model.prefix.enabled() && model.bounded_replay, "needs the RAM prefix tier and bounded replay");
+        let text: String = (0..12000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 5000;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(crate::prefix::Key, Vec<u8>)>);
+        let mut arm = |on: bool| -> Result<Arm> {
+            DEFER_CHECKPOINT_DECODER.set(Some(u64::from(on)));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            ensure!(session.points == [12288, 24576, 36864, 41856], "unexpected store points {:?}", session.points);
+            let mut tokens = Vec::new();
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+            }
+            ensure!(session.decoder_stash.is_empty() && model.defer_held.is_empty(), "a deferred pass did not run");
+            let mut entries = model.prefix.ram_entries();
+            entries.sort();
+            Ok((tokens, entries))
+        };
+        let counters = || crate::defer_decoder::stats().unwrap_or_default();
+        let delta = |x: &Stats, y: &Stats| {
+            [
+                y.defer_decoder_steps - x.defer_decoder_steps,
+                y.defer_decoder_held - x.defer_decoder_held,
+                y.defer_decoder_passes - x.defer_decoder_passes,
+                y.defer_decoder_published - x.defer_decoder_published,
+                y.defer_decoder_inline - x.defer_decoder_inline,
+                y.defer_decoder_dropped - x.defer_decoder_dropped,
+            ]
+        };
+        let warm = arm(false);
+        let c0 = counters();
+        let a = arm(false);
+        let c1 = counters();
+        let b = arm(true);
+        let c2 = counters();
+        let c = arm(false);
+        let c3 = counters();
+        DEFER_CHECKPOINT_DECODER.set(None);
+        let (_, a, b, c) = (warm?, a?, b?, c?);
+        ensure!(a == c, "the two off arms differ: the harness is not deterministic");
+        // Four target snapshots and four DSpark sidecars.
+        ensure!(a.1.len() == 8, "expected 8 tier entries, got {}", a.1.len());
+        ensure!(a.0 == b.0, "tokens differ with WW_DEFER_CHECKPOINT_DECODER=1: {:?} vs {:?}", a.0, b.0);
+        ensure!(a.1.len() == b.1.len(), "tier entry count differs: {} vs {}", a.1.len(), b.1.len());
+        for ((ka, va), (kb, vb)) in a.1.iter().zip(&b.1) {
+            ensure!(ka == kb, "tier keys differ");
+            ensure!(va == vb, "tier entry differs ({} vs {} bytes)", va.len(), vb.len());
+        }
+        ensure!(delta(&c0, &c1) == [0; 6] && delta(&c2, &c3) == [0; 6], "an off arm counted deferred work");
+        let on = delta(&c1, &c2);
+        eprintln!(
+            "defer checkpoint decoder on arm: steps {}, held {}, passes {}, published {}, inline {}, dropped {}; \
+             pass ms {:.1}; tier entries {}",
+            on[0], on[1], on[2], on[3], on[4], on[5],
+            c2.defer_decoder_pass_ms - c1.defer_decoder_pass_ms,
+            b.1.len()
+        );
+        ensure!(on == [3, 3, 3, 3, 0, 0], "the on arm did not defer the three full-chunk store points: {on:?}");
         Ok(())
     }
 

@@ -1,0 +1,5 @@
+2026-12-20T10:29:31-08:00 session start: image white-whale:2b0892a xid 0 power_cap 225000000 steps [M:WW_PREFILL_TIMING=1,WW_STEP_TIMING=1]
+2026-12-20T10:29:31-08:00 begin M plan_only=0 nsys=0 big=0 env=[WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_PREFILL_TIMING=1 WW_STEP_TIMING=1]
+2026-12-20T10:31:35-08:00 end M rc=0 60k:4.05s:3fc17bbcefdd 196k:12.79s:0875c8c13364 60k:4.01s:c9381c90daa7 196k:12.69s:9cd7e4e2545f recoveries prompts/arm ?/0 pooled-scratch 0 in 0 bursts (max 0) route_split 0 verified 0
+2026-12-20T10:31:35-08:00 session end xid 0
+production: up

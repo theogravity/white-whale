@@ -223,6 +223,17 @@ pub(crate) struct GpuPending {
     pub key: crate::prefix::Key,
     pub ram_only: bool,
     pub draft: Option<(crate::prefix::Key, usize, Vec<u8>)>,
+    /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): (session
+    /// arrival, store point) of an image the model holds until the store
+    /// point's decoder pass, instead of publishing it.
+    pub defer: Option<(u64, usize)>,
+}
+
+impl GpuPending {
+    /// The image's size in bytes.
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
 }
 
 /// Bytes per compressed-row copy: a small read-back (router routes, D2H on
@@ -315,7 +326,7 @@ pub(crate) fn issue(
     }
     crate::prompt_rebalance::STORE_ASYNC.fetch_add(1, Ordering::Relaxed);
     crate::prompt_rebalance::STORE_ASYNC_BYTES.fetch_add(plan.len as u64, Ordering::Relaxed);
-    Ok(GpuPending { slot, len: plan.len, events, key, ram_only, draft })
+    Ok(GpuPending { slot, len: plan.len, events, key, ram_only, draft, defer: None })
 }
 
 struct SendPtr(*const u8);
