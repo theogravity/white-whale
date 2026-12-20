@@ -9603,9 +9603,8 @@ fn forward<const E: usize, const K: usize>(
             }
             // Tests only (`WW_X_PUSH_EARLY` identity): the bytes the peer's experts will read.
             if let Layer::Backbone(index) = layer {
-                crate::prompt_fuse::probe_raw(peer_id, rt.device, unsafe { ds_moe_peer_x_early(work.0) }, x.len() * 2, || {
-                    format!("ffn {index} peer x")
-                })?;
+                let landing = unsafe { ds_moe_peer_x_early(work.0) };
+                crate::prompt_fuse::probe_raw(peer_id, rt.device, landing, x.len() * 2, || format!("ffn {index} peer x"))?;
             }
         }
     }
