@@ -6,7 +6,7 @@
 #   G                            the GPU identity test cuda_prompt_small_levers_match (tools/test_gpu.sh)
 #   LABEL[:ENV=VAL,...]          a cold arm (arm.sh; BIG=1 / PLAN_ONLY=1 / NSYS=1 allowed among the items)
 #   PR=LABEL[:ENV=VAL,...]       a six-client 404k cold prime (warm_bracket.sh PRIME=cold) booted with the items;
-#                                then the arms in PR_ARMS (default `C`) with PHASES (default plan1)
+#                                then the arms in PR_ARMS_<LABEL> (default `C`) with PHASES_<LABEL> (default plan1)
 # Every arm also gets production's six prompt-path flags (ALL6, as production.env). Holds the GPU job lock for all
 # steps, stops production once (STOP_PRODUCTION=1), stops at the first fault; the restore trap brings production
 # back at the end.
@@ -36,6 +36,8 @@ for step in "$@"; do
         rc=$?
         log "end P rc=$rc xid $x0 -> $(xid_count); $(grep -E '^verdict' "$OUT/P.log")"
         [ "$(xid_count)" = "$x0" ] || { log "P: new Xid: stop"; exit 5; }
+        # Plan, P: not bit-identical = F5 stops (the G test and the X1 / X12 arms would only measure a lossy path).
+        grep -q '^verdict: bit-identical' "$OUT/P.log" || { log "P: not bit-identical: F5 stops, session stops for re-planning"; exit 5; }
         continue
     fi
     if [ "$step" = G ]; then
@@ -55,11 +57,12 @@ for step in "$@"; do
     if [ "${step%%=*}" = PR ]; then
         spec=${step#PR=}; label=${spec%%:*}; envs=""; [ "$label" = "$spec" ] || envs=${spec#*:}
         boot="${ALL6//,/ }${envs:+ ${envs//,/ }}"
-        log "begin $label (cold six-client 404k prime, boot [$boot], arms [${PR_ARMS:-C}], phases ${PHASES:-plan1})"
+        av=PR_ARMS_$label; pv=PHASES_$label; arms=${!av:-C}; phases=${!pv:-plan1}
+        log "begin $label (cold six-client 404k prime, boot [$boot], arms [$arms], phases $phases)"
         x0=$(xid_count)
         # shellcheck disable=SC2086
-        NO_RESTORE=1 PRIME=cold BOOT_ENV="$boot" PHASES=${PHASES:-plan1} WW_BENCH_OUT=$OUT/$label \
-            env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" ${PR_ARMS:-C} > "$OUT/$label.log" 2>&1
+        NO_RESTORE=1 PRIME=cold BOOT_ENV="$boot" PHASES=$phases WW_BENCH_OUT=$OUT/$label \
+            env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" $arms > "$OUT/$label.log" 2>&1
         rc=$?
         log "end $label rc=$rc xid $x0 -> $(xid_count); $(grep -iE 'prime' "$OUT/$label/report.md" 2>/dev/null | head -3 | tr '\n' ' ')"
         [ $rc = 0 ] && [ "$(xid_count)" = "$x0" ] || { log "$label failed: stop"; exit 5; }
