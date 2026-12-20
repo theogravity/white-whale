@@ -122,7 +122,8 @@ impl XSlices {
 }
 
 /// Rows `[begin, end)` of slice `k` (mirror of native/moe.cu `ds_x_push_early_slice` and of the expand's split in
-/// native/residual.cu `ds_hc_expand_prepare_chain`).
+/// native/residual.cu `ds_hc_expand_prepare_chain`). Tests only: the engine passes `per` to the native call.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn slice_rows(rows: usize, per: usize, k: usize) -> (usize, usize) {
     let begin = (k * per).min(rows);
     (begin, (begin + per).min(rows))
