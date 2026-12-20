@@ -53,7 +53,7 @@ def bridge_file(environ=None):
     to bridge a file outside the checkout, e.g. a workstation's ~/llm/models/.env: docs/workstation.md); None.
     A leading ~/ in the line is the invoking user's home (expand_home), also under sudo."""
     explicit = get("WW_ENV_FILE", environ=environ)
-    if explicit:   # a literal ~/ from the environment too (2026-12-19: the restore refused `~/llm/models/.env`)
+    if explicit:   # a literal ~/ from the environment too (2026-12-19: the restore refused a literal `~/...` path)
         return expand_home(explicit, environ)
     named = _file_values(REPO / "deploy" / ".env").get("WW_ENV_FILE")
     return expand_home(named, environ) if named else None

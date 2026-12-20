@@ -1155,6 +1155,11 @@ impl Model {
                 if defer || defer_y16 {
                     moe::flush_deferred_finish(&self.rt)?;
                 }
+                if defer_y16 {
+                    // The finish slices are queued: the shared-expert output they read goes back to the pool now,
+                    // not after the next layer's shared() allocated its own (moe::release_retired_shared).
+                    moe::release_retired_shared(&mut self.rt)?;
+                }
                 if let Some(x) = &prepared {
                     crate::prompt_fuse::probe(&self.rt, || format!("attn {next} h"), &h)?;
                     crate::prompt_fuse::probe(&self.rt, || format!("attn {next} x"), x)?;

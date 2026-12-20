@@ -45,7 +45,7 @@ REPO="$(cd "$HARNESS/../.." && pwd)"
 # WW_* names only; apply_env refuses an ENV=VAL argument with the retired DS4_ prefix (docs/names.md).
 # shellcheck source=../../tools/ww_env.sh
 source "$REPO/tools/ww_env.sh"
-# WW_ENV_FILE with a leading ~/ (2026-12-17: a session exported deploy/.env's literal `~/llm/models/.env`; compose got
+# WW_ENV_FILE with a leading ~/ (2026-12-17: a session exported deploy/.env's literal `~/...` line; compose got
 # no env file and `tools/ww up` refused the restore, production stayed down 3 min): expanded once here, against the
 # invoking user's home as for deploy/.env's line, so every child (compose --env-file, tools/ww, the clients) sees
 # the absolute path. A named file that does not exist stops stop_production before anything is stopped.

@@ -220,3 +220,13 @@ so deterministic; equal digests at ~220 points per arm stand for bit equality.
 - Planning ran 469 scratch recoveries against 58 with the flag off (equal wall time and outputs); cause not isolated.
 - Not built: F4, F5 (section 2). F5 (the `wq_b` BF16 scatter, 15 ms per chunk on both GPUs) is the largest exact
   candidate left on this chain, gated on a model-free cuBLASLt identity probe.
+
+## Correction 2026-12-19: the planning recoveries
+
+- Cause found by the [combination review](prefill-round2-combo-review-2026-12-19.md#a-the-fusion-branchs-scratch-recovery-jump):
+  `retired_shared` (240 MiB at 12,288 rows) was still held when the next layer's `shared()` allocated the same size,
+  one buffer more than flag off, so the pooled-scratch reservation retried once per fused layer (457 of the 469).
+- Fix on branch `candidate/prefill-round2`: `moe::release_retired_shared` drops it right after the attention-boundary
+  expand and `flush_deferred_finish` (`src/batch.rs`). Kernels and their order are unchanged; only the buffer's
+  lifetime moves. Not measured yet: the [round-2 plan](../../benchmarks/harness/plans/prefill-round2-combo.md) counts
+  recoveries per planning chunk on every arm.

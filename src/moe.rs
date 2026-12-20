@@ -1790,8 +1790,9 @@ struct DeviceCache {
     meminfo: meminfo::Model,
     /// The routed rows a deferred finish (`WW_DEFER_FINISH`) still reads.
     retired_weighted: Option<Dev>,
-    /// `WW_PROMPT_FUSE_CHAIN`: the shared-expert output a deferred BF16 finish still reads (dropped with
-    /// `retired_weighted`, after the next router read-back waited for this device's stream).
+    /// `WW_PROMPT_FUSE_CHAIN`: the shared-expert output a deferred BF16 finish still reads. Released by
+    /// `release_retired_shared` once the attention-boundary expand has queued the finish slices; the next layer's
+    /// `forward` drops it otherwise (with `retired_weighted`, after its router read-back).
     retired_shared: Option<Dev>,
     clock: u64,
     scratch: usize,
@@ -10240,6 +10241,18 @@ pub(crate) fn deferred_y16_pending(rt: &Runtime, y: &Dev) -> bool {
 /// Queue any pending deferred finish (before another reader of the output).
 pub(crate) fn flush_deferred_finish(rt: &Runtime) -> Result<()> {
     cuda(unsafe { ds_moe_deferred_flush(rt.device) })
+}
+
+/// `WW_PROMPT_FUSE_CHAIN`: release the shared-expert output (`[rows, DIM]` fp32, 240 MiB at 12,288 rows) that a
+/// deferred BF16 finish read, as soon as the attention-boundary expand and `flush_deferred_finish` have queued every
+/// finish slice. Held until the next layer's `forward` instead, it was still live when that layer's `shared()`
+/// allocated the same size, one buffer more than flag off: one pooled-scratch retry per fused layer in planning
+/// (469 recoveries against 58; review docs/notes/prefill-round2-combo-review-2026-12-19.md, A). No kernel is
+/// enqueued on it after this point, and the pool retires it behind the owner's legacy stream, where the slices run
+/// (native/pool_lifetime.cuh), so the kernels and their order are unchanged.
+pub(crate) fn release_retired_shared(rt: &mut Runtime) -> Result<()> {
+    drop(rt.moe_cache.device(rt.device)?.retired_shared.take());
+    Ok(())
 }
 
 #[cfg(test)]

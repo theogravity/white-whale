@@ -374,6 +374,28 @@ Totals and the request rows are folded in at the scheduler's existing `record()`
 | `prompt_sync_diet_mirror_allocs` | u64 | C | Peer-index key mirrors allocated with headroom for the next chunks |
 | `prompt_sync_diet_avoided_per_chunk` | f64 | G | Staged uploads, joins and hand-offs per diet chunk (host synchronisations avoided); the allocator calls avoided show as fewer pool allocations |
 
+**`prompt_fuse_chain`** (object; present once `WW_PROMPT_FUSE_CHAIN` was in effect for a prompt layer;
+[CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/owner-chain-fusion-2026-12-17.md)):
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `ffn_layers`, `ffn_slices` | u64 | C | FFN boundaries that ran the sliced halves expand; the slices launched |
+| `ffn_declined` | u64 | C | FFN boundaries armed but taken by the unfused expand (no sliced halves call: gathered attention, short chunks) |
+| `half_reused` | u64 | C | MoE stagings that took the fused FP16 copy instead of a separate conversion |
+| `attn_layers` | u64 | C | Attention boundaries that ran the deferred BF16 finish slices with the expand |
+| `attn_declined` | u64 | C | Attention boundaries armed but finished in the collect (no sliced FP16 collect) |
+
+**`route_read_sm*`, `hot_before_cold_groups`** (top level; present while `WW_ROUTE_READ_SM` or `WW_HOT_BEFORE_COLD`
+is on, or once either ran; [CONFIGURATION.md](CONFIGURATION.md),
+[note](docs/notes/owner-window-critical-path-2026-12-17.md)):
+
+| Field | Type | Kind | Meaning |
+|---|---|---|---|
+| `route_read_sm` | u64 | C | Prompt route read-backs done by SM stores instead of the copy engine |
+| `route_read_sm_verified` | u64 | C | Of those, compared with a copy-engine read (`WW_ROUTE_READ_SM=verify`) |
+| `route_read_sm_mismatches` | u64 | C | Comparisons that differed in any byte (must stay 0) |
+| `hot_before_cold_groups` | u64 | C | Wide prompt groups whose hot experts were issued before the cold ones |
+
 **`decode_moe.resident_dispatch_*`** (always present in the `decode_moe` block; `WW_RESIDENT_DISPATCH`,
 [CONFIGURATION.md](CONFIGURATION.md), [note](docs/notes/resident-dispatch-2026-12-13.md)):
 
