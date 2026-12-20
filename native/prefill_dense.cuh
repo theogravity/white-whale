@@ -2,6 +2,7 @@
 #pragma once
 #include <cublasLt.h>
 #include "stream.cuh"
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <tuple>
@@ -89,8 +90,9 @@ struct Plan {
     cublasLtMatmulDesc_t op = nullptr;
     cublasLtMatrixLayout_t a = nullptr, b = nullptr, c = nullptr;
     // `WW_Q_EPILOGUE_BF16` (docs/notes/prompt-small-levers-2026-12-20.md §2): the BF16 D layout of the same
-    // shape and the verdict of cublasLtMatmulAlgoCheck for `algorithm` on it (0 unchecked, 1 usable, 2 refused).
+    // shape, the BF16-D algorithm with `algorithm`'s configuration and the verdict (0 unchecked, 1 found, 2 none).
     cublasLtMatrixLayout_t c16 = nullptr;
+    cublasLtMatmulAlgo_t algorithm16{};
     int direct_b16 = 0;
     cublasLtMatmulAlgo_t algorithm{};
     bool initialized = false;
@@ -104,8 +106,22 @@ struct Plan {
 };
 
 // `WW_Q_EPILOGUE_BF16` counters (/metrics `prompt_small_levers`): [0] direct BF16 epilogues, [1] declined calls
-// (a padded token count, a grouped call, or the plan's algorithm refused on a BF16 D).
+// (a padded token count, a grouped call, or no BF16-D algorithm with the plan's configuration).
 inline std::atomic<unsigned long long> q_epilogue_counters[2];
+
+// The configuration of a cuBLASLt algorithm (kernel id, tile, stages, split-K, reduction scheme, swizzle, custom
+// option, inner and cluster shapes): equal configurations run the same kernel schedule over K.
+inline void algo_config(const cublasLtMatmulAlgo_t &a, int out[9]) {
+    const cublasLtMatmulAlgoConfigAttributes_t attrs[9] = {
+        CUBLASLT_ALGO_CONFIG_ID, CUBLASLT_ALGO_CONFIG_TILE_ID, CUBLASLT_ALGO_CONFIG_STAGES_ID,
+        CUBLASLT_ALGO_CONFIG_SPLITK_NUM, CUBLASLT_ALGO_CONFIG_REDUCTION_SCHEME, CUBLASLT_ALGO_CONFIG_CTA_SWIZZLING,
+        CUBLASLT_ALGO_CONFIG_CUSTOM_OPTION, CUBLASLT_ALGO_CONFIG_INNER_SHAPE_ID, CUBLASLT_ALGO_CONFIG_CLUSTER_SHAPE_ID};
+    for (int i = 0; i < 9; ++i) {
+        out[i] = -1;
+        size_t written = 0;
+        cublasLtMatmulAlgoConfigGetAttribute(&a, attrs[i], &out[i], sizeof(out[i]), &written);
+    }
+}
 
 struct Executor {
     Buffer scratch;
@@ -193,17 +209,37 @@ struct Executor {
         BLAS(cublasLtMatmulDescSetAttribute(p.op,CUBLASLT_MATMUL_DESC_A_SCALE_POINTER,&sa,sizeof(sa)));
         BLAS(cublasLtMatmulDescSetAttribute(p.op,CUBLASLT_MATMUL_DESC_B_SCALE_POINTER,&sb,sizeof(sb)));
         // Direct BF16 D: one group whose rows are the whole output row (count == 1), no padded tokens (D has
-        // `padded` columns and the output only `tokens` rows), and the FP32 plan's own algorithm accepted on the
-        // BF16 layout: the same kernel configuration, so the same FP32 accumulation; the epilogue rounds it to
-        // BF16 (round-to-nearest-even, as `__float2bfloat16_rn`). The heuristic is never asked for a BF16 D: it may
-        // choose another algorithm. Identity: benchmarks/micro/qb16-epilogue-probe-20261220.cu.
+        // `padded` columns and the output only `tokens` rows), and a BF16-D algorithm with exactly the FP32 plan's
+        // configuration: the same kernel schedule, so the same FP32 accumulation; the epilogue rounds it to BF16
+        // (round-to-nearest-even, as `__float2bfloat16_rn`). The FP32 plan's algorithm struct itself is refused on
+        // a BF16 D (cublasLtMatmulAlgoCheck: invalid value), so the BF16 heuristic's list is searched for the same
+        // configuration; none = today's path. Identity: benchmarks/micro/qb16-epilogue-probe-20261220.cu.
         bool direct = false;
         if (want_direct) {
             if (count == 1 && tokens == padded && p.direct_b16 == 0) {
                 if (!p.c16) BLAS(cublasLtMatrixLayoutCreate(&p.c16,CUDA_R_16BF,group_rows,padded,group_rows));
-                cublasLtMatmulHeuristicResult_t check{};
-                const auto st = cublasLtMatmulAlgoCheck(lt,p.op,p.a,p.b,p.c16,p.c16,&p.algorithm,&check);
-                p.direct_b16 = st == CUBLAS_STATUS_SUCCESS && check.workspaceSize <= work.algorithm_bytes ? 1 : 2;
+                struct Preference {
+                    cublasLtMatmulPreference_t handle = nullptr;
+                    ~Preference() { if (handle) cublasLtMatmulPreferenceDestroy(handle); }
+                } pref;
+                BLAS(cublasLtMatmulPreferenceCreate(&pref.handle));
+                size_t bytes = work.algorithm_bytes;
+                BLAS(cublasLtMatmulPreferenceSetAttribute(pref.handle,CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES,&bytes,sizeof(bytes)));
+                cublasLtMatmulHeuristicResult_t found[32]{};
+                int n16 = 0;
+                const auto st = cublasLtMatmulAlgoGetHeuristic(lt,p.op,p.a,p.b,p.c16,p.c16,pref.handle,32,found,&n16);
+                int want[9], got[9];
+                algo_config(p.algorithm, want);
+                p.direct_b16 = 2;
+                for (int i = 0; st == CUBLAS_STATUS_SUCCESS && i < n16; ++i) {
+                    if (found[i].state != CUBLAS_STATUS_SUCCESS || found[i].workspaceSize > work.algorithm_bytes) continue;
+                    algo_config(found[i].algo, got);
+                    if (std::equal(want, want + 9, got)) {
+                        p.algorithm16 = found[i].algo;
+                        p.direct_b16 = 1;
+                        break;
+                    }
+                }
             }
             direct = count == 1 && tokens == padded && p.direct_b16 == 1;
             q_epilogue_counters[direct ? 0 : 1].fetch_add(1, std::memory_order_relaxed);
@@ -230,7 +266,7 @@ struct Executor {
             if (direct) {
                 void *d = reinterpret_cast<__nv_bfloat16 *>(out);
                 BLAS(cublasLtMatmul(lt,p.op,&alpha,buf+work.w,p.a,buf+work.x,p.b,&beta,d,p.c16,d,p.c16,
-                                   &p.algorithm,buf+work.blas,work.algorithm_bytes,ds_lane_or_legacy()));
+                                   &p.algorithm16,buf+work.blas,work.algorithm_bytes,ds_lane_or_legacy()));
                 continue;
             }
             BLAS(cublasLtMatmul(lt,p.op,&alpha,buf+work.w,p.a,buf+work.x,p.b,&beta,result,p.c,result,p.c,

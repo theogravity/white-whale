@@ -1887,24 +1887,14 @@ mod tests {
         let count = |label: &str| a.2.iter().filter(|(l, _)| l.starts_with(label)).count();
         ensure!(count("wq_b") >= 3 * 2, "too few wq_b probe points: {}", count("wq_b"));
         ensure!(count("engram") >= 3 * 2, "too few Engram probe points: {}", count("engram"));
+        let mut failures = Vec::new();
         for (q, e, (tokens, snaps, digests, before, after)) in &out {
-            ensure!(digests.len() == a.2.len(), "probe count differs (q={q} e={e}): {} vs {}", digests.len(), a.2.len());
-            for ((la, da), (lb, db)) in a.2.iter().zip(digests) {
-                ensure!(la == lb, "probe order differs (q={q} e={e}): {la} vs {lb}");
-                ensure!(da == db, "{la} differs (q={q} e={e}): {da:016x} vs {db:016x}");
-            }
-            ensure!(*tokens == a.0, "tokens differ (q={q} e={e}): {tokens:?} vs {:?}", a.0);
-            ensure!(snaps.len() == a.1.len(), "checkpoint count differs (q={q} e={e})");
-            for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
-                ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa} (q={q} e={e})");
-                ensure!(da == db, "DSpark snapshot differs at {pa} (q={q} e={e})");
-            }
             let d = |f: fn(&Stats) -> u64| f(after) - f(before);
             eprintln!(
                 "small levers q={q} e={e}: probes {} (wq_b {}, engram {}), q_direct {}, q_declined {}, early staged {}, peer {}, finished {}, not_ready {}, declined {}",
                 digests.len(),
-                count("wq_b"),
-                count("engram"),
+                digests.iter().filter(|(l, _)| l.starts_with("wq_b")).count(),
+                digests.iter().filter(|(l, _)| l.starts_with("engram")).count(),
                 d(|s| s.q_epilogue_direct),
                 d(|s| s.q_epilogue_declined),
                 d(|s| s.engram_early_staged),
@@ -1913,18 +1903,39 @@ mod tests {
                 d(|s| s.engram_early_not_ready),
                 d(|s| s.engram_early_declined)
             );
-            ensure!(*q == (d(|s| s.q_epilogue_direct) > 0), "q={q}: q_epilogue_direct {}", d(|s| s.q_epilogue_direct));
-            ensure!(*e == (d(|s| s.engram_early_finished) > 0), "e={e}: engram_early_finished {}", d(|s| s.engram_early_finished));
-            if *e {
-                ensure!(
-                    d(|s| s.engram_early_staged) == d(|s| s.engram_early_finished)
-                        && d(|s| s.engram_early_peer) == d(|s| s.engram_early_finished),
-                    "an early issue was not finished"
-                );
-            } else {
-                ensure!(d(|s| s.engram_early_staged) == 0, "an off arm issued early");
+            let check = (|| -> Result<()> {
+                ensure!(digests.len() == a.2.len(), "probe count differs: {} vs {}", digests.len(), a.2.len());
+                let differ: Vec<&str> =
+                    a.2.iter().zip(digests).filter(|((la, da), (lb, db))| la != lb || da != db).map(|((la, _), _)| la.as_str()).collect();
+                ensure!(differ.is_empty(), "{} probe points differ, first {:?}", differ.len(), &differ[..differ.len().min(6)]);
+                ensure!(*tokens == a.0, "tokens differ: {tokens:?} vs {:?}", a.0);
+                ensure!(snaps.len() == a.1.len(), "checkpoint count differs");
+                for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
+                    ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa}");
+                    ensure!(da == db, "DSpark snapshot differs at {pa}");
+                }
+                ensure!(*q == (d(|s| s.q_epilogue_direct) > 0), "q_epilogue_direct {}", d(|s| s.q_epilogue_direct));
+                ensure!(*e == (d(|s| s.engram_early_finished) > 0), "engram_early_finished {}", d(|s| s.engram_early_finished));
+                if *e {
+                    ensure!(
+                        d(|s| s.engram_early_staged) == d(|s| s.engram_early_finished)
+                            && d(|s| s.engram_early_peer) == d(|s| s.engram_early_finished),
+                        "an early issue was not finished"
+                    );
+                } else {
+                    ensure!(d(|s| s.engram_early_staged) == 0, "an off arm issued early");
+                }
+                Ok(())
+            })();
+            match check {
+                Ok(()) => eprintln!("small levers q={q} e={e}: identical to C"),
+                Err(err) => {
+                    eprintln!("small levers q={q} e={e}: FAILED: {err:#}");
+                    failures.push(format!("q={q} e={e}: {err:#}"));
+                }
             }
         }
+        ensure!(failures.is_empty(), "{failures:?}");
         Ok(())
     }
 

@@ -1,0 +1,58 @@
+cuBLASLt 131000, device NVIDIA RTX PRO 6000 Blackwell Workstation Edition, N=16384 K=1280
+M=12288
+  FP32 D (engine plan):      id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #0:       id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #1:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=145 inner=0 cluster=0
+  BF16 D heuristic #2:       id=67 tile=24 stages=35 splitK=1 reduction=0 swizzle=0 custom=31 inner=0 cluster=0
+  BF16 D heuristic #3:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=30 inner=0 cluster=0
+  BF16 heuristic returned 8; FP32 config among them: yes
+  FP32 algorithm on a BF16 D: AlgoCheck status 7 (workspace 0)
+  special token 0: fp32 0x3f808000 (1.00391) -> ref 0x3f80 heur 0x3f80 same 0x0000
+  special token 1: fp32 0x7f7fc000 (3.3995e+38) -> ref 0x7f80 heur 0x7f80 same 0x0000
+  special token 2: fp32 0x00080000 (7.34684e-40) -> ref 0x0008 heur 0x0008 same 0x0000
+  special token 3: fp32 0x7fffffff (nan) -> ref 0x7fff heur 0x7fff same 0x0000
+  elements 201326592: inexact in BF16 201215638, exact ties 21461
+  heur vs ref: 0 differing BF16 values
+M=4096
+  FP32 D (engine plan):      id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #0:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=145 inner=0 cluster=0
+  BF16 D heuristic #1:       id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #2:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=30 inner=0 cluster=0
+  BF16 D heuristic #3:       id=67 tile=24 stages=35 splitK=1 reduction=0 swizzle=0 custom=31 inner=0 cluster=0
+  BF16 heuristic returned 8; FP32 config among them: yes
+  FP32 algorithm on a BF16 D: AlgoCheck status 7 (workspace 0)
+  special token 0: fp32 0x3f808000 (1.00391) -> ref 0x3f80 heur 0x3f80 same 0x0000
+  special token 1: fp32 0x7f7fc000 (3.3995e+38) -> ref 0x7f80 heur 0x7f80 same 0x0000
+  special token 2: fp32 0x00080000 (7.34684e-40) -> ref 0x0008 heur 0x0008 same 0x0000
+  special token 3: fp32 0x7fffffff (nan) -> ref 0x7fff heur 0x7fff same 0x0000
+  elements 67108864: inexact in BF16 67069627, exact ties 8725
+  heur vs ref: 0 differing BF16 values
+M=1024
+  FP32 D (engine plan):      id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #0:       id=70 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=0 inner=0 cluster=0
+  BF16 D heuristic #1:       id=67 tile=24 stages=35 splitK=1 reduction=0 swizzle=0 custom=22 inner=0 cluster=0
+  BF16 D heuristic #2:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=30 inner=0 cluster=0
+  BF16 D heuristic #3:       id=67 tile=20 stages=35 splitK=1 reduction=0 swizzle=0 custom=142 inner=0 cluster=0
+  BF16 heuristic returned 7; FP32 config among them: yes
+  FP32 algorithm on a BF16 D: AlgoCheck status 7 (workspace 0)
+  special token 0: fp32 0x3f808000 (1.00391) -> ref 0x3f80 heur 0x3f80 same 0x0000
+  special token 1: fp32 0x7f7fc000 (3.3995e+38) -> ref 0x7f80 heur 0x7f80 same 0x0000
+  special token 2: fp32 0x00080000 (7.34684e-40) -> ref 0x0008 heur 0x0008 same 0x0000
+  special token 3: fp32 0x7fffffff (nan) -> ref 0x7fff heur 0x7fff same 0x0000
+  elements 16777216: inexact in BF16 16764946, exact ties 4013
+  heur vs ref: 0 differing BF16 values
+M=160
+  FP32 D (engine plan):      id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=137 inner=0 cluster=0
+  BF16 D heuristic #0:       id=67 tile=24 stages=35 splitK=1 reduction=0 swizzle=0 custom=31 inner=0 cluster=0
+  BF16 D heuristic #1:       id=67 tile=23 stages=35 splitK=1 reduction=0 swizzle=0 custom=23 inner=0 cluster=0
+  BF16 D heuristic #2:       id=67 tile=18 stages=36 splitK=1 reduction=0 swizzle=0 custom=31 inner=0 cluster=0
+  BF16 D heuristic #3:       id=67 tile=20 stages=36 splitK=1 reduction=0 swizzle=0 custom=22 inner=0 cluster=0
+  BF16 heuristic returned 8; FP32 config among them: no
+  FP32 algorithm on a BF16 D: AlgoCheck status 7 (workspace 0)
+  special token 0: fp32 0x3f808000 (1.00391) -> ref 0x3f80 heur 0x3f80 same 0x0000
+  special token 1: fp32 0x7f7fc000 (3.3995e+38) -> ref 0x7f80 heur 0x7f80 same 0x0000
+  special token 2: fp32 0x00080000 (7.34684e-40) -> ref 0x0008 heur 0x0008 same 0x0000
+  special token 3: fp32 0x7fffffff (nan) -> ref 0x7fff heur 0x7fff same 0x0000
+  elements 2621440: inexact in BF16 2616694, exact ties 2668
+  heur vs ref: 0 differing BF16 values
+verdict: bit-identical on every case

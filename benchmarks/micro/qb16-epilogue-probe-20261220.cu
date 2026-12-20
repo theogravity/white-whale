@@ -7,7 +7,8 @@
 // (N = 16,384 output rows, K = 1,280, M = 12,288 tokens and smaller chunk sizes), then compares
 //   ref  = FP32 D (the engine's plan and algorithm) -> __float2bfloat16_rn (the scatter's operation)
 //   heur = BF16 D with the algorithm the heuristic picks for a BF16 D
-//   same = BF16 D with the FP32 plan's algorithm forced (cublasLtMatmulAlgoCheck)
+//   same = BF16 D with the BF16 heuristic's entry whose configuration equals the FP32 plan's (what the engine
+//          runs; the FP32 plan's algorithm struct itself is refused on a BF16 D, AlgoCheck is printed)
 // bit by bit, and prints both algorithms' configurations. Special rows add values whose BF16 rounding is a tie,
 // overflows (RN gives inf, a saturating epilogue gives the max), FP32 subnormals and a NaN input.
 //
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <string>
 #include <vector>
 
 #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) { \
@@ -197,10 +199,14 @@ int main(int argc, char **argv) {
         BL(cublasLtMatmul(lt, o16.op, &one, dw, o16.a, dx, o16.b, &zero, heur, o16.d, heur, o16.d, &h16[0].algo, ws, WS, 0));
         cublasLtMatmulHeuristicResult_t chk{};
         cublasStatus_t st = cublasLtMatmulAlgoCheck(lt, o16.op, o16.a, o16.b, o16.d, o16.d, &h32[0].algo, &chk);
-        std::printf("  FP32 algorithm on a BF16 D: AlgoCheck status %d (workspace %zu)\n", int(st), chk.workspaceSize);
-        bool forced = st == CUBLAS_STATUS_SUCCESS && chk.workspaceSize <= WS;
+        std::printf("  FP32 algorithm struct on a BF16 D: AlgoCheck status %d (workspace %zu)\n", int(st), chk.workspaceSize);
+        int match = -1;
+        for (int i = 0; i < n16 && match < 0; ++i)
+            if (same_cfg(cfg(h16[i].algo), c32) && h16[i].workspaceSize <= WS) match = i;
+        bool forced = match >= 0;
+        std::printf("  BF16 entry with the FP32 configuration: %s\n", forced ? std::to_string(match).c_str() : "none");
         if (forced)
-            BL(cublasLtMatmul(lt, o16.op, &one, dw, o16.a, dx, o16.b, &zero, same, o16.d, same, o16.d, &h32[0].algo, ws, WS, 0));
+            BL(cublasLtMatmul(lt, o16.op, &one, dw, o16.a, dx, o16.b, &zero, same, o16.d, same, o16.d, &h16[match].algo, ws, WS, 0));
         CK(cudaDeviceSynchronize());
         std::vector<uint16_t> hr(n), hh(n), hs(n);
         std::vector<float> hf(n);
