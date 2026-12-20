@@ -35,7 +35,7 @@ Every arm also sets `WW_PREFIX_TURN_STEPS=1` (production's schedule; the harness
 - **Identity:** the flags are bit-identical by construction and by their brackets
   ([prefill-round2-combo](../../reports/prefill-round2-combo-20261219.md),
   [router-early-fp8-push](../../reports/router-early-fp8-push-20261219.md)). Seeded T = 1 at C3 is not reproducible
-  across timing ([interleave-revival report](https://github.com/theogravity/white-whale/blob/experiment/interleave-revival/benchmarks/reports/interleave-revival-20261219.md)),
+  across timing ([interleave-revival report](../../reports/interleave-revival-20261219.md)),
   so the T = 1 hashes are recorded, not gated.
 - **Reading:** F against the mean of C1 and C2 per seed base. Noise band: the C1 / C2 spread, and two samples per set.
   A cost of the flags shows as F above both C neighbours at both seed bases.

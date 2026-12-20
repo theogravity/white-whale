@@ -10,10 +10,12 @@ a prompt chunk's forward, as vLLM's mixed batches do, without changing any row's
 
 - Branch `experiment/mixed-step` from `main` `5f06f3ba`. CPU-only study: code reading and existing raw data.
 - Plan (the GPU step is a separate baseline question): [mixed-step.md](../../benchmarks/harness/plans/mixed-step.md).
-- Background: the [C3 gap note](multi-session-c3-2026-12-11.md) (prefill overlap ~25 % of the per-client gap, tokens
-  per step ~69 %), the interleave revival (branch `experiment/interleave-revival`, note
-  `docs/notes/interleave-revival-2026-12-19.md` and report `benchmarks/reports/interleave-revival-20261219.md` on that
-  branch: per-client +1.6 % inside noise, aggregate −4.9 %, prefilling TTFT +20 %).
+- Background:
+  - the [C3 gap note](multi-session-c3-2026-12-11.md): prefill overlap ~25 % of the per-client gap, tokens per step
+    ~69 %;
+  - the interleave revival ([note](interleave-revival-2026-12-19.md),
+    [report](../../benchmarks/reports/interleave-revival-20261219.md)): per-client +1.6 % inside noise, aggregate
+    −4.9 %, prefilling TTFT +20 %.
 
 ## 0. Summary
 
@@ -103,8 +105,8 @@ chunk.
 ## 3. Model
 
 Inputs: the three controls of the interleave revival (`white-whale:3b7f12b`, round-2 levers on, planning half H1, C3,
-T = 1, turn steps on; raw data `benchmarks/results/agents/interleave-revival-20261219/run/P-C{1,2,3}` on that
-branch), through `analysis/c3_split.py` and the engine's `prefill` and `step-timing` lines.
+T = 1, turn steps on; raw data `run/P-C{1,2,3}` under `benchmarks/results/agents/interleave-revival-20261219/` on
+branch `experiment/interleave-revival`), through `analysis/c3_split.py` and the engine's `prefill` and `step-timing` lines.
 
 | Input | C1 | C2 | C3 |
 |---|---:|---:|---:|
