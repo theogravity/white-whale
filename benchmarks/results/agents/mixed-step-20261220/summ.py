@@ -5,7 +5,8 @@ Adapted from interleave-revival-20261219/summ.py (branch experiment/interleave-r
 (production prompt-path flags on = C, off = F) on planning C3 T = 1.
 
   summ.py --line OUT LABEL   one log line for a run: per-client mean tok/s, aggregate, counters, session sha
-  summ.py --table OUT        the report tables (identity, the T = 1 bracket per arm, closed loop, guards pointer)
+  summ.py --table OUT        the T = 1 bracket of session.sh (one held boot, P- runs)
+  summ.py --table2 OUT       the T = 1 bracket of session2.sh (one cold boot per arm, R- runs)
 
 Per run (c3_split.py's layout: <label>.jsonl, .engine.log.gz, .metrics-before.json, .metrics-after.json):
   - per-client decode tok/s and the others-prefilling overlap share (analysis/c3_split.py);
@@ -27,6 +28,7 @@ import c3_split  # noqa: E402
 
 PREFILLING_ROWS = 1024
 P_ARMS = ("C1a", "C1b", "Fa", "Fb", "C2a", "C2b")
+R_ARMS = ("C1a", "C1b", "Fa", "Fb", "C2a", "C2b")  # session2.sh: one cold boot per arm (C1, F, C2)
 
 
 def q(xs, f):
@@ -84,15 +86,15 @@ def line(out: Path, label: str) -> str:
             f"wall {fmt(r['wall_s'], 1)} sha {r['sha']}")
 
 
-def table(out: Path) -> str:
-    lines = ["# mixed-step session tables: prefill flags on (C) / off (F), planning C3 T = 1", "",
+def table(out: Path, prefix: str = "P", arms=P_ARMS, title: str = "one held boot") -> str:
+    lines = [f"# mixed-step session tables: prefill flags on (C) / off (F), planning C3 T = 1, {title}", "",
              "| Arm | Seed base | per-client tok/s | aggregate tok/s | output tokens | wall s | others prefilling % | "
              "TTFT prefilling s (n) | TTFT user s | TTFT tool s | sha |",
              "|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|"]
-    for arm in P_ARMS:
-        if not (out / f"P-{arm}.jsonl").exists():
+    for arm in arms:
+        if not (out / f"{prefix}-{arm}.jsonl").exists():
             continue
-        r = run(out, f"P-{arm}")
+        r = run(out, f"{prefix}-{arm}")
         t = r["ttft"]
         seed = 1000 if arm.endswith("a") else 20261210
         lines.append(
@@ -107,6 +109,8 @@ def main(argv: list[str]) -> int:
         print(line(Path(argv[1]), argv[2]))
     elif len(argv) == 2 and argv[0] == "--table":
         print(table(Path(argv[1])))
+    elif len(argv) == 2 and argv[0] == "--table2":
+        print(table(Path(argv[1]), "R", R_ARMS, "one cold boot per arm (fresh regime)"))
     else:
         print(__doc__, file=sys.stderr)
         return 64

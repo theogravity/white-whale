@@ -46,3 +46,15 @@ Every arm also sets `WW_PREFIX_TURN_STEPS=1` (production's schedule; the harness
 - Stop on a new Xid, a fatal engine line or a dead engine (`fault`). The exit trap releases the hold and restores
   production; the last line of the harness output says `production: up`.
 - GPU job lock; exit 75 = another job holds the GPUs, wait 5–10 min and retry.
+
+## 4. Amendment (2026-12-20 13:50 PST, after run Fa): the fresh regime
+
+- **The trap.** A seeded T = 1 run repeats most of an earlier run's text with the same seed base (Fa: 163,051 output
+  tokens against C1a's 163,217). On one held boot the second and third runs of a seed base therefore restore the first
+  run's stored prefixes: Fa computed far fewer prompt rows (7 prefilling requests against C1a's 26; others prefilling
+  2.0 % against 4.4 %). Step P's F and C2 arms are replays; C1 is fresh. cmp-20261220's C3 rows were fresh.
+- **Step P is kept as the replay-regime record:** F against C2 (both replays; not bracketed).
+- **Part 2 (`session2.sh`), the fresh regime:** one held cold boot per arm (fresh private tier), flags at boot and in a
+  flip with `WW_PREFIX_TURN_STEPS=1`, no prime, then seed base 1000 and 20261210 (both fresh on that boot). Order
+  C1, F, C2. ~25 min per arm (boot ~2 min, ~11 min per run), ~75 min.
+- Reading as before: F against both C neighbours per seed base, noise band = the C1 / C2 spread.
