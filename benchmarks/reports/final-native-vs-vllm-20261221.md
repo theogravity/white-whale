@@ -441,3 +441,16 @@ OpenAI endpoint, then the harness needles (as in session cmp-20261220). vLLM's c
   cmp-20261220's V1 / V2 recomputed by the same scripts), the table files, `hashes.txt`, the quality outputs;
 - `runs/`: per matrix run the same files and per context `<run>-<ctx>-prime.jsonl`, `-c1.jsonl` … `-c6.jsonl`;
   `tables-matrix.md`, `matrix.json`, `matrix-summary.txt`, `matrix-hashes.txt` in the session directory.
+
+## Release and roll (2026-12-21)
+
+After the session: records merged to `main` (`afbaa069`, CI green), tagged `v1.5.0` on that commit and released.
+
+| Item | Value |
+|---|---|
+| Engine code | `main` = `white-whale:c346924`: no difference under `src/`, `native/`, `ww-top/`, `plans/`, `build.rs`, `Cargo.*`, `Dockerfile`, `deploy/Dockerfile.source` |
+| Release workflow | run 50868248748, green; GitHub Release "White Whale v1.5.0" with the CHANGELOG section |
+| Published image | `ghcr.io/theogravity/white-whale:1.5.0` = `1.5` = `latest`, digest `sha256:2645e531f452`, revision label `afbaa069` |
+| Production | no roll needed: `white-whale:latest` = `c346924` (the release's engine), container `white-whale` healthy, `WW_PREFIX_OWN_OUTPUT_KV=1` in `/admin/flags`, `/metrics` `own_output.kv` true, Xid 0 |
+| Chat through LiteLLM | two turns on `DeepSeek V4.1 Flash` (a code word, then the same word spelled backwards), both `finish: stop` and correct ([production-after-release-chat.json](../results/agents/session-cmp-20261221/production-after-release-chat.json)) |
+

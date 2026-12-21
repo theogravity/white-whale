@@ -21,9 +21,9 @@ Each row of the table leads with the promoted flag or the change; the lines afte
 
 ## v1.5.0
 
-Decode-KV reuse: `ghcr.io/theogravity/white-whale:1.5.0` (also `1.5`, `latest`). In production on the workstation as
-`white-whale:c346924` since 2026-12-21 (this release's engine code is identical to that image; the commits after it
-change records, docs and deploy defaults only). Outputs at temperature 0 are bit-identical to 1.4.0 except for requests
+Decode-KV reuse: `ghcr.io/theogravity/white-whale:1.5.0` (also `1.5`, `latest`), released 2026-12-21 (tag `v1.5.0`).
+In production on the workstation as `white-whale:c346924` since 2026-12-21 (this release's engine code is identical to
+that image; the commits after it change records, docs and deploy defaults only). Outputs at temperature 0 are bit-identical to 1.4.0 except for requests
 that extend one of the engine's previous answers (below); image input and every API are unchanged.
 
 - **Decode-KV reuse on by default** (`WW_PREFIX_OWN_OUTPUT_KV=1` in the profile and the published compose; engine
