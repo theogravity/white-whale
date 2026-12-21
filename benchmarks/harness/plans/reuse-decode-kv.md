@@ -74,3 +74,11 @@ python3 qsumm.py run ../session-cmp-20261220/cmp > run/quality.md
 | Per speed arm: boot 6, plan1 3, c3a + c3b 18, ud1 5, c1 8, e25 4 | ~45 min × 3 |
 | Q: boot 6, two halves of ~25 min, needles 6 | ~60 min |
 | Total | ~3.4 h |
+
+## 6. Amendment (2026-12-21, after the run)
+
+- T moved to the end with a 25 min timeout: its first two attempts stalled in `Model::open` (the production cold plan
+  pins ~61 GiB, over the build wrapper's 32 GiB test cap). The third used the 336-expert test plan of session
+  router-early-fp8-push and passed.
+- Q2 re-ran the probes run 1 lost to driver bugs (`needles.py` under `python3 -I`; no `EVALDATA`); Q3 added a second
+  chained-GSM8K sample (exemplars from item 1,200).

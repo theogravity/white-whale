@@ -15,6 +15,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
 - **`wq_b` BF16 epilogue: promoted 2026-12-20 as `white-whale:522d84e` ([session prompt-small-levers §9–§10](reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)).** Promoted on the user's decision. Watch item: the decode-phase VRAM floor (one F5 boot 1,242 MiB against the control's 1,550 on GPU 2 with the 2 s sampler; four 250 ms boots: no consistent drop, one F5 boot's GPU 1 C6 floor 1,440 MiB, 6 MiB above 1.4 GiB); re-check it in the next decode session. Also open: the 60k fixture's first timed prompt (seed 602041) is bimodal across boots (3.79 or 4.07–4.21 s), which blurs every 60k bracket; the prime's coding pass dips below 1.4 GiB free on GPU 2 with and without the flag. The Engram early issue (`WW_ENGRAM_EARLY`, merged, off) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
+- **Decode-KV reuse (`WW_PREFIX_OWN_OUTPUT_KV=1`): promotion candidate, not merged, the user decides (added 2026-12-20, [note](../docs/notes/reuse-decode-kv-2026-12-20.md), [session reuse-decode-kv](reports/reuse-decode-kv-20261220.md)).** Branch `experiment/reuse-decode-kv` (own-output option (a) + the review-H1 fix, image `white-whale:c346924`): planning C3 T = 1 aggregate +15.8 / +10.3 % over the controls' mean, later requests 211 / 217 rows instead of 1,665–2,902, quality equal (chained GSM8K 392 vs 394 of 400, flips 3:1 on 4; everything else equal or bit-identical). A new output class. Before a promotion: real clients' re-send (Claude Code, omp; review G-b1); optional own-vs-derived same-block fix (≤ 63 rows).
 - **Turn rows: a smaller start gap for turn clips: shown, not merged (added 2026-12-20, [note](../docs/notes/turn-rows-2026-12-20.md), [session turn-rows](reports/turn-rows-20261220.md)).** Planning C3 requests compute 2.1–3.8k prompt rows against vLLM's 0.92–0.97k: the previous response re-sent by the client (55–60 % of later requests' rows; decode KV is not cold-exact, so nothing restores it), grid crossings (20–25 %; exact only with clips in every chunk), turn clips the 1,024-row gap rejects (7–16 %). `WW_PREFIX_TURN_MIN_GAP=256` + `WW_PREFIX_TURN_END_GAP=1024` (new, branch `experiment/turn-rows`, image `white-whale:20e42c1`): rows per later request p50 −53 / −56 %, same-chunk follow-up TTFT −20 / −21 %, restored = cold 3 / 3; aggregate and per-client inside the text noise. Before a promotion: the cold multi-turn cost (up to 47 clip steps per cold prompt at 256, 11 at 1,024): six-client cold prime with turn steps on and a cold long tool loop, 256 against 512 and 1,024.
 - **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
 - **Deferred store-point decoder passes: promoted 2026-12-20 as `white-whale:5f06f3b` ([session request-fixed-cost §8–§9](reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)); left: the six-client prime and C6 guards (the lever never applies with two prompts; expected flat, not run) and the 60k remainder below.** Original item: `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
@@ -136,7 +137,8 @@ Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). No
   - Also open: G-b3 disk writes +46 % from end-clip stores at six sessions (session P: +46 % again, 8.6 → 12.6 GB; session R: 8.70 → 12.68 GB); now in production.
   - **(a) `WW_PREFIX_OWN_OUTPUT_KV` not run:** blocked by review H1 (derived chains never re-enter the exact domain:
     a miss after k derived turns recomputes all k); fix (exact idle replay of the derived span, or a chain cap) and
-    gate G-a1 first.
+    gate G-a1 first. **2026-12-20: H1 fixed (derived-domain fallback restore) and measured in
+    [session reuse-decode-kv](reports/reuse-decode-kv-20261220.md): promotion candidate.**
 - **`/metrics` poller cost:** measured in session D: a 10 Hz poller costs nothing measurable (25k C6 +0.3 %, C1 404k +0.1 %); `WW_METRICS_GPU` stays on (its `=0` arm needs a boot: not run) ([session D](reports/session-d-20261210.md#2-metrics-poller-cost)).
 - **Pinned-memory sampling for the async prefix-store slots:** not sampled in r82 ([r82](reports/r82-prefill-kernels-20261208.md)).
 - **GPU clock locking:** untested on the current engine, needs sudo (R4-2 in [round 4](../docs/notes/vllm-gap-round4-2026-12-06.md)).
@@ -2500,6 +2502,33 @@ Xid 0 → 0; production restored and healthy.
   multi-turn prompt cost.
 
 [Report](reports/turn-rows-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/turn-rows/benchmarks/results/agents/turn-rows-20261220/) · [Plan](harness/plans/turn-rows.md) · [Note](../docs/notes/turn-rows-2026-12-20.md)
+
+**Session reuse-decode-kv: reusing the KV decode wrote for the engine's previous answer (2026-12-20 22:27 – 2026-12-21 01:19 PST).**
+Branch `experiment/reuse-decode-kv` from `main` `ef085b4e`; image `white-whale:c346924`; CPU cap 225 W, stock GPU
+clocks; Xid 0 → 0; production restored and healthy.
+
+- **Code:** the existing own-output option (a) (`WW_PREFIX_OWN_OUTPUT_KV`, runtime, default off) with review H1 fixed
+  (a prompt that misses every own-output image restores the furthest derived-domain point above its exact restore),
+  derived stores only above the first decode-written row, L2 fixed, counters `kv_reused_decode_rows`,
+  `kv_derived_restores`; harness identity pin `WW_PREFIX_OWN_OUTPUT_KV=0`. No new flag name.
+- **Bracket** (planning C3 T = 1, one cold boot per arm, production's schedule; X = + the flag):
+
+  | X against the C mean | Seed 1000 | Seed 20261210 |
+  |---|---:|---:|
+  | Aggregate tok/s | +15.8 % | +10.3 % |
+  | Per-client tok/s | −3.4 % | +9.9 % |
+  | Others prefilling | 5.7 → 2.1 % | 4.8 → 1.9 % |
+  | TTFT of later requests (mean) | −56 % | −64 % |
+
+- **Guards flat:** closed loop (wall 208.6 against 212.6 / 207.1 s), C1 planning decode (180.8 against 181.3 / 185.4),
+  25.6k edits (798.5 against 812.8 / 829.9, one wave, hashes equal), VRAM floor.
+- **Identity:** plan1 `621a01bf3ed2` on every boot; GPU test `cuda_e2e_reuse_decode_kv` passes; 364 probe items and the
+  400k needles bit-identical with the flag on.
+- **Quality:** chained GSM8K 392 against 394 of 400 (two samples, flips 3:1 on 4), own_recall 80 / 80 both, own-turn
+  needles 3 / 5 both, app transcripts equal (0 bad tool arguments, 15 / 20 `.py` files parse).
+- **Verdict:** promotion candidate (a new output class); not merged, not rolled.
+
+[Report](reports/reuse-decode-kv-20261220.md) · [Raw](results/agents/reuse-decode-kv-20261220/) · [Plan](harness/plans/reuse-decode-kv.md) · [Note](../docs/notes/reuse-decode-kv-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

@@ -1,8 +1,11 @@
-<!-- status: open
-conclusion: Design 2026-12-20 (branch experiment/reuse-decode-kv): decode-KV reuse already exists as WW_PREFIX_OWN_OUTPUT_KV (own-output option (a), built 2026-12-11, never run on a GPU: review H1 blocked it). This branch fixes H1 (a prompt that misses every own-output snapshot restores the furthest derived-domain point above its exact restore, so a broken chain costs one turn), stores derived points only above the state's first decode-written row (a prompt without generated tokens never restores one), fixes L2, adds kv_reused_decode_rows / kv_derived_restores counters and the harness identity pin WW_PREFIX_OWN_OUTPUT_KV=0. No new flag: a second name would duplicate the same lever. GPU bracket and quality gate: pending.
-link: ../../benchmarks/harness/plans/reuse-decode-kv.md
+<!-- status: measured
+conclusion: Measured 2026-12-20 (session reuse-decode-kv, white-whale:c346924, not merged): decode-KV reuse (WW_PREFIX_OWN_OUTPUT_KV=1, the existing own-output option (a), with this branch's review-H1 fix) on production's schedule raised planning C3 T = 1 aggregate +15.8 / +10.3 % over the mean of two controls (above both controls at both seeds and above every control of session turn-rows); later requests computed 211 / 217 rows instead of 1,665-2,902, others prefilling 5.7 / 4.8 -> 2.1 / 1.9 %, later-request TTFT -56 / -64 %; per-client -3.4 / +9.9 % (inside the spread). Guards flat (closed loop, C1 planning decode, 25.6k edits -1.8 % on one wave, hashes equal). Quality: GSM8K / HumanEval 364 items equal ON vs OFF, 400k needles equal to the reference, chained GSM8K 394 vs 392 of 400 (flips 3:1 on 4), own_recall 80/80 both, own-turn needles equal, app transcripts equal. GPU test cuda_e2e_reuse_decode_kv passes (restored state = decode-written state byte for byte; non-extending request bit-identical). Promotion candidate: a new output class, the user decides. Design: no new flag (WW_REUSE_DECODE_KV would duplicate the lever); H1 fix = derived-domain fallback restore; derived stores only above the first decode-written row; L2 fixed; counters kv_reused_decode_rows, kv_derived_restores; harness pin WW_PREFIX_OWN_OUTPUT_KV=0.
+link: ../../benchmarks/reports/reuse-decode-kv-20261220.md
 -->
 # Decode-KV reuse for the engine's own previous answer (2026-12-20)
+
+> **GPU step (2026-12-20, [session report](../../benchmarks/reports/reuse-decode-kv-20261220.md)):** promotion
+> candidate; C3 aggregate +15.8 / +10.3 %, quality equal. Results: [§7](#7-results-2026-12-20).
 
 Design record for whoever decides whether White Whale reuses the KV its decode wrote, as vLLM's prefix cache does.
 Branch `experiment/reuse-decode-kv` from `main` `ef085b4e`; plan: [reuse-decode-kv](../../benchmarks/harness/plans/reuse-decode-kv.md).
@@ -115,3 +118,25 @@ The client's next prompt re-sends the conversation; the engine reuses only a tok
 
 - Review M5 (images share the RAM LRU with ~90 MB planning snapshots) is not fixed: the H1 fix bounds a miss to one
   turn, and the session measures the hit rate (`kv_restores` per later request) before any pinning work.
+
+## 7. Results (2026-12-20)
+
+[Session reuse-decode-kv](../../benchmarks/reports/reuse-decode-kv-20261220.md), `white-whale:c346924`, one cold boot per
+arm, planning C3 T = 1, X = production's schedule + `WW_PREFIX_OWN_OUTPUT_KV=1`:
+
+| X against the mean of C1 and C2 | Seed 1000 | Seed 20261210 |
+|---|---:|---:|
+| Aggregate tok/s | +15.8 % | +10.3 % |
+| Per-client tok/s | −3.4 % | +9.9 % |
+| Others prefilling | 5.7 → 2.1 % | 4.8 → 1.9 % |
+| Rows / later request, p50 | 687 → 29 | 695 → 18 |
+| TTFT of later requests (mean) | −56 % | −64 % |
+
+- The aggregate gain is above both controls at both seeds (by 13.0 % / 7.3 % over the higher one) and above every
+  control of session turn-rows on the same fixture; the per-client rate stays inside its spread.
+- Guards flat: closed-loop wall, C1 planning decode, 25.6k edits (−1.8 % on one wave, hashes equal), VRAM floor.
+- Quality: equal within the item spread on every probe (report, "Quality"); the non-extending checks are
+  bit-identical.
+- M5 did not show (`kv_parent_missing` 0). Follow-up: an own-output image in the same block as a derived point loses
+  to it (≤ 63 rows).
+- Verdict: promotion candidate; a new output class, so the promotion is the user's decision.

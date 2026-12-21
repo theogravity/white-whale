@@ -1,0 +1,15 @@
+2026-12-21T00:58:04-08:00 session.sh 712409: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 666979 (bash), pid 698654 (timeout), pid 698655 (bash), pid 698745 (python3)
+2026-12-21T01:03:04-08:00 session.sh 752613: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 743589 (bash), pid 752533 (sleep)
+2026-12-21T01:08:04-08:00 session.sh 794318: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 743589 (bash), pid 774467 (timeout), pid 774468 (bash), pid 774582 (python3)
+2026-12-21T01:13:04-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run3/production-stopped
+2026-12-21T01:17:57-08:00 session.sh 832274: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-21T01:17:57-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-21T01:19:19-08:00 session.sh 832274: restore outcome: production running
+2026-12-21T01:19:19-08:00 session.sh 832274: post-check production: up

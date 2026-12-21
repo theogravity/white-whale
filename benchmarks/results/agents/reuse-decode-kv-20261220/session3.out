@@ -1,2 +1,18 @@
 session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 666979 (bash), pid 698654 (timeout), pid 698655 (bash), pid 698745 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
 2026-12-21T00:58:04-08:00 GPU busy, retry in 300 s
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 743589 (bash), pid 752533 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-21T01:03:04-08:00 GPU busy, retry in 300 s
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 664925 (bash), pid 743589 (bash), pid 774467 (timeout), pid 774468 (bash), pid 774582 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-21T01:08:04-08:00 GPU busy, retry in 300 s
+2026-12-21T01:13:14-08:00 session start: image white-whale:c346924 xid 0 power_cap 225000000 steps [Q3]
+2026-12-21T01:13:14-08:00 boot Q3 (held cold boot, fresh tier)
+2026-12-21T01:14:54-08:00 Q3 holding
+2026-12-21T01:16:12-08:00 chain2-ON rc=0 s=77 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 887} 
+2026-12-21T01:16:12-08:00 q3ON own_output: {'kv': True, 'kv_stores': 200, 'kv_restores': 148, 'kv_restore_rows_saved': 136534, 'kv_reused_decode_rows': 19424, 'kv_prefer_exact': 2, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+2026-12-21T01:17:40-08:00 chain2-OFF rc=0 s=87 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 888} 
+2026-12-21T01:17:40-08:00 q3OFF own_output: {'kv': False, 'kv_stores': 200, 'kv_restores': 148, 'kv_restore_rows_saved': 136534, 'kv_reused_decode_rows': 19424, 'kv_prefer_exact': 2, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+2026-12-21T01:17:40-08:00 Q3 tier: 2286828144 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run3/W-Q3-20261221T011314/prefix-scratch
+2026-12-21T01:17:57-08:00 warm_bracket exit rc=0
+2026-12-21T01:17:57-08:00 session end xid 0
+production: up
+2026-12-21T01:19:19-08:00 session.sh rc=0

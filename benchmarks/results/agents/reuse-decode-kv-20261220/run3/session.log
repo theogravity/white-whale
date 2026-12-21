@@ -1,0 +1,13 @@
+2026-12-21T01:13:14-08:00 session start: image white-whale:c346924 xid 0 power_cap 225000000 steps [Q3]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-21T01:13:14-08:00 boot Q3 (held cold boot, fresh tier)
+2026-12-21T01:14:54-08:00 Q3 holding
+2026-12-21T01:16:12-08:00 chain2-ON rc=0 s=77 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 887} 
+2026-12-21T01:16:12-08:00 q3ON own_output: {'kv': True, 'kv_stores': 200, 'kv_restores': 148, 'kv_restore_rows_saved': 136534, 'kv_reused_decode_rows': 19424, 'kv_prefer_exact': 2, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+2026-12-21T01:17:40-08:00 chain2-OFF rc=0 s=87 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 888} 
+2026-12-21T01:17:40-08:00 q3OFF own_output: {'kv': False, 'kv_stores': 200, 'kv_restores': 148, 'kv_restore_rows_saved': 136534, 'kv_reused_decode_rows': 19424, 'kv_prefer_exact': 2, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+2026-12-21T01:17:40-08:00 Q3 tier: 2286828144 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run3/W-Q3-20261221T011314/prefix-scratch
+2026-12-21T01:17:57-08:00 warm_bracket exit rc=0
+2026-12-21T01:17:57-08:00 session end xid 0
