@@ -1,0 +1,26 @@
+
+╭─────────────────────────── Paired A/B Comparison ────────────────────────────╮
+│ Paired per-item comparison over 200 shared items.                            │
+│ baseline:  DeepSeek V4.1 Flash @ http://127.0.0.1:8001                       │
+│ (2026-12-21T15:07:08.736866)                                                 │
+│ candidate: DeepSeek V4.1 Flash @ http://127.0.0.1:8001                       │
+│ (2026-12-21T14:47:39.422407)                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Accuracy                                                       
+╭───────────────────────┬──────────────────┬──────────────────╮
+│ metric                │         baseline │        candidate │
+├───────────────────────┼──────────────────┼──────────────────┤
+│ accuracy              │ 95.50% (191/200) │ 96.00% (192/200) │
+│ Wilson 95% CI         │  91.67% – 97.61% │  92.31% – 97.96% │
+│ completion tokens avg │              243 │              212 │
+│ completion tokens p90 │              392 │              384 │
+│ hit max_tokens        │                0 │                0 │
+│ unparseable (format)  │                0 │                0 │
+╰───────────────────────┴──────────────────┴──────────────────╯
+╭────────────────────────────────── Verdict ───────────────────────────────────╮
+│ Δ accuracy: +0.50 pp — not significant at α=0.05 (exact McNemar p=1)         │
+│ flips: 0 items correct only in baseline, 1 only in candidate                 │
+│ completion-token inflation (candidate vs baseline mean): -12.5%              │
+│ Tip: run the same profile twice against the same server first; that          │
+│ self-flip rate is the noise floor a real degradation must exceed.            │
+╰──────────────────────────────────────────────────────────────────────────────╯
