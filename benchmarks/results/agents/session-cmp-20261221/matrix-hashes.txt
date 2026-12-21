@@ -1,0 +1,2 @@
+M1: 345 / 345 rows equal to decode-matrix N1
+M2: 345 / 345 rows equal to decode-matrix N1

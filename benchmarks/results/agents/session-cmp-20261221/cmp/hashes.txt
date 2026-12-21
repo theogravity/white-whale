@@ -1,0 +1,14 @@
+N1 runs.jsonl: 23 / 23 hash fields equal to cmp-20261220 N1; differ: none
+  app code-t0: DIFFER ({'threejs-configurator@0': '68c605f84ab5', 'fastapi-todo@0': '7e5589bd229a', 'rust-cli@0': | ref {'threejs-configurator@0': '229ae4c8ac3e', 'fastapi-todo@0':)
+  app code-t1-s20261210: DIFFER ({'threejs-configurator@0': 'dedeeecb4b7a', 'fastapi-todo@0': '96551d70af88', 'rust-cli@0': | ref {'threejs-configurator@0': '06729be0a055', 'fastapi-todo@0':)
+  app plan-c3-t1-s1000: DIFFER ({'plan-fastapi-review@1': '29e150103939', 'plan-rust-async@2': '129b44062697', 'plan-confi | ref {'plan-rust-async@2': '2464aab0a72b', 'plan-configurator-sta)
+  app plan-t0: DIFFER ({'plan-configurator-state@0': '6c65bc4b06d9', 'plan-fastapi-review@0': '50a57516d786', 'pl | ref {'plan-configurator-state@0': 'c2869ef76571', 'plan-fastapi-)
+  app plan-t1-s1000: DIFFER ({'plan-configurator-state@0': 'bc4209322f3b', 'plan-fastapi-review@0': '12d18677610f', 'pl | ref {'plan-configurator-state@0': '21bf7d42c1cc', 'plan-fastapi-)
+  app plan-t1-s20261210: DIFFER ({'plan-configurator-state@0': '01dca63870d0', 'plan-fastapi-review@0': 'c0d1daa4df76', 'pl | ref {'plan-configurator-state@0': '0f77f3044c45', 'plan-fastapi-)
+N2 runs.jsonl: 23 / 23 hash fields equal to cmp-20261220 N1; differ: none
+  app code-t0: DIFFER ({'threejs-configurator@0': '68c605f84ab5', 'fastapi-todo@0': '7e5589bd229a', 'rust-cli@0': | ref {'threejs-configurator@0': '229ae4c8ac3e', 'fastapi-todo@0':)
+  app code-t1-s20261210: DIFFER ({'threejs-configurator@0': 'dedeeecb4b7a', 'fastapi-todo@0': '96551d70af88', 'rust-cli@0': | ref {'threejs-configurator@0': '06729be0a055', 'fastapi-todo@0':)
+  app plan-c3-t1-s1000: DIFFER ({'plan-fastapi-review@1': '29e150103939', 'plan-rust-async@2': '129b44062697', 'plan-confi | ref {'plan-rust-async@2': '2464aab0a72b', 'plan-configurator-sta)
+  app plan-t0: DIFFER ({'plan-configurator-state@0': '6c65bc4b06d9', 'plan-fastapi-review@0': '50a57516d786', 'pl | ref {'plan-configurator-state@0': 'c2869ef76571', 'plan-fastapi-)
+  app plan-t1-s1000: DIFFER ({'plan-configurator-state@0': 'bc4209322f3b', 'plan-fastapi-review@0': '895234bf69b3', 'pl | ref {'plan-configurator-state@0': '21bf7d42c1cc', 'plan-fastapi-)
+  app plan-t1-s20261210: DIFFER ({'plan-configurator-state@0': '01dca63870d0', 'plan-fastapi-review@0': '7ab42f1d57c8', 'pl | ref {'plan-configurator-state@0': '0f77f3044c45', 'plan-fastapi-)
