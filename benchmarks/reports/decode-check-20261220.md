@@ -161,3 +161,9 @@ Last client's first token of the six-client cold wave: ~25k 11.4 s (N) against 1
 tok/s at ~400k C1 (410.5 with the 12-16 context order), the same as `522d84e` here, so the ~3 % is not an engine
 change. N2's dip at ~400k C3–C6 came with the Engram shards' page cache partly evicted (61.6 % resident at the end of
 its ~400k call against N1's 99.1 %), not with a smaller expert cache. Details and the host differences: that report.
+
+## Addendum (2026-12-21 01:15 PST): clean-host re-run
+
+With the USB disk write finished, two fresh `522d84e` boots match the 12-16 matrix in every cell (−0.5 to +0.8 %;
+~400k C1 423.5 against 423.7 tok/s): [decode-400k-bisect addendum](decode-400k-bisect-20261220.md#addendum-2026-12-21-0052--0112-pst-the-decode-check-on-a-clean-host).
+The ~400k deficit above was the host's IO load, not an engine change.

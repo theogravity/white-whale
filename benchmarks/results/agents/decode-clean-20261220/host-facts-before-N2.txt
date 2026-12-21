@@ -1,0 +1,67 @@
+# 2026-12-21T01:01:57-08:00
+kernel=7.0.0-48-generic
+driver=615.71.09
+uptime= 01:01:57 up 2 days, 13:06,  1 user,  load average: 1.68, 2.02, 2.60
+boot=2026-12-18 11:55:15
+governor=     48 powersave 
+epp=     48 balance_performance 
+boost=1 amd_pstate=active
+cpu_mhz_mean=3356
+thp=always [madvise] never defrag=always defer defer+madvise [madvise] never
+vmstat: nr_dirty 446 nr_writeback 0 pgmajfault 390573173 
+engram_resident_bytes=110910341120 of 110910335536
+--- free -g
+               total        used        free      shared  buff/cache   available
+Mem:             246          12         109           0         127         234
+Swap:             39           7          32
+--- meminfo
+MemFree:        115084044 kB
+Cached:         131015012 kB
+Mlocked:              64 kB
+SwapTotal:      41943032 kB
+SwapFree:       33688812 kB
+Dirty:              1784 kB
+Writeback:             0 kB
+Shmem:            998044 kB
+WritebackTmp:          0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+HugePages_Total:       0
+--- buddyinfo (Normal zones)
+Node 0, zone   Normal 500867 467777 275474 170472  89900  56429  34122  26165  19232  13463   3838 
+--- pressure
+cpu: some avg10=0.41 avg60=0.10 avg300=0.02 total=714037250 full avg10=0.00 avg60=0.00 avg300=0.00 total=0 
+io: some avg10=0.00 avg60=0.06 avg300=1.18 total=13465905390 full avg10=0.00 avg60=0.04 avg300=1.11 total=12726455116 
+memory: some avg10=0.00 avg60=0.00 avg300=0.23 total=2223957488 full avg10=0.00 avg60=0.00 avg300=0.23 total=2222421750 
+--- loadavg 1.68 2.02 2.60 2/4546 743557
+--- top CPU processes
+    PID %CPU     ELAPSED COMMAND
+  16011  9.8  2-13:06:15 gnome-shell
+  13762  2.7  1-06:12:45 claude-desktop
+    320  2.2  2-13:06:41 kcompactd0
+3348348  1.9  1-07:15:43 claude
+ 878321  1.2  2-11:43:55 litellm
+  13476  0.9  1-06:12:45 claude-desktop
+ 699243  0.8       05:17 kworker/u196:1-flush-259:5
+--- dd / block writers
+--- block devices
+NAME      SIZE TRAN MODEL
+nvme3n1   1.8T nvme Samsung SSD 9100 PRO 2TB                
+nvme1n1   1.8T nvme Samsung SSD 9100 PRO 2TB                
+nvme2n1   1.7T nvme Samsung SSD 983 DCT 1.92TB              
+nvme0n1   1.8T nvme CT2000T700SSD3                          
+--- docker
+hmn-fleet-test-pg postgres:16-alpine Up 45 hours
+hmn-test-postgres postgres:16-alpine Up 2 days
+litellm_proxy ds4-litellm-context:1.109.0 Up 2 days
+elephant-1 57effefde3f8 Up 2 days (healthy)
+litellm_db postgres:16-alpine Up 2 days (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 2 days
+searxng-core searxng/searxng:latest Up 2 days
+hmn-caddy caddy:2-alpine Up 2 days
+hmn-pgadmin dpage/pgadmin4 Up 2 days
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 2 days
+hmn-redis 6ab0b6e73817 Up 2 days (healthy)
+hmn-postgres e013e867e712 Up 2 days (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 2 days

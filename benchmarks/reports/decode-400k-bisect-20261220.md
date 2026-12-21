@@ -111,3 +111,51 @@ Aggregate decode tok/s. 12-16 = the matrix's N1 / N2 mean (`413f851`); O1, N1, N
 - Harness: record Dirty, block-device write rates and major faults with the host settings, and flag a session that
   starts with a bulk writer running; compare decode only between sessions with equal host state.
 - Do not re-baseline BENCHMARKS.md decode rows from today's runs.
+
+## Addendum (2026-12-21 00:52 – 01:12 PST): the decode check on a clean host
+
+The USB disk write ended before 22:30 PST. [Session decode-clean](../harness/plans/decode-clean-20261220.md) re-ran the
+check's N1 / N2 (two fresh boots of `white-whale:522d84e`, production's settings, the check's fixture) with the host
+facts recorded before every boot. Raw data and tables:
+[results/agents/decode-clean-20261220/](../results/agents/decode-clean-20261220/)
+([`tables.md`](../results/agents/decode-clean-20261220/tables.md)).
+
+**Verdict: production decode equals the 2026-12-16 matrix in every cell; the ~3 % was the host's IO load.**
+
+| Item | N1 | N2 |
+|---|---|---|
+| Before the boot: nr_dirty / writeback (pages) | 284 / 0 | 446 / 0 |
+| Before the boot: IO pressure `some` avg10 / avg60 | 0.00 / 0.58 % | 0.00 / 0.06 % |
+| Before the boot: Engram page cache | 110.67 of 110.91 GB | 110.91 of 110.91 GB |
+| ~400k waves: IO pressure, Dirty, Engram lowest | 0.0–1.0 %, 0.0–7.6 GiB, 103.3 GiB | 0.0–0.9 %, 0.0–8.0 GiB, 103.3 GiB |
+| ~400k waves: major faults (C1–C6) | 33 | 16 |
+| Xid, faults, hangs, request errors | 0 | 0 |
+
+Aggregate decode tok/s against the 12-16 matrix (`413f851`, N1 / N2 mean):
+
+| Context | C | 12-16 mean | 12-21 N1 / N2 | 12-21 mean | Δ % |
+|---|---:|---:|---:|---:|---:|
+| ~25k | 1 | 449.6 | 448.9 / 448.6 | 448.8 | −0.2 % |
+| ~25k | 2 | 617.9 | 614.2 / 615.7 | 614.9 | −0.5 % |
+| ~25k | 3 | 728.6 | 735.1 / 734.1 | 734.6 | +0.8 % |
+| ~25k | 4 | 815.0 | 817.7 / 817.1 | 817.4 | +0.3 % |
+| ~25k | 5 | 873.8 | 878.7 / 878.9 | 878.8 | +0.6 % |
+| ~25k | 6 | 863.2 | 870.5 / 864.8 | 867.7 | +0.5 % |
+| ~400k | 1 | 423.7 | 423.3 / 423.8 | 423.5 | −0.0 % |
+| ~400k | 2 | 495.7 | 494.8 / 494.6 | 494.7 | −0.2 % |
+| ~400k | 3 | 594.0 | 593.1 / 594.4 | 593.7 | −0.0 % |
+| ~400k | 4 | 663.2 | 663.0 / 663.4 | 663.2 | +0.0 % |
+| ~400k | 5 | 688.7 | 687.3 / 688.1 | 687.7 | −0.1 % |
+| ~400k | 6 | 681.6 | 686.4 / 687.2 | 686.8 | +0.8 % |
+
+- Every cell within −0.5 to +0.8 % of 12-16 (the matrix's run-to-run spread is up to 2.3 %); N1 / N2 spread ≤ 0.7 %.
+  Per-client and slowest-client tables are in `tables.md` (−1.4 to +0.9 %).
+- Hashes: every row equals the 12-16 runs and the check's.
+- Expert cache: ~400k-call misses 26,904 / 26,687, capacity 12,902 (the check's flags-on N1 / N2: 26,888 / 26,918).
+- Decode-phase free-VRAM floor (250 ms): ~400k 1,046 MiB (GPU 1) / 1,296 MiB (GPU 2), ~25k 1,318 / 1,358 MiB: still
+  below 1.4 GiB at C3–C6, as in the check; that watch item stays open.
+- The `413f851` boot was not needed (the order set by the coordinator: only if ~400k stayed below the band).
+- BENCHMARKS.md's decode table (12-16) stays representative; not changed.
+- Production (`white-whale:latest` = `522d84e`) restored by the harness at 01:12, health 200.
+- Lesson for decode sessions: check nr_dirty and IO pressure before the first boot; a bulk writer costs 3 % at ~400k
+  C1 even with the Engram cache resident, and up to 8 % when it collapses.
