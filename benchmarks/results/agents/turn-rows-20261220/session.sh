@@ -44,9 +44,13 @@ fault() {   # fault LABEL SINCE: stop on a new Xid, a fatal line or a dead engin
     docker ps -q -f "name=^$SERVICE\$" | grep -q . || { log "$1: engine gone: stop"; exit 8; }
     return 0
 }
-flip() {    # flip 'NAME:FLAG=VAL,...'
-    python3 -I "$REPO/benchmarks/harness/warm_bracket.py" flip "$1" > "$OUT/flip-${1%%:*}.json" 2>&1 \
-        || { log "flip $1 failed: $(tail -2 "$OUT/flip-${1%%:*}.json")"; exit 6; }
+flip() {    # flip 'NAME:FLAG=VAL,...' (idle-only flags: retried while an idle replay still runs)
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        python3 -I "$REPO/benchmarks/harness/warm_bracket.py" flip "$1" > "$OUT/flip-${1%%:*}.json" 2>&1 && return 0
+        sleep 15
+    done
+    log "flip $1 failed: $(tail -2 "$OUT/flip-${1%%:*}.json")"; exit 6
 }
 run() {     # run LABEL TIMED(0|1) CLIENTS APP_BUILD_ARGS...: one client run in c3_split.py's layout
     local label=$1 timed=$2 clients=$3; shift 3

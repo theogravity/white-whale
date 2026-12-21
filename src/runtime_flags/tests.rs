@@ -285,7 +285,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_THINK_STYLE", &["none", "terse"]),
         ("WW_TOKENIZER", &["hf", "fast", "parallel"]),
         ("WW_PREFIX_TURN_MIN_GAP", &["128", "1024", "4097", "16384"]),
-        ("WW_PREFIX_TURN_END_GAP", &["128", "1024", "16384"]),
+        ("WW_PREFIX_TURN_END_GAP", &["128", "1024", "4097", "16384"]),
         ("WW_CONFIDENCE_POLICY", &["none", "cap:5", "fixed:0.4+survival:0.2/fixed:0.5+survival:0.2"]),
         ("WW_CONFIDENCE_POLICY_SOLO", &["none", "cap:3", "fixed:0.4+survival:0.2"]),
         ("WW_IDLE_TOOL_PREFILL_MAX_TOKENS", &["0", "1", "4096", "4097", "524288"]),

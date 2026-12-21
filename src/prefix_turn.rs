@@ -450,7 +450,7 @@ mod tests {
     fn small_start_gap_keeps_every_previous_last_prefix() {
         let chunk = 12288;
         let mut ids: Vec<u32> = (0..40_000u32).map(|i| 1000 + i % 5000).collect();
-        ids[39_999] = A;
+        ids[39_998] = A; // the generation prompt: `<｜Assistant｜><think>`
         let mut lps = Vec::new();
         for _ in 0..6 {
             lps.push((ids.len() - 1) / 64 * 64);
