@@ -1,0 +1,5 @@
+start 2026-12-20T17:35:33-08:00 image=white-whale:522d84e image_id=sha256:cb4c9d5a01b2ef199afe1438ceecb6b78bb3711fd3d5df15ed7d13e26b29e309 prime=cold prefix_dir=/home/theo/src/ww-small/benchmarks/results/agents/prompt-small-levers-20261220/bracket-decode/DC2/prefix-scratch (0 files, 0 bytes)
+phases=c6,c1 session_env=WW_STEP_TIMING=1 WW_MOE_STATS=0 WW_THINK_STYLE=none WW_FAULT_EXIT_SECONDS=0 WW_PROMPT_SYNC_DIET=1 WW_PROMPT_FUSE_CHAIN=1 WW_ROUTE_READ_SM=1 WW_HOT_BEFORE_COLD=1 WW_X_PUSH_EARLY=2 WW_DEFER_CHECKPOINT_DECODER=1 WW_Q_EPILOGUE_BF16=0 WW_ENGRAM_EARLY=0 wt=/home/theo/src/ww-small prod_up=0 xid_before=0
+boot_start 2026-12-20T17:35:33-08:00
+serving 2026-12-20T17:37:02-08:00 boot_s=89
+xid_after=0 cores=0 rc=0 end 2026-12-20T17:43:44-08:00
