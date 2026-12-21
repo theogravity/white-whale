@@ -1,0 +1,3 @@
+C1 prime wall 159.47 s first/last first token 157.43 / 158.48 s hash 0cbc27965732 (shared_prefix) | edits wave0 first token first/last 2.32 / 2.32 s, whole-wave 669.9 tok/s hash 13372894541a | multiturn 97471 tokens TTFT 7.233 s sha df34ffe8322b
+X prime wall 159.70 s first/last first token 157.84 / 158.71 s hash 0cbc27965732 (shared_prefix) | edits wave0 first token first/last 2.27 / 2.27 s, whole-wave 686.9 tok/s hash 13372894541a | multiturn 97471 tokens TTFT 8.192 s sha 1839bbe51694
+C2 prime wall 160.69 s first/last first token 159.46 / 159.65 s hash 0cbc27965732 (shared_prefix) | edits wave0 first token first/last 2.31 / 2.31 s, whole-wave 679.2 tok/s hash 13372894541a | multiturn 97471 tokens TTFT 7.246 s sha df34ffe8322b

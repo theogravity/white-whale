@@ -1,0 +1,32 @@
+2026-12-20T20:12:56-08:00 guard start pid 2192753 image white-whale:20e42c1 xid 0 cpu_cap_uW 225000000 arms [C1 X C2]
+2026-12-20T20:12:56-08:00 begin C1 env=[WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 ]
+2026-12-20T20:17:48-08:00 C1 prime rc=0 wall_s=160.378949885
+2026-12-20T20:18:01-08:00 C1 edits rc=0
+{"prompt": 97471, "restored": 0, "ttft_s": 7.2334, "output_tokens": 128, "sha256": "df34ffe8322b2017e1e9fa3027ed13678053d15ddba2fe0d96b7e69d3e801abe"}
+2026-12-20T20:18:10-08:00 C1 multiturn rc=0
+prefill tokens=25625 reused=25600 seconds=2.267
+prefill tokens=25625 reused=25600 seconds=2.311
+prefix turn clips=6 prompt=97471 from=0
+prefill tokens=97471 reused=0 seconds=7.224
+2026-12-20T20:18:19-08:00 end C1 fatal=0 xid_after=0
+2026-12-20T20:18:19-08:00 begin X env=[WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 WW_PREFIX_TURN_MIN_GAP=256 WW_PREFIX_TURN_END_GAP=1024]
+2026-12-20T20:22:35-08:00 X prime rc=0 wall_s=160.297057621
+2026-12-20T20:22:48-08:00 X edits rc=0
+{"prompt": 97471, "restored": 0, "ttft_s": 8.1922, "output_tokens": 128, "sha256": "1839bbe5169488cee7241063dd0a042c6bfc3aae7091192e6f0f9e6a7be4b920"}
+2026-12-20T20:22:58-08:00 X multiturn rc=0
+prefill tokens=25625 reused=25600 seconds=2.259
+prefix turn clips=12 prompt=97471 from=0
+prefill tokens=97471 reused=0 seconds=8.183
+prefix turn clips=2 prompt=97602 from=96576 idle
+2026-12-20T20:23:06-08:00 end X fatal=0 xid_after=0
+2026-12-20T20:23:07-08:00 begin C2 env=[WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 ]
+2026-12-20T20:27:17-08:00 C2 prime rc=0 wall_s=161.290347970
+2026-12-20T20:27:31-08:00 C2 edits rc=0
+{"prompt": 97471, "restored": 0, "ttft_s": 7.2458, "output_tokens": 128, "sha256": "df34ffe8322b2017e1e9fa3027ed13678053d15ddba2fe0d96b7e69d3e801abe"}
+2026-12-20T20:27:39-08:00 C2 multiturn rc=0
+prefill tokens=25625 reused=25600 seconds=2.255
+prefill tokens=25625 reused=25600 seconds=2.298
+prefix turn clips=6 prompt=97471 from=0
+prefill tokens=97471 reused=0 seconds=7.235
+2026-12-20T20:27:48-08:00 end C2 fatal=0 xid_after=0
+2026-12-20T20:27:48-08:00 guard done; Xid 0 (start 0)

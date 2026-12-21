@@ -73,3 +73,18 @@ python3 summ.py --table run > run/table.md
 |---|---|
 | A | Runtime arms C1 / X / C2 / X2 on one held boot: 5k warm-up and one cold ~60k prompt each (own seed); then on X the planning set greedy at C3 (`g3-X`, `WW_HEAD_PARALLEL_MIXED=1` as production) with transcripts; `resend.py pick --log`: up to 3 requests restored at a turn clip less than 1,024 rows above the previous restore |
 | K0–K2 | One fresh X boot per pick: the pick re-sent verbatim as the first request; restored 0, same prompt length and output hash |
+
+## 7. Amendment (2026-12-20 19:55 PST): cold guards before a promotion (part 3)
+
+Asked by the coordinator after the bracket: is the unmeasured cold cost flat? `guard.sh`, image `white-whale:20e42c1`,
+C / X / C, one cold boot per arm (fresh tier), production.env + harness pins + production's turn settings
+(`WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1`), X adds the two gaps at boot. Per arm, timed:
+
+| Step | What |
+|---|---|
+| 1 | One 64-token warm-up, then the six-client 404k cold prime (`six_streams.py`, the cmp seed): wall, first and last first token, output hashes |
+| 2 | The 25.6k six-client shared-prefix edits, wave 0 (`edit_scaling.py --clients 6 --waves 1 --vary 7`) |
+| 3 | A cold multi-turn prompt (`multiturn.py build`: a planning task's tool loop after ~100k of frozen agent history; 97,471 tokens, ~21 assistant turns in its last chunk), greedy 128 tokens: TTFT, clip steps |
+
+Keep rule (coordinator): identical outputs where the schedule is unchanged, and no cold row slower than both controls
+outside noise. Pass: promote as previous promotions; any regression: do not promote, record.

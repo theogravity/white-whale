@@ -1,0 +1,15 @@
+2026-12-20T19:57:56-08:00 guard.sh 2020330: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1914927 (bash), pid 1916607 (bash), pid 1986555 (timeout), pid 1986557 (bash), pid 2020241 (python3)
+2026-12-20T20:02:56-08:00 guard.sh 2069017: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1914927 (bash), pid 2032494 (bash), pid 2048233 (timeout), pid 2048234 (bash), pid 2068985 (python3)
+2026-12-20T20:07:56-08:00 guard.sh 2112356: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1914927 (bash), pid 2032494 (bash), pid 2073881 (timeout), pid 2073882 (bash), pid 2109214 (python3)
+2026-12-20T20:12:56-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-turnrows/benchmarks/results/agents/turn-rows-20261220/run3/production-stopped
+2026-12-20T20:27:49-08:00 guard.sh 2192753: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T20:27:49-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T20:29:15-08:00 guard.sh 2192753: restore outcome: production running
+2026-12-20T20:29:15-08:00 guard.sh 2192753: post-check production: up
