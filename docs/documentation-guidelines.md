@@ -48,6 +48,7 @@ One place per fact. Every other place links to it.
 | Tense | Present tense for current behaviour; past tense with a date for measurements |
 | Voice | Active voice: "the engine", not "we" (FINDINGS may keep the journey voice) |
 | Plain words | One idea per sentence; no hedges ("somewhat", "fairly", "it seems") |
+| Comparison tables | Bold the leading value per row (White Whale against vLLM): the higher rate (tok/s, quality %), the lower time (s, ms); bold nothing when the two are equal or within the row's noise (BENCHMARKS.md: 2 %). Keep each table's Δ column styling as it is |
 
 ## 5. Process
 

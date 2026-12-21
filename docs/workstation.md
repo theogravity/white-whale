@@ -13,7 +13,7 @@ What runs on the [benchmark workstation](../README.md#benchmark-workstation): th
   run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.
 - Every production image, what it changed and its rollback: [CHANGELOG.md](../CHANGELOG.md).
-- The benchmark tables were measured on `tp2-r82-20261208`; every promotion since is listed in the [ledger](../benchmarks/experiment-ledger.md).
+- The [BENCHMARKS.md](../BENCHMARKS.md) comparison tables were measured on `white-whale:3688164` (2026-12-20); the current image's numbers are in [Since the comparison: v1.4.0](../BENCHMARKS.md#since-the-comparison-v140). Every promotion is listed in the [ledger](../benchmarks/experiment-ledger.md).
 - The prefix tier lives in `~/.cache/white-whale/prefix`.
 
 ## TP2 profile
