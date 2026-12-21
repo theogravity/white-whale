@@ -102,7 +102,7 @@ for step in "$@"; do
     arm=${step#Q}
     hold_boot "$arm"
     if [ "$step" = K ]; then
-        flip "K:$set_"
+        flip "armK:$set_"
         src=$(ls -d "$OUT"/ud1-X-tr 2>/dev/null)
         python3 -I "$D/resend.py" pick "$OUT/ud1-X.jsonl" "$OUT/K-picks.json" 2 >> "$OUT/session.log" 2>&1 || { log "K: no picks"; exit 4; }
         since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -115,7 +115,7 @@ for step in "$@"; do
         continue
     fi
     run "plan1-$arm" 0 1 --tasks plan-configurator-state
-    flip "$arm:$set_"
+    flip "arm$arm:$set_"
     run "c3-${arm}a" 1 3 --tasks planning --temperature 1 --seed-base 1000
     run "c3-${arm}b" 1 3 --tasks planning --temperature 1 --seed-base 20261210
     run "ud1-$arm" 1 1 --tasks "$H1" --history 40000 --user-delay 2 --resend exact

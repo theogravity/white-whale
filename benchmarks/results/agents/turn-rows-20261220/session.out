@@ -1,0 +1,7 @@
+2026-12-20T17:09:54-08:00 session start: image white-whale:20e42c1 xid 0 power_cap 225000000 steps [QC1 QX QC2 K]
+2026-12-20T17:09:54-08:00 boot C1 (held cold boot, fresh tier)
+2026-12-20T17:11:34-08:00 C1 holding
+2026-12-20T17:12:55-08:00 plan1-C1 rc=0 s=81 decode 176.2 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.02/0.92 s out 11463 sha dd2b3c97a903
+2026-12-20T17:15:26-08:00 flip C1:WW_PREFIX_TURN_STEPS=1,WW_IDLE_OWN_OUTPUT=1 failed: flip: 'C1:WW_PREFIX_TURN_STEPS=1,WW_IDLE_OWN_OUTPUT=1': bad arm name 'C1' (letters, digits, _ . -; C<n> is reserved for controls)
+2026-12-20T17:15:26-08:00 warm_bracket exit rc=127
+production: up
