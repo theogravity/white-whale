@@ -1,0 +1,42 @@
+2026-12-20T20:58:09-08:00 session.sh 2942018: end of run: production running, no restore needed
+2026-12-20T20:58:09-08:00 session.sh 2942018: post-check production: up
+2026-12-20T20:58:37-08:00 stop_production: stopping white-whale; session marker /tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/production-stopped
+2026-12-20T21:08:47-08:00 matrix.sh 2962295: end of run (exit 0): nested under 2960458, which applies the restore rule at its end
+2026-12-20T21:19:01-08:00 matrix.sh 3043178: end of run (exit 0): nested under 2960458, which applies the restore rule at its end
+2026-12-20T21:19:01-08:00 session.sh 2960458: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T21:19:01-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T21:20:38-08:00 session.sh 2960458: restore outcome: production running
+2026-12-20T21:20:38-08:00 session.sh 2960458: post-check production: up
+2026-12-20T21:20:42-08:00 stop_production: stopping white-whale; session marker /tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/production-stopped
+2026-12-20T21:38:30-08:00 matrix.sh 3141755: end of run (exit 0): nested under 3140291, which applies the restore rule at its end
+2026-12-20T21:38:30-08:00 session.sh 3140291: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T21:38:30-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T21:39:57-08:00 session.sh 3140291: restore outcome: production running
+2026-12-20T21:39:57-08:00 session.sh 3140291: post-check production: up
+2026-12-20T21:40:05-08:00 stop_production: stopping white-whale; session marker /tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/production-stopped
+2026-12-20T21:50:48-08:00 matrix_r.sh 3293637: end of run (exit 0): nested under 3292025, which applies the restore rule at its end
+2026-12-20T21:50:48-08:00 session_r.sh 3292025: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T21:50:48-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T21:52:20-08:00 session_r.sh 3292025: restore outcome: production running
+2026-12-20T21:52:20-08:00 session_r.sh 3292025: post-check production: up

@@ -1,0 +1,23 @@
+2026-12-20T20:58:36-08:00 session start (pid 2960458); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-20T20:58:36-08:00 production idle
+2026-12-20T20:58:46-08:00 production stopped (stop_production)
+2026-12-20T20:58:46-08:00 run A begin
+2026-12-20T21:08:47-08:00 run A end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T21:02:56-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T21:08:33-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=6 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T21:08:47-08:00 run P begin
+2026-12-20T21:19:01-08:00 run P end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T21:12:58-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T21:18:48-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=4 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T21:19:01-08:00 session loop done
+2026-12-20T21:19:01-08:00 end: Xid 0 (X0 0); host settings unchanged
+2026-12-20T21:20:42-08:00 session start (pid 3140291); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-20T21:20:42-08:00 production idle
+2026-12-20T21:20:49-08:00 production stopped (stop_production)
+2026-12-20T21:20:49-08:00 run Q begin
+2026-12-20T21:38:30-08:00 run Q end rc=0 fault=0 ctx_4k_rc=0 functions=112 2026-12-20T21:24:46-08:00 ctx_25k_rc=0 functions=700 2026-12-20T21:27:22-08:00 ctx_32k_rc=0 functions=894 2026-12-20T21:29:45-08:00 ctx_128k_rc=0 functions=3360 2026-12-20T21:33:12-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T21:38:16-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=13 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T21:38:30-08:00 session loop done
+2026-12-20T21:38:30-08:00 end: Xid 0 (X0 0); host settings unchanged
+2026-12-20T21:40:05-08:00 session start (pid 3292025); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-20T21:40:05-08:00 production idle
+2026-12-20T21:40:13-08:00 production stopped (stop_production)
+2026-12-20T21:40:13-08:00 run R begin
+2026-12-20T21:50:48-08:00 run R end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T21:44:42-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T21:50:34-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=6 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T21:50:48-08:00 session loop done
+2026-12-20T21:50:48-08:00 end: Xid 0 (X0 0); host settings unchanged

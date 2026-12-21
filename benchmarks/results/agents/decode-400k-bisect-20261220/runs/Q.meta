@@ -1,0 +1,74 @@
+start 2026-12-20T21:20:49-08:00 label=Q engine=native
+image=white-whale:413f851 image_id=sha256:9687c3a088a487926fa12a3a03b4e0627839b4ec6b8423bdd4dcc22847893208 revision=413f85124587779686225b5ab59338312228266b settings=production.env(sha256 194e83eb1e049c46) WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 arm=[WW_PROMPT_SYNC_DIET=0 WW_PROMPT_FUSE_CHAIN=0 WW_ROUTE_READ_SM=0 WW_HOT_BEFORE_COLD=0 WW_X_PUSH_EARLY=0 WW_DEFER_CHECKPOINT_DECODER=0 WW_Q_EPILOGUE_BF16=0] harness=56145232
+contexts=4k:112 25k:700 32k:894 128k:3360 400k:10080
+xid_before=0
+boot_start 2026-12-20T21:20:49-08:00 home_free=905G
+serving 2026-12-20T21:22:14-08:00 home_free=905G
+engram_resident_serving=95.3%
+engram_read_s=13.832625755
+engram_resident_warm=100.0%
+vram_after_boot 1, 9616, 87726 2, 7560, 89782 
+phase_boot 2026-12-20T21:22:29-08:00 home_free=905G
+warmup 2026-12-20T21:22:29-08:00 home_free=905G
+ctx_4k_start 2026-12-20T21:22:29-08:00 home_free=905G
+ctx_4k_rc=0 functions=112 2026-12-20T21:24:46-08:00
+window Q-4k-c1 1797830562 1797830573
+window Q-4k-c2 1797830573 1797830587
+window Q-4k-c3 1797830587 1797830606
+window Q-4k-c4 1797830606 1797830629
+window Q-4k-c5 1797830629 1797830656
+window Q-4k-c6 1797830656 1797830686
+window Q-4k-prime 1797830549 1797830562
+phase_ctx-4k 2026-12-20T21:24:46-08:00 home_free=905G
+engram_resident_ctx-4k=96.3%
+ctx_25k_start 2026-12-20T21:24:47-08:00 home_free=905G
+ctx_25k_rc=0 functions=700 2026-12-20T21:27:22-08:00
+window Q-25k-c1 1797830712 1797830723
+window Q-25k-c2 1797830723 1797830739
+window Q-25k-c3 1797830739 1797830758
+window Q-25k-c4 1797830758 1797830782
+window Q-25k-c5 1797830782 1797830809
+window Q-25k-c6 1797830809 1797830842
+window Q-25k-prime 1797830687 1797830712
+phase_ctx-25k 2026-12-20T21:27:22-08:00 home_free=905G
+engram_resident_ctx-25k=97.0%
+ctx_32k_start 2026-12-20T21:27:22-08:00 home_free=905G
+ctx_32k_rc=0 functions=894 2026-12-20T21:29:45-08:00
+window Q-32k-c1 1797830858 1797830866
+window Q-32k-c2 1797830866 1797830880
+window Q-32k-c3 1797830880 1797830900
+window Q-32k-c4 1797830900 1797830924
+window Q-32k-c5 1797830924 1797830951
+window Q-32k-c6 1797830951 1797830985
+window Q-32k-prime 1797830842 1797830858
+phase_ctx-32k 2026-12-20T21:29:45-08:00 home_free=905G
+engram_resident_ctx-32k=97.1%
+ctx_128k_start 2026-12-20T21:29:46-08:00 home_free=905G
+ctx_128k_rc=0 functions=3360 2026-12-20T21:33:12-08:00
+window Q-128k-c1 1797831047 1797831058
+window Q-128k-c2 1797831058 1797831075
+window Q-128k-c3 1797831075 1797831097
+window Q-128k-c4 1797831097 1797831124
+window Q-128k-c5 1797831124 1797831154
+window Q-128k-c6 1797831154 1797831192
+window Q-128k-prime 1797830986 1797831047
+phase_ctx-128k 2026-12-20T21:33:12-08:00 home_free=905G
+engram_resident_ctx-128k=97.5%
+ctx_400k_start 2026-12-20T21:33:13-08:00 home_free=905G
+ctx_400k_rc=0 functions=10080 2026-12-20T21:38:16-08:00
+window Q-400k-c1 1797831342 1797831353
+window Q-400k-c2 1797831353 1797831372
+window Q-400k-c3 1797831372 1797831395
+window Q-400k-c4 1797831395 1797831423
+window Q-400k-c5 1797831423 1797831456
+window Q-400k-c6 1797831456 1797831496
+window Q-400k-prime 1797831193 1797831342
+phase_ctx-400k 2026-12-20T21:38:16-08:00 home_free=905G
+engram_resident_ctx-400k=92.6%
+phase_final 2026-12-20T21:38:17-08:00 home_free=905G
+engram_resident_final=92.6%
+16G	/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/prefix-scratch
+cores_copied=0
+fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=13 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0
+xid_after=0
+rc=0 end 2026-12-20T21:38:30-08:00 home_free=905G

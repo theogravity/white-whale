@@ -1,0 +1,3 @@
+2026-12-20T23:29 order changed by the coordinator: N1 N2 (522d84e) first; B1 (413f851) only if ~400k stays below the 12-16 band
+2026-12-21T00:52 lock taken after the reuse-decode-kv sessions; N1, N2 run; ~400k matched 12-16 (C1 423.3 / 423.8), so B1 (413f851) was not run
+tables.md: tables_bisect.py N1 N2, then compare.py (copied from decode-check-20261220) runs/ ../session-decode-matrix-20261216/runs, labels changed 12-20 -> 12-21

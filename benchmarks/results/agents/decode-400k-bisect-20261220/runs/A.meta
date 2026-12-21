@@ -1,0 +1,41 @@
+start 2026-12-20T20:58:46-08:00 label=A engine=native
+image=white-whale:413f851 image_id=sha256:9687c3a088a487926fa12a3a03b4e0627839b4ec6b8423bdd4dcc22847893208 revision=413f85124587779686225b5ab59338312228266b settings=production.env(sha256 194e83eb1e049c46) WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 arm=[WW_PROMPT_SYNC_DIET=0 WW_PROMPT_FUSE_CHAIN=0 WW_ROUTE_READ_SM=0 WW_HOT_BEFORE_COLD=0 WW_X_PUSH_EARLY=0 WW_DEFER_CHECKPOINT_DECODER=0 WW_Q_EPILOGUE_BF16=0] harness=56145232
+contexts=25k:700 400k:10080
+xid_before=0
+boot_start 2026-12-20T20:58:47-08:00 home_free=905G
+serving 2026-12-20T21:00:11-08:00 home_free=905G
+engram_resident_serving=96.2%
+engram_read_s=10.113979525
+engram_resident_warm=100.0%
+vram_after_boot 1, 9872, 87470 2, 7272, 90070 
+phase_boot 2026-12-20T21:00:22-08:00 home_free=905G
+warmup 2026-12-20T21:00:23-08:00 home_free=905G
+ctx_25k_start 2026-12-20T21:00:23-08:00 home_free=905G
+ctx_25k_rc=0 functions=700 2026-12-20T21:02:56-08:00
+window A-25k-c1 1797829248 1797829259
+window A-25k-c2 1797829259 1797829274
+window A-25k-c3 1797829274 1797829293
+window A-25k-c4 1797829293 1797829316
+window A-25k-c5 1797829316 1797829343
+window A-25k-c6 1797829343 1797829376
+window A-25k-prime 1797829223 1797829248
+phase_ctx-25k 2026-12-20T21:02:56-08:00 home_free=905G
+engram_resident_ctx-25k=100.0%
+ctx_400k_start 2026-12-20T21:02:56-08:00 home_free=905G
+ctx_400k_rc=0 functions=10080 2026-12-20T21:08:33-08:00
+window A-400k-c1 1797829559 1797829570
+window A-400k-c2 1797829570 1797829588
+window A-400k-c3 1797829588 1797829612
+window A-400k-c4 1797829612 1797829640
+window A-400k-c5 1797829640 1797829673
+window A-400k-c6 1797829673 1797829713
+window A-400k-prime 1797829376 1797829559
+phase_ctx-400k 2026-12-20T21:08:33-08:00 home_free=905G
+engram_resident_ctx-400k=96.8%
+phase_final 2026-12-20T21:08:34-08:00 home_free=905G
+engram_resident_final=96.8%
+13G	/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/prefix-scratch
+cores_copied=0
+fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=6 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0
+xid_after=0
+rc=0 end 2026-12-20T21:08:47-08:00 home_free=905G

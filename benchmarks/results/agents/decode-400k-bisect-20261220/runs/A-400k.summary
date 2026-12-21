@@ -1,0 +1,6 @@
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c1.jsonl: waves [457, 366] mean 411.5 tok/s; hashes ['efdb1fb7', '13997366']
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c2.jsonl: waves [468, 495] mean 481.7 tok/s; hashes ['efdb1fb7', '8fa7247d', '13997366', 'd740a1b6']
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c3.jsonl: waves [557, 604] mean 580.1 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', '13997366']
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c4.jsonl: waves [623, 675] mean 648.8 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c5.jsonl: waves [670, 664] mean 666.9 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']
+/tmp/ww-bis/benchmarks/results/agents/decode-400k-bisect-20261220/runs/A-400k-c6.jsonl: waves [625, 720] mean 672.5 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']

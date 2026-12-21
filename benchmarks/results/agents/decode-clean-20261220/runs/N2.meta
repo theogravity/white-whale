@@ -1,0 +1,41 @@
+start 2026-12-21T01:01:57-08:00 label=N2 engine=native
+image=white-whale:522d84e image_id=sha256:cb4c9d5a01b2ef199afe1438ceecb6b78bb3711fd3d5df15ed7d13e26b29e309 revision=522d84e09c488b8880c1c0a8f6a9155eb1800361 settings=production.env(sha256 194e83eb1e049c46) WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 arm=[] harness=e45c794f
+contexts=25k:700 400k:10080
+xid_before=0
+boot_start 2026-12-21T01:01:57-08:00 home_free=905G
+serving 2026-12-21T01:03:16-08:00 home_free=905G
+engram_resident_serving=100.0%
+engram_read_s=3.414059548
+engram_resident_warm=100.0%
+vram_after_boot 1, 10842, 86500 2, 5392, 91950 
+phase_boot 2026-12-21T01:03:21-08:00 home_free=905G
+warmup 2026-12-21T01:03:21-08:00 home_free=905G
+ctx_25k_start 2026-12-21T01:03:21-08:00 home_free=905G
+ctx_25k_rc=0 functions=700 2026-12-21T01:05:52-08:00
+window N2-25k-c1 1797843824 1797843835
+window N2-25k-c2 1797843835 1797843850
+window N2-25k-c3 1797843850 1797843870
+window N2-25k-c4 1797843870 1797843892
+window N2-25k-c5 1797843892 1797843919
+window N2-25k-c6 1797843919 1797843952
+window N2-25k-prime 1797843801 1797843824
+phase_ctx-25k 2026-12-21T01:05:52-08:00 home_free=905G
+engram_resident_ctx-25k=100.0%
+ctx_400k_start 2026-12-21T01:05:52-08:00 home_free=905G
+ctx_400k_rc=0 functions=10080 2026-12-21T01:11:00-08:00
+window N2-400k-c1 1797844108 1797844119
+window N2-400k-c2 1797844119 1797844137
+window N2-400k-c3 1797844137 1797844160
+window N2-400k-c4 1797844160 1797844188
+window N2-400k-c5 1797844188 1797844220
+window N2-400k-c6 1797844220 1797844260
+window N2-400k-prime 1797843952 1797844108
+phase_ctx-400k 2026-12-21T01:11:00-08:00 home_free=905G
+engram_resident_ctx-400k=100.0%
+phase_final 2026-12-21T01:11:00-08:00 home_free=905G
+engram_resident_final=100.0%
+13G	/tmp/ww-bis2/benchmarks/results/agents/decode-clean-20261220/runs/prefix-scratch
+cores_copied=0
+fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=10 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0
+xid_after=0
+rc=0 end 2026-12-21T01:11:13-08:00 home_free=905G

@@ -1,0 +1,70 @@
+# 2026-12-20T20:58:36-08:00
+kernel=7.0.0-48-generic
+driver=615.71.09
+uptime= 20:58:36 up 2 days,  9:03,  1 user,  load average: 3.52, 5.21, 6.14
+boot=2026-12-18 11:55:15
+governor=     48 powersave 
+epp=     48 balance_performance 
+boost=1 amd_pstate=active
+cpu_mhz_mean=3592
+thp=always [madvise] never defrag=always defer defer+madvise [madvise] never
+--- free -g
+               total        used        free      shared  buff/cache   available
+Mem:             246          77           6          63         229         169
+Swap:             39           7          32
+--- meminfo
+MemFree:         6500764 kB
+Cached:         192624952 kB
+Mlocked:              64 kB
+SwapTotal:      41943032 kB
+SwapFree:       33572600 kB
+Dirty:          30675128 kB
+Writeback:          4116 kB
+Shmem:          67033948 kB
+WritebackTmp:          0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+HugePages_Total:       0
+--- buddyinfo (Normal zones)
+Node 0, zone   Normal 246559 188723  22259  14234  10237   2747    992    441    314    166      6 
+--- pressure
+cpu: some avg10=0.00 avg60=0.00 avg300=0.30 total=668061779 full avg10=0.00 avg60=0.00 avg300=0.00 total=0 
+io: some avg10=43.15 avg60=39.24 avg300=32.01 total=10857221255 full avg10=42.37 avg60=38.33 avg300=31.25 total=10200972152 
+memory: some avg10=0.00 avg60=0.00 avg300=0.00 total=1178802238 full avg10=0.00 avg60=0.00 avg300=0.00 total=1177373443 
+--- loadavg 3.52 5.21 6.14 1/4093 2960761
+--- top CPU processes
+    PID %CPU     ELAPSED COMMAND
+  16011 10.4  2-09:02:55 gnome-shell
+2653778 10.2       18:24 white-whale
+  13762  3.0  1-02:09:24 claude-desktop
+ 177604  2.9    04:23:40 dd
+    320  2.2  2-09:03:20 kcompactd0
+3348348  1.9  1-03:12:23 claude
+3935088  1.3    04:52:22 kworker/u193:4+flush-8:0
+--- dd / block writers
+ 177601    04:23:40 sudo dd if=/dev/zero of=/dev/sda bs=4M seek=136600 status=progress oflag=direct
+ 177603    04:23:40 sudo dd if=/dev/zero of=/dev/sda bs=4M seek=136600 status=progress oflag=direct
+ 177604    04:23:40 dd if=/dev/zero of=/dev/sda bs=4M seek=136600 status=progress oflag=direct
+--- block devices
+NAME      SIZE TRAN MODEL
+sda       3.6T usb  ASM105x         
+nvme3n1   1.8T nvme Samsung SSD 9100 PRO 2TB                
+nvme1n1   1.8T nvme Samsung SSD 9100 PRO 2TB                
+nvme2n1   1.7T nvme Samsung SSD 983 DCT 1.92TB              
+nvme0n1   1.8T nvme CT2000T700SSD3                          
+--- docker
+white-whale white-whale:latest Up 18 minutes (healthy)
+hmn-fleet-test-pg postgres:16-alpine Up 41 hours
+hmn-test-postgres postgres:16-alpine Up 46 hours
+litellm_proxy ds4-litellm-context:1.109.0 Up 2 days
+elephant-1 57effefde3f8 Up 2 days (healthy)
+litellm_db postgres:16-alpine Up 2 days (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 2 days
+searxng-core searxng/searxng:latest Up 2 days
+hmn-caddy caddy:2-alpine Up 2 days
+hmn-pgadmin dpage/pgadmin4 Up 2 days
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 2 days
+hmn-redis 6ab0b6e73817 Up 2 days (healthy)
+hmn-postgres e013e867e712 Up 2 days (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 2 days

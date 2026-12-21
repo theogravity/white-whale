@@ -1,0 +1,27 @@
+2026-12-20T23:25:08-08:00 GPU job lock busy
+2026-12-20T23:27:19-08:00 GPU job lock busy
+2026-12-20T23:32:20-08:00 GPU job lock busy
+2026-12-20T23:37:20-08:00 GPU job lock busy
+2026-12-20T23:42:20-08:00 GPU job lock busy
+2026-12-20T23:47:20-08:00 GPU job lock busy
+2026-12-20T23:52:20-08:00 GPU job lock busy
+2026-12-20T23:57:20-08:00 GPU job lock busy
+2026-12-21T00:02:21-08:00 GPU job lock busy
+2026-12-21T00:07:21-08:00 GPU job lock busy
+2026-12-21T00:12:21-08:00 GPU job lock busy
+2026-12-21T00:17:21-08:00 GPU job lock busy
+2026-12-21T00:22:21-08:00 GPU job lock busy
+2026-12-21T00:27:22-08:00 GPU job lock busy
+2026-12-21T00:32:22-08:00 GPU job lock busy
+2026-12-21T00:37:22-08:00 GPU job lock busy
+2026-12-21T00:42:22-08:00 GPU job lock busy
+2026-12-21T00:47:22-08:00 GPU job lock busy
+2026-12-21T00:52:23-08:00 session start (pid 664925); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-21T00:52:23-08:00 production idle
+2026-12-21T00:52:33-08:00 production stopped (stop_production)
+2026-12-21T00:52:34-08:00 run N1 begin
+2026-12-21T01:01:56-08:00 run N1 end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-21T00:56:35-08:00 ctx_400k_rc=0 functions=10080 2026-12-21T01:01:43-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=8 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-21T01:01:57-08:00 run N2 begin
+2026-12-21T01:11:13-08:00 run N2 end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-21T01:05:52-08:00 ctx_400k_rc=0 functions=10080 2026-12-21T01:11:00-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=10 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-21T01:11:13-08:00 session loop done
+2026-12-21T01:11:13-08:00 end: Xid 0 (X0 0); host settings unchanged

@@ -1,0 +1,15 @@
+# host state during N1 (2026-12-20T19:59:09-08:00), ctx-400k
+ 19:59:09 up 2 days,  8:03,  1 user,  load average: 5.54, 5.93, 6.21
+               total        used        free      shared  buff/cache   available
+Mem:             246          85           1          65         227         161
+Swap:             39           9          30
+--- /proc/pressure/io
+some avg10=22.19 avg60=21.55 avg300=24.41 total=9892619333
+full avg10=21.21 avg60=20.55 avg300=23.44 total=9271149733
+--- /proc/pressure/memory
+some avg10=0.00 avg60=0.25 avg300=0.33 total=1166463187
+full avg10=0.00 avg60=0.24 avg300=0.32 total=1165086805
+--- page-cache residency of the two Engram shards (fincore -b)
+        RES    PAGES        SIZE FILE
+54937784320 13412545 55454410760 /mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors
+54987763712 13424747 55455924776 /mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors

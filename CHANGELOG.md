@@ -16,9 +16,35 @@ Outputs at temperature 0 are bit-identical across all images, except for multi-t
 
 Each row of the table leads with the promoted flag or the change; the lines after it give the effect, the identity checks, what else the image brings and the rollback.
 
-## Unreleased (workstation production)
+## v1.4.0
 
-Images in production on the workstation since the last release; the next `## vX.Y.Z` section takes them over.
+Cold prefill: `ghcr.io/theogravity/white-whale:1.4.0` (also `1.4`, `latest`). In production on the workstation as
+`white-whale:522d84e` since 2026-12-20 (this release's engine code is identical to that image; the commits after it
+change records, docs and deploy defaults only). Outputs at temperature 0 are bit-identical to 1.3.0 on every hashed
+fixture; image input and every API are unchanged.
+
+- **Seven prompt-path settings on by default** (each runtime-switchable, `=0` restores 1.3.0's path):
+  `WW_PROMPT_SYNC_DIET`, `WW_PROMPT_FUSE_CHAIN`, `WW_ROUTE_READ_SM`, `WW_HOT_BEFORE_COLD`, `WW_X_PUSH_EARLY=2`,
+  `WW_DEFER_CHECKPOINT_DECODER`, `WW_Q_EPILOGUE_BF16` ([CONFIGURATION.md](CONFIGURATION.md)); one table row each below.
+- **Fix:** the first two together exhausted VRAM on a cold multi-prompt prime after boot (allocation retry storm,
+  six-client prime 224–227 s); fixed inside `WW_PROMPT_SYNC_DIET` before this release
+  ([session prime-regression](benchmarks/reports/prime-regression-20261220.md)).
+- **Measured** (harness brackets against same-session controls, 2026-12-20; against vLLM:
+  [BENCHMARKS.md, Since the comparison: v1.4.0](BENCHMARKS.md#since-the-comparison-v140)):
+
+  | Measure | Before | 1.4.0 |
+  |---|---:|---:|
+  | Cold single-prompt prefill 60k / 196k (tok/s) | 13.1k / 13.6k | 15.3–16.0k / 16.0–16.1k |
+  | Six-client 404k cold prime, last first token | 180.2 s | 157.0–158.7 s |
+  | 400k essays, cold prime of six | 181.6 s | 159.4 s |
+  | Decode C1 / C6 404k (tok/s) | — | flat: 316–317 / 583–586 (controls 306–316 / 582–586) |
+
+  "Before": the cold prompts are the flags-off controls of 2026-12-19 (the 1.3.0 prompt path), the primes session
+  cmp-1214 (2026-12-15). The 1.4.0 primes include `2b0892a` boots (essays: `2b0892a` only).
+
+- **Not changed:** decode kernels, the prefix-tier key format (existing tiers stay valid), image input.
+- **Merged, off by default:** `WW_ENGRAM_EARLY` (exact, inside noise). Studies that were rejected or parked are in
+  [FINDINGS.md, Phase L](FINDINGS.md#phase-l-cold-prefill-against-vllm-four-rounds-2026-12-17-to-12-20).
 
 | Image | Since | Change | Record |
 |---|---|---|---|

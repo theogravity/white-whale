@@ -3,6 +3,8 @@
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
 - Current image: **`white-whale:522d84e`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-20.
+  - Released as **v1.4.0** (tag `v1.4.0` = `499806ee`, 2026-12-20): `ghcr.io/theogravity/white-whale:1.4.0` (also `1.4`,
+    `latest`; [CHANGELOG](../CHANGELOG.md#v140)). Production keeps the local `522d84e` image; the engine code is identical.
   - It adds `WW_Q_EPILOGUE_BF16=1` (`wq_b` BF16 output from the GEMM epilogue;
     [session prompt-small-levers](../benchmarks/reports/prompt-small-levers-20261220.md)) on top of
     `white-whale:5f06f3b`.
@@ -13,7 +15,7 @@ What runs on the [benchmark workstation](../README.md#benchmark-workstation): th
   run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.
 - Every production image, what it changed and its rollback: [CHANGELOG.md](../CHANGELOG.md).
-- The benchmark tables were measured on `tp2-r82-20261208`; every promotion since is listed in the [ledger](../benchmarks/experiment-ledger.md).
+- The [BENCHMARKS.md](../BENCHMARKS.md) comparison tables were measured on `white-whale:3688164` (2026-12-20); the current image's numbers are in [Since the comparison: v1.4.0](../BENCHMARKS.md#since-the-comparison-v140). Every promotion is listed in the [ledger](../benchmarks/experiment-ledger.md).
 - The prefix tier lives in `~/.cache/white-whale/prefix`.
 
 ## TP2 profile

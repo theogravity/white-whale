@@ -17,12 +17,15 @@ its own tuning, not stock vLLM), on the same two GPUs, with the same client scri
 | Caveat | vLLM's run V2 had its Engram tables 40–43 % in the page cache (V1 71–73 %), and its prefill rows are 18–29 % slower than V1's; prefill rows also show the Δ against V1 ([page cache](#vllm-prefill-and-the-page-cache)) |
 | [Drafters](docs/glossary.md#drafter) | on for both engines, as served (White Whale: the released [DSpark](docs/glossary.md#dspark) head, solo width 6; vLLM: DSpark k = 5) |
 | Records | [session record](benchmarks/reports/final-native-vs-vllm-20261220.md) · [raw data](benchmarks/results/agents/session-cmp-20261220/cmp/) · [older numbers](docs/notes/benchmark-history.md) (session cmp-1214 of 2026-12-15 and earlier) |
+| Production and release now | **v1.4.0 = `white-whale:522d84e`**, production since 2026-12-20. The tables below are the 2026-12-20 comparison on `3688164`; v1.4.0's own numbers: [Since the comparison: v1.4.0](#since-the-comparison-v140) |
 | Decode matrix | C1–C6 at five context sizes, measured 2026-12-16 in session decode-matrix on `white-whale:413f851`: [Decode by concurrency and context](#decode-by-concurrency-and-context) |
 
-**Summary.** White Whale is faster on every decode row, on warm repeats and cached-context restores, on user turns
-and on the second cold six-prompt wave. Cold single prompts are now level with vLLM. vLLM is faster on the six-client
-cold prime and the essays' cold prime (where White Whale regressed ~25 % since 2026-12-15), on planning decode at seed
-20261210 and at C3, on six cold edits sharing a prefix, and on the first client of a six-prompt burst.
+**Summary of the comparison.** White Whale is faster on every decode row, on warm repeats and cached-context
+restores, on user turns and on the second cold six-prompt wave. Cold single prompts were level with vLLM. vLLM was
+faster on the six-client cold prime and the essays' cold prime (where White Whale had regressed ~25 % since
+2026-12-15), on planning decode at seed 20261210 and at C3, on six cold edits sharing a prefix, and on the first client
+of a six-prompt burst. On v1.4.0 cold single prompts are level with or faster than vLLM's comparison numbers, and the
+six-client cold primes are faster ([Since the comparison: v1.4.0](#since-the-comparison-v140); vLLM not re-run).
 
 - Decode: [C1](docs/glossary.md#c1-c6) 404k +10.3 %, C6 404k +37.8 %; 25.6k edits +56 % / +53 %; short coding decode
   +33 % to +66 %; 400k essays +53 % (second pass) and +113 % (first pass).
@@ -34,10 +37,10 @@ cold prime and the essays' cold prime (where White Whale regressed ~25 % since 2
 - Quality equal within two items of 364 (GSM8K-200 99.0 against 98.5 %, HumanEval-164 98.2 against 97.6 %); image
   input 4/4 on both.
 
-vLLM wins on these ([details](#where-vllm-still-wins)):
+vLLM won on these in the comparison ([details and what still holds on v1.4.0](#where-vllm-still-wins)):
 
 - six-client cold prefill of prose: the prime (195.1 s in V1 against 225.8 s) and the essays' cold prime (170.1 s in
-  V1 against 227.1 s) ([regression](#six-client-cold-prefill-regressed));
+  V1 against 227.1 s) ([regression](#six-client-cold-prefill-regressed), fixed in v1.4.0);
 - planning decode: T = 1 seed 20261210 −6.0 %, C3 aggregate −19.1 % (T = 0 and seed 1000 are level);
 - six cold 25.6k edits sharing a prefix: 2.42 against 2.94 s;
 - the first client of the six-prompt burst: 45.3 against 225.7 s: prompt order, not prefill speed
@@ -45,6 +48,82 @@ vLLM wins on these ([details](#where-vllm-still-wins)):
 
 Both engines retrieved 5/5 needles at ~401k tokens in every run. White Whale's outputs were identical across runs and
 to session cmp-1214's on every hashed fixture. Neither engine faulted: [Xid](docs/glossary.md#xid) 0 before and after.
+
+## Since the comparison: v1.4.0
+
+Release v1.4.0 is `white-whale:522d84e`, production since 2026-12-20 ([CHANGELOG](CHANGELOG.md#v140)). On top of the
+compared image `3688164` it brings:
+
+- the six-client prime fix inside `WW_PROMPT_SYNC_DIET` (`2b0892a`, [session prime-regression](benchmarks/reports/prime-regression-20261220.md));
+- `WW_DEFER_CHECKPOINT_DECODER=1` (`5f06f3b`, [session request-fixed-cost](benchmarks/reports/request-fixed-cost-20261220.md));
+- `WW_Q_EPILOGUE_BF16=1` (`522d84e`, [session prompt-small-levers](benchmarks/reports/prompt-small-levers-20261220.md)).
+
+**Method.** vLLM was not re-run: its column is the comparison's run V1, the like-for-like run
+([page cache](#vllm-prefill-and-the-page-cache)). White Whale's numbers come from harness brackets on 2026-12-20, not
+from the comparison driver:
+
+- one cold boot per arm with production's settings, an empty prefix tier, CPU cap 225 W, stock GPU clocks;
+- the comparison's fixtures and seeds: `tools/cold_prefill.py` seeds 602041 / 5817 (60,050 / 60,165 prompt tokens)
+  and 602042 / 5818 (195,738 / 195,668), the six-client 404k prime, the 400k essays (`long_ctx.sh WORDS=127000`);
+- each arm beside same-session controls; every output hash equal to the comparison's.
+
+Prefill rate = prompt tokens ÷ TTFT, the mean over the two seeds, as in the comparison.
+
+### Cold single prompts
+
+| Run (2026-12-20) | Settings | 60k TTFT s (tok/s) | 196k TTFT s (tok/s) | 505k TTFT s (tok/s) | Source |
+|---|---|---:|---:|---:|---|
+| Comparison, White Whale mean | `3688164` | 4.12 (14,604) | 12.85 (15,230) | 33.82 (14,938) | [Prefill](#prefill) |
+| Comparison, vLLM V1 | — | 3.89 (15,446) | 12.87 (15,202) | 35.75 (14,130) | [Prefill](#prefill) |
+| Deferred decoder, arm X | the `5f06f3b` settings (branch image `9cf33cb`) | 3.84 (15,643) | 12.40 (15,781) | 33.77 (14,953) | [request-fixed-cost §4](benchmarks/reports/request-fixed-cost-20261220.md#4-cold-bracket-c1--x--c2-11081116) |
+| Deferred decoder, re-qualification RX | `5f06f3b` | 3.83 (15,684) | 12.37 (15,824) | — | [request-fixed-cost §9](benchmarks/reports/request-fixed-cost-20261220.md#9-promotion-2026-12-20-1238--1310-pst) |
+| `wq_b` epilogue, arm X1 | v1.4.0 (`522d84e`) | 3.76 (15,978) | 12.20 (16,040) | — | [prompt-small-levers §4](benchmarks/reports/prompt-small-levers-20261220.md#4-cold-ttft-steps-c1--c2) |
+| F5 confirmation, arm X1 | v1.4.0 | 3.94 (15,294) | 12.26 (15,960) | — | [prompt-small-levers §8.2](benchmarks/reports/prompt-small-levers-20261220.md#82-cold-ttft-c--x--c--x--c-f5-only) |
+| F5 confirmation, arm X2 | v1.4.0 | 3.78 (15,919) | 12.18 (16,073) | — | same |
+
+- **Against vLLM V1, prefill rate:** v1.4.0 −1.0 to +3.4 % at 60k and +5.0 to +5.7 % at 196k (three arms); the
+  `5f06f3b` settings +5.8 % at 505k (one sample; 505k not measured on v1.4.0).
+- **60k spread:** seed 602041, the first timed prompt of each boot, is bimodal across boots (3.79 or 4.07–4.21 s); the
+  F5 confirmation's X1 drew the slow mode.
+- **Moved work.** Part of the deferred decoder's TTFT gain is moved past the first token
+  ([request-fixed-cost §8.1](benchmarks/reports/request-fixed-cost-20261220.md#81-whole-requests-on-identical-text-part-a-cold-boots-lc1--lx--lc2)):
+
+  | Size (generated tokens) | First token | Token 2 | Whole request |
+  |---|---:|---:|---:|
+  | 60k (512) | −4.7 to −5.1 % | −0.9 to −1.1 % | −0.5 to −1.1 % |
+  | 196k (2,048) | −2.4 to −2.7 % | −0.1 to −0.5 % | −0.1 to −0.5 % |
+
+  Against the same-session controls, identical text. Only a request alone in its step defers; six-client primes and
+  C6 waves never do.
+
+### Six-client cold prefill
+
+| Measure | v1.4.0 line | Comparison, White Whale | Comparison, vLLM V1 | Δ against V1 | Source |
+|---|---:|---:|---:|---:|---|
+| Six-client 404k prime, last first token (s) | **158.6 / 158.7** (`2b0892a`); **157.0** (v1.4.0) | 225.8 | 195.1 | −18.7 / −19.5 % | [prime-regression §3](benchmarks/reports/prime-regression-20261220.md#3-fixes-steps-bd), [raw](benchmarks/results/agents/prime-regression-20261220/table-all.md); [prompt-small-levers §8.3](benchmarks/reports/prompt-small-levers-20261220.md#83-prime-and-decode-one-boot-each), [raw](benchmarks/results/agents/prompt-small-levers-20261220/bracket-confirm/XPF/prime.jsonl) |
+| The same, harness prime wall (s) | 160.2 / 160.2 (`2b0892a`); 158.8 (v1.4.0) | — | — | — | same |
+| 400k essays, cold prime of six ~401k (s) | **159.4** (`2b0892a`) | 227.1 | 170.1 | −6.3 % | [prime-regression §7](benchmarks/reports/prime-regression-20261220.md#7-addendum-2026-12-20-0800--0827-pst-qualification-against-production) |
+
+- The prime wall is the harness's time for the whole prime request (≥ the last first token); the comparison's
+  measure is the last first token.
+- The essays were not re-run on `5f06f3b` or `522d84e`. `WW_Q_EPILOGUE_BF16` allocates nothing, and the deferred
+  decoder does not defer when six prompts share a step.
+- The v1.4.0 prime is one boot (XPF); its control boot on the same image with `WW_Q_EPILOGUE_BF16=0` took 162.1 s wall.
+
+### Decode
+
+Flat. Two-boot F5 follow-up on `522d84e`, harness `warm_bracket.sh` after a cold six-client prime
+([prompt-small-levers §9](benchmarks/reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)):
+
+| Boots | C1 404k tok/s | C6 404k tok/s |
+|---|---:|---:|
+| v1.4.0 (DX1 / DX2) | 316.1 / 317.3 | 583.0 / 585.7 |
+| Controls, `WW_Q_EPILOGUE_BF16=0` (DC1 / DC2) | 305.9 / 316.0 | 581.8 / 586.3 |
+
+- The harness's C6 window differs from the comparison driver's, so compare these rows with their controls, not with
+  the [Decode](#decode) table (592.1 tok/s there).
+- Earlier guards agree: warm C1 404k flat with the deferred decoder (17.25 against 17.10–17.28 ms per step), C1 / C6 /
+  25k flat with the prime fix.
 
 ## Decode by concurrency and context
 
@@ -77,46 +156,48 @@ The flags do not touch decode: the comparison below found White Whale's decode r
 
 | Context (prompt tokens per client) | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---:|---:|---:|---:|---:|---:|
-| ~4k (4,095) | 419 / 278 | 596 / 419 | 722 / 531 | 786 / 606 | 847 / 426 | 896 / 702 |
-| ~25k (25,629) | 450 / 276 | 618 / 422 | 729 / 506 | 815 / 578 | 874 / 405 | 863 / 642 |
-| ~32k (32,807) | 602 / 276 | 634 / 412 | 682 / 478 | 752 / 557 | 806 / 392 | 811 / 648 |
-| ~128k (131,129) | 457 / 261 | 524 / 380 | 633 / 466 | 706 / 519 | 761 / 370 | 730 / 572 |
-| ~400k (399,929) | 424 / 265 | 496 / 341 | 594 / 437 | 663 / 460 | 689 / 331 | 682 / 507 |
+| ~4k (4,095) | **419** / 278 | **596** / 419 | **722** / 531 | **786** / 606 | **847** / 426 | **896** / 702 |
+| ~25k (25,629) | **450** / 276 | **618** / 422 | **729** / 506 | **815** / 578 | **874** / 405 | **863** / 642 |
+| ~32k (32,807) | **602** / 276 | **634** / 412 | **682** / 478 | **752** / 557 | **806** / 392 | **811** / 648 |
+| ~128k (131,129) | **457** / 261 | **524** / 380 | **633** / 466 | **706** / 519 | **761** / 370 | **730** / 572 |
+| ~400k (399,929) | **424** / 265 | **496** / 341 | **594** / 437 | **663** / 460 | **689** / 331 | **682** / 507 |
+
+Bold marks the leading engine per row; rows where the engines are within 2 % are not bolded.
 
 ### Aggregate decode tok/s per run
 
 | Context | C | White Whale N1 / N2 | White Whale mean | vLLM V1b / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|---:|
-| ~4k | 1 | 418.9 / 419.4 | **419.2** | 284.8 / 270.6 | **277.7** | +51.0 % |
-| ~4k | 2 | 596.2 / 596.3 | **596.2** | 433.1 / 404.1 | **418.6** | +42.4 % |
-| ~4k | 3 | 723.6 / 721.3 | **722.4** | 552.4 / 510.2 | **531.3** | +36.0 % |
-| ~4k | 4 | 786.8 / 785.7 | **786.2** | 625.9 / 586.1 | **606.0** | +29.7 % |
-| ~4k | 5 | 844.9 / 848.1 | **846.5** | 423.0 / 428.6 | **425.8** | +98.8 % |
-| ~4k | 6 | 899.7 / 891.4 | **895.6** | 708.8 / 696.1 | **702.4** | +27.5 % |
-| ~25k | 1 | 449.6 / 449.6 | **449.6** | 281.6 / 270.3 | **276.0** | +62.9 % |
-| ~25k | 2 | 620.0 / 615.7 | **617.9** | 427.1 / 416.1 | **421.6** | +46.6 % |
-| ~25k | 3 | 728.0 / 729.3 | **728.6** | 490.8 / 521.7 | **506.2** | +43.9 % |
-| ~25k | 4 | 814.2 / 815.8 | **815.0** | 576.9 / 579.1 | **578.0** | +41.0 % |
-| ~25k | 5 | 868.7 / 878.9 | **873.8** | 407.0 / 403.7 | **405.3** | +115.6 % |
-| ~25k | 6 | 858.8 / 867.6 | **863.2** | 639.5 / 643.8 | **641.6** | +34.5 % |
-| ~32k | 1 | 601.3 / 602.8 | **602.1** | 272.5 / 279.4 | **276.0** | +118.1 % |
-| ~32k | 2 | 633.6 / 634.5 | **634.1** | 419.2 / 404.8 | **412.0** | +53.9 % |
-| ~32k | 3 | 682.4 / 682.4 | **682.4** | 497.1 / 458.4 | **477.8** | +42.8 % |
-| ~32k | 4 | 752.0 / 751.2 | **751.6** | 568.5 / 544.6 | **556.6** | +35.0 % |
-| ~32k | 5 | 806.0 / 806.3 | **806.2** | 393.7 / 389.4 | **391.5** | +105.9 % |
-| ~32k | 6 | 809.6 / 812.1 | **810.9** | 650.1 / 645.0 | **647.6** | +25.2 % |
-| ~128k | 1 | 456.7 / 456.4 | **456.5** | 270.0 / 251.9 | **260.9** | +75.0 % |
-| ~128k | 2 | 523.2 / 524.0 | **523.6** | 380.8 / 379.0 | **379.9** | +37.8 % |
-| ~128k | 3 | 633.0 / 632.0 | **632.5** | 440.1 / 492.3 | **466.2** | +35.7 % |
-| ~128k | 4 | 705.7 / 705.4 | **705.6** | 525.4 / 512.2 | **518.8** | +36.0 % |
-| ~128k | 5 | 762.0 / 760.6 | **761.3** | 368.8 / 372.1 | **370.5** | +105.5 % |
-| ~128k | 6 | 729.7 / 729.6 | **729.7** | 587.2 / 557.1 | **572.2** | +27.5 % |
-| ~400k | 1 | 424.1 / 423.2 | **423.7** | 277.6 / 252.9 | **265.3** | +59.7 % |
-| ~400k | 2 | 496.1 / 495.3 | **495.7** | 350.9 / 330.8 | **340.9** | +45.4 % |
-| ~400k | 3 | 594.1 / 593.8 | **594.0** | 438.8 / 435.5 | **437.1** | +35.9 % |
-| ~400k | 4 | 663.2 / 663.2 | **663.2** | 472.9 / 447.5 | **460.2** | +44.1 % |
-| ~400k | 5 | 689.3 / 688.1 | **688.7** | 330.6 / 332.2 | **331.4** | +107.8 % |
-| ~400k | 6 | 689.2 / 673.9 | **681.6** | 495.5 / 518.1 | **506.8** | +34.5 % |
+| ~4k | 1 | 418.9 / 419.4 | **419.2** | 284.8 / 270.6 | 277.7 | +51.0 % |
+| ~4k | 2 | 596.2 / 596.3 | **596.2** | 433.1 / 404.1 | 418.6 | +42.4 % |
+| ~4k | 3 | 723.6 / 721.3 | **722.4** | 552.4 / 510.2 | 531.3 | +36.0 % |
+| ~4k | 4 | 786.8 / 785.7 | **786.2** | 625.9 / 586.1 | 606.0 | +29.7 % |
+| ~4k | 5 | 844.9 / 848.1 | **846.5** | 423.0 / 428.6 | 425.8 | +98.8 % |
+| ~4k | 6 | 899.7 / 891.4 | **895.6** | 708.8 / 696.1 | 702.4 | +27.5 % |
+| ~25k | 1 | 449.6 / 449.6 | **449.6** | 281.6 / 270.3 | 276.0 | +62.9 % |
+| ~25k | 2 | 620.0 / 615.7 | **617.9** | 427.1 / 416.1 | 421.6 | +46.6 % |
+| ~25k | 3 | 728.0 / 729.3 | **728.6** | 490.8 / 521.7 | 506.2 | +43.9 % |
+| ~25k | 4 | 814.2 / 815.8 | **815.0** | 576.9 / 579.1 | 578.0 | +41.0 % |
+| ~25k | 5 | 868.7 / 878.9 | **873.8** | 407.0 / 403.7 | 405.3 | +115.6 % |
+| ~25k | 6 | 858.8 / 867.6 | **863.2** | 639.5 / 643.8 | 641.6 | +34.5 % |
+| ~32k | 1 | 601.3 / 602.8 | **602.1** | 272.5 / 279.4 | 276.0 | +118.1 % |
+| ~32k | 2 | 633.6 / 634.5 | **634.1** | 419.2 / 404.8 | 412.0 | +53.9 % |
+| ~32k | 3 | 682.4 / 682.4 | **682.4** | 497.1 / 458.4 | 477.8 | +42.8 % |
+| ~32k | 4 | 752.0 / 751.2 | **751.6** | 568.5 / 544.6 | 556.6 | +35.0 % |
+| ~32k | 5 | 806.0 / 806.3 | **806.2** | 393.7 / 389.4 | 391.5 | +105.9 % |
+| ~32k | 6 | 809.6 / 812.1 | **810.9** | 650.1 / 645.0 | 647.6 | +25.2 % |
+| ~128k | 1 | 456.7 / 456.4 | **456.5** | 270.0 / 251.9 | 260.9 | +75.0 % |
+| ~128k | 2 | 523.2 / 524.0 | **523.6** | 380.8 / 379.0 | 379.9 | +37.8 % |
+| ~128k | 3 | 633.0 / 632.0 | **632.5** | 440.1 / 492.3 | 466.2 | +35.7 % |
+| ~128k | 4 | 705.7 / 705.4 | **705.6** | 525.4 / 512.2 | 518.8 | +36.0 % |
+| ~128k | 5 | 762.0 / 760.6 | **761.3** | 368.8 / 372.1 | 370.5 | +105.5 % |
+| ~128k | 6 | 729.7 / 729.6 | **729.7** | 587.2 / 557.1 | 572.2 | +27.5 % |
+| ~400k | 1 | 424.1 / 423.2 | **423.7** | 277.6 / 252.9 | 265.3 | +59.7 % |
+| ~400k | 2 | 496.1 / 495.3 | **495.7** | 350.9 / 330.8 | 340.9 | +45.4 % |
+| ~400k | 3 | 594.1 / 593.8 | **594.0** | 438.8 / 435.5 | 437.1 | +35.9 % |
+| ~400k | 4 | 663.2 / 663.2 | **663.2** | 472.9 / 447.5 | 460.2 | +44.1 % |
+| ~400k | 5 | 689.3 / 688.1 | **688.7** | 330.6 / 332.2 | 331.4 | +107.8 % |
+| ~400k | 6 | 689.2 / 673.9 | **681.6** | 495.5 / 518.1 | 506.8 | +34.5 % |
 
 ### Per-client decode tok/s
 
@@ -125,36 +206,36 @@ Mean over the clients of a cell and its two measured waves. The slowest client o
 
 | Context | C | White Whale N1 / N2 | White Whale mean | vLLM V1b / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|---:|
-| ~4k | 1 | 418.9 / 419.4 | **419.2** | 284.8 / 270.6 | **277.7** | +51.0 % |
-| ~4k | 2 | 342.7 / 342.6 | **342.6** | 222.0 / 210.1 | **216.1** | +58.6 % |
-| ~4k | 3 | 328.8 / 329.2 | **329.0** | 186.9 / 178.3 | **182.6** | +80.2 % |
-| ~4k | 4 | 275.8 / 277.8 | **276.8** | 159.9 / 153.2 | **156.6** | +76.8 % |
-| ~4k | 5 | 238.7 / 238.9 | **238.8** | 86.1 / 87.4 | **86.7** | +175.3 % |
-| ~4k | 6 | 209.5 / 209.3 | **209.4** | 121.0 / 119.9 | **120.5** | +73.8 % |
-| ~25k | 1 | 449.6 / 449.6 | **449.6** | 281.6 / 270.3 | **276.0** | +62.9 % |
-| ~25k | 2 | 369.9 / 369.2 | **369.6** | 216.6 / 217.0 | **216.8** | +70.4 % |
-| ~25k | 3 | 296.7 / 296.1 | **296.4** | 178.1 / 178.2 | **178.2** | +66.3 % |
-| ~25k | 4 | 250.4 / 251.1 | **250.8** | 150.1 / 150.7 | **150.4** | +66.7 % |
-| ~25k | 5 | 217.4 / 218.6 | **218.0** | 85.9 / 83.5 | **84.7** | +157.4 % |
-| ~25k | 6 | 183.9 / 184.3 | **184.1** | 113.3 / 113.5 | **113.4** | +62.4 % |
-| ~32k | 1 | 601.3 / 602.8 | **602.1** | 272.5 / 279.4 | **276.0** | +118.1 % |
-| ~32k | 2 | 399.6 / 400.3 | **400.0** | 218.5 / 209.3 | **213.9** | +87.0 % |
-| ~32k | 3 | 314.4 / 312.0 | **313.2** | 175.3 / 164.4 | **169.8** | +84.4 % |
-| ~32k | 4 | 259.9 / 259.8 | **259.8** | 147.7 / 145.8 | **146.8** | +77.0 % |
-| ~32k | 5 | 224.3 / 223.9 | **224.1** | 81.9 / 80.5 | **81.2** | +176.0 % |
-| ~32k | 6 | 189.6 / 189.6 | **189.6** | 114.0 / 112.6 | **113.3** | +67.4 % |
-| ~128k | 1 | 456.7 / 456.4 | **456.5** | 270.0 / 251.9 | **260.9** | +75.0 % |
-| ~128k | 2 | 324.8 / 325.6 | **325.2** | 197.8 / 197.6 | **197.7** | +64.5 % |
-| ~128k | 3 | 263.9 / 263.8 | **263.9** | 166.0 / 170.8 | **168.4** | +56.7 % |
-| ~128k | 4 | 219.7 / 219.7 | **219.7** | 138.1 / 141.5 | **139.8** | +57.1 % |
-| ~128k | 5 | 191.1 / 190.6 | **190.8** | 78.3 / 78.7 | **78.5** | +143.1 % |
-| ~128k | 6 | 165.0 / 164.7 | **164.8** | 105.1 / 103.9 | **104.5** | +57.7 % |
-| ~400k | 1 | 424.1 / 423.2 | **423.7** | 277.6 / 252.9 | **265.3** | +59.7 % |
-| ~400k | 2 | 287.2 / 286.3 | **286.7** | 192.9 / 174.5 | **183.7** | +56.1 % |
-| ~400k | 3 | 243.1 / 243.3 | **243.2** | 159.9 / 152.9 | **156.4** | +55.5 % |
-| ~400k | 4 | 209.6 / 209.7 | **209.7** | 124.4 / 124.0 | **124.2** | +68.8 % |
-| ~400k | 5 | 179.0 / 178.9 | **178.9** | 73.1 / 72.2 | **72.7** | +146.2 % |
-| ~400k | 6 | 156.5 / 154.6 | **155.6** | 91.8 / 91.5 | **91.7** | +69.7 % |
+| ~4k | 1 | 418.9 / 419.4 | **419.2** | 284.8 / 270.6 | 277.7 | +51.0 % |
+| ~4k | 2 | 342.7 / 342.6 | **342.6** | 222.0 / 210.1 | 216.1 | +58.6 % |
+| ~4k | 3 | 328.8 / 329.2 | **329.0** | 186.9 / 178.3 | 182.6 | +80.2 % |
+| ~4k | 4 | 275.8 / 277.8 | **276.8** | 159.9 / 153.2 | 156.6 | +76.8 % |
+| ~4k | 5 | 238.7 / 238.9 | **238.8** | 86.1 / 87.4 | 86.7 | +175.3 % |
+| ~4k | 6 | 209.5 / 209.3 | **209.4** | 121.0 / 119.9 | 120.5 | +73.8 % |
+| ~25k | 1 | 449.6 / 449.6 | **449.6** | 281.6 / 270.3 | 276.0 | +62.9 % |
+| ~25k | 2 | 369.9 / 369.2 | **369.6** | 216.6 / 217.0 | 216.8 | +70.4 % |
+| ~25k | 3 | 296.7 / 296.1 | **296.4** | 178.1 / 178.2 | 178.2 | +66.3 % |
+| ~25k | 4 | 250.4 / 251.1 | **250.8** | 150.1 / 150.7 | 150.4 | +66.7 % |
+| ~25k | 5 | 217.4 / 218.6 | **218.0** | 85.9 / 83.5 | 84.7 | +157.4 % |
+| ~25k | 6 | 183.9 / 184.3 | **184.1** | 113.3 / 113.5 | 113.4 | +62.4 % |
+| ~32k | 1 | 601.3 / 602.8 | **602.1** | 272.5 / 279.4 | 276.0 | +118.1 % |
+| ~32k | 2 | 399.6 / 400.3 | **400.0** | 218.5 / 209.3 | 213.9 | +87.0 % |
+| ~32k | 3 | 314.4 / 312.0 | **313.2** | 175.3 / 164.4 | 169.8 | +84.4 % |
+| ~32k | 4 | 259.9 / 259.8 | **259.8** | 147.7 / 145.8 | 146.8 | +77.0 % |
+| ~32k | 5 | 224.3 / 223.9 | **224.1** | 81.9 / 80.5 | 81.2 | +176.0 % |
+| ~32k | 6 | 189.6 / 189.6 | **189.6** | 114.0 / 112.6 | 113.3 | +67.4 % |
+| ~128k | 1 | 456.7 / 456.4 | **456.5** | 270.0 / 251.9 | 260.9 | +75.0 % |
+| ~128k | 2 | 324.8 / 325.6 | **325.2** | 197.8 / 197.6 | 197.7 | +64.5 % |
+| ~128k | 3 | 263.9 / 263.8 | **263.9** | 166.0 / 170.8 | 168.4 | +56.7 % |
+| ~128k | 4 | 219.7 / 219.7 | **219.7** | 138.1 / 141.5 | 139.8 | +57.1 % |
+| ~128k | 5 | 191.1 / 190.6 | **190.8** | 78.3 / 78.7 | 78.5 | +143.1 % |
+| ~128k | 6 | 165.0 / 164.7 | **164.8** | 105.1 / 103.9 | 104.5 | +57.7 % |
+| ~400k | 1 | 424.1 / 423.2 | **423.7** | 277.6 / 252.9 | 265.3 | +59.7 % |
+| ~400k | 2 | 287.2 / 286.3 | **286.7** | 192.9 / 174.5 | 183.7 | +56.1 % |
+| ~400k | 3 | 243.1 / 243.3 | **243.2** | 159.9 / 152.9 | 156.4 | +55.5 % |
+| ~400k | 4 | 209.6 / 209.7 | **209.7** | 124.4 / 124.0 | 124.2 | +68.8 % |
+| ~400k | 5 | 179.0 / 178.9 | **178.9** | 73.1 / 72.2 | 72.7 | +146.2 % |
+| ~400k | 6 | 156.5 / 154.6 | **155.6** | 91.8 / 91.5 | 91.7 | +69.7 % |
 
 ### Notes on the matrix
 
@@ -178,7 +259,11 @@ Mean over the clients of a cell and its two measured waves. The slowest client o
   restored on both.
 - **Page cache:** the Engram tables were 87–100 % resident during the White Whale runs and 6–39 % during the vLLM
   runs; the shard read before each run did not stay resident beside vLLM, as in session cmp-1214
-  ([below](#vllm-prefill-and-the-page-cache)).
+  ([below](#vllm-prefill-and-the-page-cache)). vLLM's decode reads the rows it misses from NVMe every step; how much a warm
+  cache would add was not measured.
+- **Content, not context, moves the single-client cells:** each cell times two edit tasks, and the edited function
+  differs per context; White Whale's two 25k tasks ran at 534 and 366 tok/s. The 32k C1 cell's two tasks happen to suit
+  its drafters.
 - **Run V1 replaced:** one vLLM reply in V1's ~400k C6 warm-up wave failed the fixture's requested-function check, which
   then dropped the cell; the check is now recorded instead of enforced, and V1b replaced V1. V1's other 29 cells lie
   within −6.8 to +5.0 % of the V1b / V2 mean.
@@ -191,38 +276,24 @@ Session cmp-20261220 (2026-12-20), as in the header table. Rates are aggregate t
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % | Δ % against V1 |
 |---|---:|---:|---:|---:|---:|---:|
-| Cold prefill rate 60k (tok/s, prompt tokens / TTFT, mean of sets a and b) | 14,601 / 14,608 | **14,604** | 15,446 / 11,490 | **13,468** | +8.4 % | -5.5 % |
-| Cold prefill rate 196k (tok/s) | 15,223 / 15,237 | **15,230** | 15,202 / 11,309 | **13,255** | +14.9 % | +0.2 % |
-| Cold prefill rate 505k (tok/s) | 14,944 / 14,932 | **14,938** | 14,130 / 10,700 | **12,415** | +20.3 % | +5.7 % |
-| Cold TTFT 60k (s, mean of seed sets a and b) | 4.12 / 4.11 | **4.12** | 3.89 / 5.23 | **4.56** | -9.8 % | +5.8 % |
-| Cold TTFT 196k (s) | 12.86 / 12.84 | **12.85** | 12.87 / 17.31 | **15.09** | -14.8 % | -0.2 % |
-| Cold TTFT 505k (s) | 33.80 / 33.83 | **33.82** | 35.75 / 47.21 | **41.48** | -18.5 % | -5.4 % |
-| Six-client 404k cold prime: last first token (s) | 226.0 / 225.6 | **225.8** | 195.1 / 235.0 | **215.1** | +5.0 % | +15.7 % |
-| Prime aggregate prefill rate (tok/s) | 10,724 / 10,743 | **10,734** | 12,421 / 10,315 | **11,368** | -5.6 % | -13.6 % |
-| Second cold 6 x 404k prefill (C6 wave 0, last first token, s) | 160.8 / 159.8 | **160.3** | 182.6 / 233.3 | **208.0** | -22.9 % | -12.2 % |
-| 400k essays pass 1: cold prime of six ~401k (s) | 227.6 / 226.7 | **227.1** | 170.1 / 222.6 | **196.4** | +15.7 % | +33.5 % |
-| 400k needles: mean s per request | 29.1 / 29.2 | **29.2** | 29.8 / 38.0 | **33.9** | -14.0 % | -2.3 % |
+| Cold prefill rate 60k (tok/s, prompt tokens / TTFT, mean of sets a and b) | 14,601 / 14,608 | **14,604** | 15,446 / 11,490 | 13,468 | +8.4 % | -5.5 % |
+| Cold prefill rate 196k (tok/s) | 15,223 / 15,237 | **15,230** | 15,202 / 11,309 | 13,255 | +14.9 % | +0.2 % |
+| Cold prefill rate 505k (tok/s) | 14,944 / 14,932 | **14,938** | 14,130 / 10,700 | 12,415 | +20.3 % | +5.7 % |
+| Cold TTFT 60k (s, mean of seed sets a and b) | 4.12 / 4.11 | **4.12** | 3.89 / 5.23 | 4.56 | -9.8 % | +5.8 % |
+| Cold TTFT 196k (s) | 12.86 / 12.84 | **12.85** | 12.87 / 17.31 | 15.09 | -14.8 % | -0.2 % |
+| Cold TTFT 505k (s) | 33.80 / 33.83 | **33.82** | 35.75 / 47.21 | 41.48 | -18.5 % | -5.4 % |
+| Six-client 404k cold prime: last first token (s) | 226.0 / 225.6 | 225.8 | 195.1 / 235.0 | **215.1** | +5.0 % | +15.7 % |
+| Prime aggregate prefill rate (tok/s) | 10,724 / 10,743 | 10,734 | 12,421 / 10,315 | **11,368** | -5.6 % | -13.6 % |
+| Second cold 6 x 404k prefill (C6 wave 0, last first token, s) | 160.8 / 159.8 | **160.3** | 182.6 / 233.3 | 208.0 | -22.9 % | -12.2 % |
+| 400k essays pass 1: cold prime of six ~401k (s) | 227.6 / 226.7 | 227.1 | 170.1 / 222.6 | **196.4** | +15.7 % | +33.5 % |
+| 400k needles: mean s per request | 29.1 / 29.2 | **29.2** | 29.8 / 38.0 | 33.9 | -14.0 % | -2.3 % |
 
 - vLLM's V2 ran with its Engram tables 40–43 % in the page cache, V1 with 71–73 %; V1's cold prompts match session
   cmp-1214's vLLM within 1 % ([below](#vllm-prefill-and-the-page-cache)). The V1 column is the like-for-like
   comparison.
 - White Whale's single cold prompts are 10–15 % faster than on 2026-12-15, from the five prompt-path flags promoted on
   2026-12-19 ([How the engine got here](#how-the-engine-got-here)).
-- **Since the comparison (2026-12-20, [session request-fixed-cost](benchmarks/reports/request-fixed-cost-20261220.md)):**
-  `WW_DEFER_CHECKPOINT_DECODER=1` in production (`white-whale:5f06f3b`). It runs the decoder passes that only the
-  stored prefix snapshots read after the first token.
-  - Cold TTFT 60k 4.03 → 3.83–3.84 s (15.6–15.7k tok/s, above vLLM V1's 15.4k), 196k 12.67–12.72 → 12.37–12.40 s
-    (15.8k tok/s), 505k 33.89 → 33.77 s (one sample); harness cold boots against neighbouring controls.
-  - Part of this gain moves work past the first token: token 2 comes 0.1–1.1 % earlier, not 2–5 %. With 512 / 2,048
-    generated tokens on identical text the whole request is 0.5–1.1 % (60k) and 0.1–0.5 % (196k) shorter.
-  - Agent turns (the closed-loop fixture): session wall flat, first request 2.96 → 2.69 s. Outputs identical.
-  - vLLM not re-run.
-- **Since the comparison (2026-12-20, [session prompt-small-levers](benchmarks/reports/prompt-small-levers-20261220.md)):**
-  `WW_Q_EPILOGUE_BF16=1` in production (`white-whale:522d84e`): the `wq_b` prompt GEMM writes BF16 from its
-  epilogue (bit-identical).
-  - Cold TTFT 196k 12.41–12.50 → 12.18–12.26 s (−1.8 to −2.6 % against every neighbouring control, two brackets);
-    60k flat to −2 % (its first timed prompt is bimodal across boots); six-client prime 162.1 → 158.8 s (one pair).
-  - Decode C1 / C6 flat; decode VRAM floor unchanged (two boots per configuration). vLLM not re-run.
+- White Whale's cold rows on v1.4.0: [Since the comparison: v1.4.0](#since-the-comparison-v140).
 
 ### Six-client cold prefill regressed
 
@@ -239,33 +310,29 @@ identical outputs:
 - During the prime and the essays' cold prime, free VRAM fell to 6–58 MiB on GPU 1 (median 0.6–0.8 GiB; 2026-12-15:
   ~1.7 GiB), and the server logged ~4,400 pooled-scratch recoveries in each (2026-12-15: 2–16).
 - The coding wave between them had ~1.5 GiB free and no recovery.
-- The 2026-12-19 brackets that promoted the five flags timed single cold prompts only. Which flag needs the extra
-  memory is not isolated; it is an open item in the [ledger](benchmarks/experiment-ledger.md#open-items-2026-12-09)
+- The 2026-12-19 brackets that promoted the five flags timed single cold prompts only
   ([report](benchmarks/reports/final-native-vs-vllm-20261220.md#six-client-cold-prefill-regressed)).
-
-- **Since the comparison (2026-12-20, [session prime-regression](benchmarks/reports/prime-regression-20261220.md)):**
-  the regression is fixed in `white-whale:2b0892a` (production since 2026-12-20).
-  - Six-client 404k cold prime: 160.2 s, last first token 158.6 / 158.7 s (two cold boots with production's flags).
-  - Essays' cold prime: 159.4 s.
-  - Method: the harness on this workstation, not the comparison driver; vLLM not re-run.
+- **Fixed** in `white-whale:2b0892a` (2026-12-20, part of v1.4.0): diet chunks keep the pooled transients
+  ([session prime-regression](benchmarks/reports/prime-regression-20261220.md)); the numbers after the fix:
+  [Since the comparison: v1.4.0](#since-the-comparison-v140).
 
 ### Time to first token
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|
-| Warm exact-repeat TTFT 60k (s) | 0.100 / 0.082 | **0.091** | 0.169 / 0.176 | **0.172** | -47.2 % |
-| Warm exact-repeat TTFT 196k (s) | 0.077 / 0.079 | **0.078** | 0.258 / 0.256 | **0.257** | -69.7 % |
-| Warm exact-repeat TTFT 505k (s) | 0.108 / 0.109 | **0.108** | 0.417 / 0.381 | **0.399** | -72.9 % |
-| Six-client 404k cold prime: mean TTFT (s) | 225.9 / 225.5 | **225.7** | 122.0 / 140.2 | **131.1** | +72.1 % |
-| Six-client 404k cold prime: first client's TTFT (s) | 225.8 / 225.5 | **225.7** | 45.4 / 45.2 | **45.3** | +398.3 % |
-| C6 404k first token after the prime, slowest client (s) | 0.69 / 0.69 | **0.69** | 1.62 / 2.03 | **1.83** | -62.2 % |
-| C1 404k first token (s) | 0.13 / 0.13 | **0.13** | 0.40 / 0.36 | **0.38** | -65.3 % |
-| Six concurrent cold 25.6k edits sharing a prefix (C6 wave 0), slowest first token (s) | 2.92 / 2.96 | **2.94** | 2.37 / 2.48 | **2.42** | +21.3 % |
-| 25.6k edits C6, measured wave, median first token (s) | 0.23 / 0.28 | **0.25** | 0.60 / 0.58 | **0.59** | -57.2 % |
-| 400k essays pass 2: restore six cached ~401k (s) | 0.86 / 0.81 | **0.84** | 1.36 / 1.41 | **1.38** | -39.6 % |
-| Agent turns: tool turns, median TTFT (s) | 0.175 / 0.175 | **0.175** | 0.175 / 0.180 | **0.178** | -1.6 % |
-| Agent turns: user turns, median TTFT (s) | 0.199 / 0.198 | **0.199** | 0.248 / 0.249 | **0.249** | -20.2 % |
-| Agent turns: all requests, median TTFT (s) | 0.162 / 0.157 | **0.160** | 0.187 / 0.197 | **0.192** | -16.7 % |
+| Warm exact-repeat TTFT 60k (s) | 0.100 / 0.082 | **0.091** | 0.169 / 0.176 | 0.172 | -47.2 % |
+| Warm exact-repeat TTFT 196k (s) | 0.077 / 0.079 | **0.078** | 0.258 / 0.256 | 0.257 | -69.7 % |
+| Warm exact-repeat TTFT 505k (s) | 0.108 / 0.109 | **0.108** | 0.417 / 0.381 | 0.399 | -72.9 % |
+| Six-client 404k cold prime: mean TTFT (s) | 225.9 / 225.5 | 225.7 | 122.0 / 140.2 | **131.1** | +72.1 % |
+| Six-client 404k cold prime: first client's TTFT (s) | 225.8 / 225.5 | 225.7 | 45.4 / 45.2 | **45.3** | +398.3 % |
+| C6 404k first token after the prime, slowest client (s) | 0.69 / 0.69 | **0.69** | 1.62 / 2.03 | 1.83 | -62.2 % |
+| C1 404k first token (s) | 0.13 / 0.13 | **0.13** | 0.40 / 0.36 | 0.38 | -65.3 % |
+| Six concurrent cold 25.6k edits sharing a prefix (C6 wave 0), slowest first token (s) | 2.92 / 2.96 | 2.94 | 2.37 / 2.48 | **2.42** | +21.3 % |
+| 25.6k edits C6, measured wave, median first token (s) | 0.23 / 0.28 | **0.25** | 0.60 / 0.58 | 0.59 | -57.2 % |
+| 400k essays pass 2: restore six cached ~401k (s) | 0.86 / 0.81 | **0.84** | 1.36 / 1.41 | 1.38 | -39.6 % |
+| Agent turns: tool turns, median TTFT (s) | 0.175 / 0.175 | 0.175 | 0.175 / 0.180 | 0.178 | -1.6 % |
+| Agent turns: user turns, median TTFT (s) | 0.199 / 0.198 | **0.199** | 0.248 / 0.249 | 0.249 | -20.2 % |
+| Agent turns: all requests, median TTFT (s) | 0.162 / 0.157 | **0.160** | 0.187 / 0.197 | 0.192 | -16.7 % |
 
 - Agent turns: two closed-loop planning halves (greedy, 2 s think time, exact re-send); White Whale's `repeat`
   requests (0.070–0.074 s median) are not in the rows.
@@ -298,20 +365,20 @@ faster this time ([above](#six-client-cold-prefill-regressed)).
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|
-| C1 404k coding decode, mean of waves 1-2 (tok/s) | 317.7 / 316.8 | **317.2** | 291.5 / 283.9 | **287.7** | +10.3 % |
-| C1 404k step (ms) | 17.25 / 17.29 | **17.27** | 17.76 / 17.90 | **17.83** | -3.1 % |
-| C1 404k tokens per step | 5.49 / 5.49 | **5.49** | 5.19 / 5.09 | **5.14** | +6.9 % |
-| C6 404k coding decode, mean of waves 1-2 (tok/s) | 592.6 / 591.7 | **592.1** | 428.6 / 430.8 | **429.7** | +37.8 % |
-| C6 404k step from client spans (ms) | 43.4 / 43.5 | **43.4** | 67.8 / 68.2 | **68.0** | -36.2 % |
-| C6 404k tokens per step per sequence | 4.29 / 4.29 | **4.29** | 4.85 / 4.90 | **4.87** | -12.0 % |
-| 25.6k edits C1, measured wave (tok/s) | 453.2 / 452.8 | **453.0** | 299.6 / 281.5 | **290.6** | +55.9 % |
-| 25.6k edits C6, measured wave (tok/s) | 882.0 / 887.4 | **884.7** | 581.5 / 574.6 | **578.0** | +53.0 % |
-| Short coding decode C1, median of 6 waves (tok/s) | 461.6 / 459.7 | **460.7** | 285.0 / 270.6 | **277.8** | +65.8 % |
-| Short coding decode C4 (tok/s) | 827.3 / 827.8 | **827.6** | 575.2 / 577.6 | **576.4** | +43.6 % |
-| Short coding decode C6 (tok/s) | 875.7 / 873.3 | **874.5** | 662.6 / 653.6 | **658.1** | +32.9 % |
-| 400k essays pass 1: decode, mean of 2 waves (tok/s) | 315.4 / 315.1 | **315.3** | 149.7 / 146.2 | **147.9** | +113.1 % |
-| 400k essays pass 2: decode, mean of 2 waves (tok/s) | 337.9 / 338.2 | **338.1** | 226.9 / 215.6 | **221.2** | +52.8 % |
-| Boot to serving (s) | 79 / 95 | **87** | 329 / 318 | **324** | -73.1 % |
+| C1 404k coding decode, mean of waves 1-2 (tok/s) | 317.7 / 316.8 | **317.2** | 291.5 / 283.9 | 287.7 | +10.3 % |
+| C1 404k step (ms) | 17.25 / 17.29 | **17.27** | 17.76 / 17.90 | 17.83 | -3.1 % |
+| C1 404k tokens per step | 5.49 / 5.49 | **5.49** | 5.19 / 5.09 | 5.14 | +6.9 % |
+| C6 404k coding decode, mean of waves 1-2 (tok/s) | 592.6 / 591.7 | **592.1** | 428.6 / 430.8 | 429.7 | +37.8 % |
+| C6 404k step from client spans (ms) | 43.4 / 43.5 | **43.4** | 67.8 / 68.2 | 68.0 | -36.2 % |
+| C6 404k tokens per step per sequence | 4.29 / 4.29 | 4.29 | 4.85 / 4.90 | **4.87** | -12.0 % |
+| 25.6k edits C1, measured wave (tok/s) | 453.2 / 452.8 | **453.0** | 299.6 / 281.5 | 290.6 | +55.9 % |
+| 25.6k edits C6, measured wave (tok/s) | 882.0 / 887.4 | **884.7** | 581.5 / 574.6 | 578.0 | +53.0 % |
+| Short coding decode C1, median of 6 waves (tok/s) | 461.6 / 459.7 | **460.7** | 285.0 / 270.6 | 277.8 | +65.8 % |
+| Short coding decode C4 (tok/s) | 827.3 / 827.8 | **827.6** | 575.2 / 577.6 | 576.4 | +43.6 % |
+| Short coding decode C6 (tok/s) | 875.7 / 873.3 | **874.5** | 662.6 / 653.6 | 658.1 | +32.9 % |
+| 400k essays pass 1: decode, mean of 2 waves (tok/s) | 315.4 / 315.1 | **315.3** | 149.7 / 146.2 | 147.9 | +113.1 % |
+| 400k essays pass 2: decode, mean of 2 waves (tok/s) | 337.9 / 338.2 | **338.1** | 226.9 / 215.6 | 221.2 | +52.8 % |
+| Boot to serving (s) | 79 / 95 | **87** | 329 / 318 | 324 | -73.1 % |
 
 - C1 404k: White Whale's step is 3.1 % shorter and it commits 7 % more tokens per step.
 - C6 404k: vLLM commits more tokens per step per sequence (4.87 against 4.29); White Whale's step is 36 % shorter.
@@ -352,12 +419,12 @@ through `chat_template_kwargs`.
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|
-| Planning C1, T = 0 (tok/s) | 197.4 / 197.1 | **197.3** | 197.2 / 200.6 | **198.9** | -0.8 % |
-| Planning C1, T = 1, seed base 1000 (tok/s) | 184.6 / 186.9 | **185.7** | 186.7 / 187.0 | **186.8** | -0.6 % |
-| Planning C1, T = 1, seed base 20261210 (tok/s) | 179.2 / 182.2 | **180.7** | 194.4 / 190.4 | **192.4** | -6.0 % |
-| Planning C3, T = 1, aggregate (tok/s) | 241.8 / 247.5 | **244.7** | 309.7 / 295.1 | **302.4** | -19.1 % |
-| Default (code) set C1, T = 0 (tok/s) | 652.8 / 655.6 | **654.2** | 324.2 / 307.2 | **315.7** | +107.2 % |
-| Default set C1, T = 1, seed base 20261210 (tok/s) | 233.4 / 237.3 | **235.3** | 252.7 / 236.7 | **244.7** | -3.8 % |
+| Planning C1, T = 0 (tok/s) | 197.4 / 197.1 | 197.3 | 197.2 / 200.6 | 198.9 | -0.8 % |
+| Planning C1, T = 1, seed base 1000 (tok/s) | 184.6 / 186.9 | 185.7 | 186.7 / 187.0 | 186.8 | -0.6 % |
+| Planning C1, T = 1, seed base 20261210 (tok/s) | 179.2 / 182.2 | 180.7 | 194.4 / 190.4 | **192.4** | -6.0 % |
+| Planning C3, T = 1, aggregate (tok/s) | 241.8 / 247.5 | 244.7 | 309.7 / 295.1 | **302.4** | -19.1 % |
+| Default (code) set C1, T = 0 (tok/s) | 652.8 / 655.6 | **654.2** | 324.2 / 307.2 | 315.7 | +107.2 % |
+| Default set C1, T = 1, seed base 20261210 (tok/s) | 233.4 / 237.3 | 235.3 | 252.7 / 236.7 | **244.7** | -3.8 % |
 
 | Drafts per step | White Whale accepted (proposed) | vLLM accepted of 5, V1 / V2 |
 |---|---|---|
@@ -439,21 +506,30 @@ each engine's OpenAI endpoint, then the harness needles.
 
 ## Where vLLM still wins
 
-1. **Six-client cold prefill of prose** (the prime's last first token 195.1 s in V1 against 225.8 s; the essays' cold
-   prime 170.1 against 227.1 s).
-   - New since 2026-12-15: White Whale's own rows regressed ~25 % with near-zero free VRAM and constant scratch
-     recoveries ([above](#six-client-cold-prefill-regressed)); on 2026-12-15 it led the prime (180.2 against 186.3 s).
-   - The second cold six-prompt wave, on code histories, goes the other way: 160.3 s against 182.6 s (V1).
-2. **Cold single prompts at 60k** (TTFT +5.8 % against V1). At 196k the engines are level (−0.2 %); at 505k White
-   Whale is faster (−5.4 %).
-3. **Planning decode at ~40–55k context** (T = 1 seed 20261210 −6.0 %, C3 aggregate −19.1 %; T = 0 −0.8 % and seed
+The comparison's rows, with what holds on v1.4.0. vLLM was not re-run after the comparison.
+
+**No longer vLLM wins on v1.4.0** ([Since the comparison: v1.4.0](#since-the-comparison-v140)):
+
+- **Cold single prompts.** In the comparison vLLM V1 led at 60k (TTFT +5.8 %), the engines were level at 196k
+  (−0.2 %) and White Whale led at 505k (−5.4 %). v1.4.0's prefill rate against V1: 60k −1.0 to +3.4 %, 196k +5.0 to
+  +5.7 %; 505k +5.8 % on the `5f06f3b` settings. Part of the 60k gain is moved to token 2.
+- **Six-client cold prefill of prose.** In the comparison vLLM V1 led the prime's last first token (195.1 against
+  225.8 s) and the essays' cold prime (170.1 against 227.1 s), from a White Whale memory regression
+  ([above](#six-client-cold-prefill-regressed)). After the fix: prime 157.0–158.7 s, essays 159.4 s.
+
+**Still vLLM wins:**
+
+1. **Planning decode at ~40–55k context** (T = 1 seed 20261210 −6.0 %, C3 aggregate −19.1 %; T = 0 −0.8 % and seed
    1000 −0.6 % are level; [FINDINGS.md §6](FINDINGS.md#6-where-vllm-still-wins-and-what-is-left)).
    - vLLM verifies 5 drafts per step; White Whale's gate cuts its chains near 3.
-4. **Six cold 25.6k edits sharing a prefix** (2.42 against 2.94 s; White Whale 2.68 s on 2026-12-15).
-5. **Burst TTFT.** vLLM serves the six prime prompts one at a time: first client 45.3 s against 225.7 s.
+   - The v1.4.0 changes are on the prompt path; planning was not re-compared with vLLM.
+2. **Six cold 25.6k edits sharing a prefix** (2.42 against 2.94 s; White Whale 2.68 s on 2026-12-15). Not re-measured
+   on v1.4.0.
+3. **Burst TTFT.** vLLM serves the six prime prompts one at a time: first client 45.3 s against 225.7 s in the
+   comparison (156.2 s on v1.4.0, one boot, where all six first tokens still arrive together).
    - A prompt-order choice ([above](#six-client-prime-first-client-against-last-first-token)); arrival order was
      measured in sessions W and X and not promoted; a re-measurement on the current eviction is open.
-6. **C6 404k tokens per step** (4.87 against 4.29 per sequence); White Whale's shorter step still decodes 38 % faster.
+4. **C6 404k tokens per step** (4.87 against 4.29 per sequence); White Whale's shorter step still decodes 38 % faster.
 
 Tool-turn TTFT, which vLLM led on 2026-12-15 (0.174 against 0.191 s), is level now (0.178 against 0.175 s).
 
@@ -522,6 +598,7 @@ White Whale's C1 and C6 decode rates rose in three stages. Each change was A/B-g
 | Rounds r68c–r82 | the 2026-12-08 numbers ([benchmark history](docs/notes/benchmark-history.md#benchmarksmd-2026-12-08-comparison-r82-three-runs-per-engine)) |
 | The sessions of Phases H and I ([FINDINGS.md](FINDINGS.md)) | session cmp-1214's numbers, 2026-12-15 ([benchmark history](docs/notes/benchmark-history.md#benchmarksmd-2026-12-15-comparison-session-cmp-1214-1214-pack-two-runs-per-engine)) |
 | Phase L: cold prefill, three rounds (2026-12-17 to 12-19) | the numbers above |
+| Phase L round 4 and the prime fix (2026-12-20), released as v1.4.0 | [Since the comparison: v1.4.0](#since-the-comparison-v140) |
 
 The main changes:
 
