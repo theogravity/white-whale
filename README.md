@@ -2,15 +2,12 @@
 
 ![white-whale top: the live dashboard overview, generation and prompt-processing rates, active requests, efficiency gauges and both GPUs](docs/images/dashboard-overview.png)
 
+![White Whale v1.5.0 against vLLM: decode at ~400k context for 1 to 6 sessions (+36 to +108 %) and cold single-prompt prefill at 60k / 196k / 505k (+3 / +6 / +9 %), with headline tiles](docs/images/benchmarks-v1.5.0.png)
+
 White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Flash 1214, Diffbot EXL3 3bpw](https://huggingface.co/diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000), tuned for two NVIDIA RTX PRO 6000 Blackwell GPUs.
 
-- **Faster than vLLM:** on the same two GPUs and the same checkpoint, White Whale generates 25–118 % more tokens per
-  second than a tuned vLLM stack at every tested concurrency (1–6 sessions) and context (4k–400k tokens): 423–603 tok/s
-  for one session, 687–902 tok/s aggregate for six ([decode table](#headline-benchmarks)). Cold prefill is 3–9 % faster
-  and cached prompts return about 3x sooner; vLLM still leads planning decode by 3–7 % and the first client of a burst
-  ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
-- **Features:** long contexts, concurrent sessions, prefix caching, and RAM/disk KV offload.
+- **Features:** long contexts, concurrent sessions, prefix caching, RAM/disk KV offload, and image input.
 
 ## Contents
 
@@ -34,8 +31,6 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 White Whale against the author's tuned vLLM stack for the same checkpoint on the same two GPUs, two fresh-boot runs per
 engine (mean); bold marks the leading engine. White Whale measured 2026-12-21 on `white-whale:c346924` (v1.5.0); vLLM's
 numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values and caveats: [BENCHMARKS.md](BENCHMARKS.md).
-
-![White Whale v1.5.0 against vLLM: decode at ~400k context for 1 to 6 sessions (+36 to +108 %) and cold single-prompt prefill at 60k / 196k / 505k (+3 / +6 / +9 %), with headline tiles](docs/images/benchmarks-v1.5.0.png)
 
 **Decode tok/s by concurrency and context** (aggregate over all clients; vLLM 2026-12-16;
 [details](BENCHMARKS.md#decode-by-concurrency-and-context)):
