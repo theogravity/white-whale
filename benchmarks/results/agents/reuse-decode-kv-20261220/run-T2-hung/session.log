@@ -1,0 +1,7 @@
+2026-12-20T22:02:39-08:00 session start: image white-whale:c346924 xid 0 power_cap 225000000 steps [T QC1 QX QC2 Q]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T22:02:39-08:00 T: GPU test cuda_e2e_reuse_decode_kv
+2026-12-20T22:24:50-08:00 T rc=101 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s 
+2026-12-20T22:24:50-08:00 T failed: stop

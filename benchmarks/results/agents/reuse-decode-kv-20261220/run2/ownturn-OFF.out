@@ -1,0 +1,6 @@
+{"depth": 0.05, "words": 32000, "ok": false, "needle": true, "own_fact": false, "secret": "harbor-raven-cedar-delta-366", "expected_code": "gamma40405", "answer": "harbor-raven-cedar-delta-366; gamma14938", "seconds": 1.3}
+{"depth": 0.3, "words": 32000, "ok": true, "needle": true, "own_fact": true, "secret": "juniper-indigo-kestrel-kestrel-348", "expected_code": "kappa23369", "answer": "juniper-indigo-kestrel-kestrel-348; kappa23369", "seconds": 0.9}
+{"depth": 0.5, "words": 32000, "ok": true, "needle": true, "own_fact": true, "secret": "meadow-harbor-tundra-basil-234", "expected_code": "delta12875", "answer": "meadow-harbor-tundra-basil-234; delta12875", "seconds": 0.9}
+{"depth": 0.7, "words": 32000, "ok": true, "needle": true, "own_fact": true, "secret": "saffron-juniper-garnet-kestrel-439", "expected_code": "gamma46034", "answer": "saffron-juniper-garnet-kestrel-439; gamma46034", "seconds": 0.9}
+{"depth": 0.95, "words": 32000, "ok": false, "needle": true, "own_fact": false, "secret": "pepper-tundra-lagoon-orchid-100", "expected_code": "beta44517", "answer": "pepper-tundra-lagoon-orchid-100; beta83480", "seconds": 1.3}
+{"kind": "summary", "words": 32000, "hits": 3, "of": 5, "think_style": "none"}

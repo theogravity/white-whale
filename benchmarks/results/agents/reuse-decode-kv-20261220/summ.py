@@ -161,7 +161,7 @@ def table(out: Path) -> str:
                 L.append(f"| {arm} | {fmt(r['decode_tok_s'], 1)} | {fmt(wall, 1)} | {fmt(r['rows_later'], 0)} | "
                          f"{fmt(t['later'][0])} | {fmt(t['tool'][1])} | {fmt(t['user'][1])} | {r['requests']} | "
                          f"{k.get('own-output-kv', 0)} / {k.get('own-output-derived', 0)} | {r['sha']} |")
-    L += ["", "## 25.6k edits, C6, two measured waves (single-turn: hashes must equal across arms)", "",
+    L += ["", "## 25.6k edits, C6, one warm-up and one measured wave (single-turn: hashes must equal across arms)", "",
           "| Arm | Whole-wave tok/s | Upstream tok/s | Requested functions | Hashes = C1 |", "|---|---|---|---|---|"]
     base = edits(out, "e25-C1")
     for arm in ARMS:

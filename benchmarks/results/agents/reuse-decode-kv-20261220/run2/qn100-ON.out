@@ -1,0 +1,6 @@
+{"depth": 0.05, "words": 32000, "ok": true, "secret": "harbor-raven-cedar-delta-366", "answer": "harbor-raven-cedar-delta-366", "seconds": 7.0}
+{"depth": 0.3, "words": 32000, "ok": true, "secret": "juniper-indigo-kestrel-kestrel-348", "answer": "juniper-indigo-kestrel-kestrel-348", "seconds": 5.5}
+{"depth": 0.5, "words": 32000, "ok": true, "secret": "meadow-harbor-tundra-basil-234", "answer": "meadow-harbor-tundra-basil-234", "seconds": 3.8}
+{"depth": 0.7, "words": 32000, "ok": true, "secret": "saffron-juniper-garnet-kestrel-439", "answer": "saffron-juniper-garnet-kestrel-439", "seconds": 4.0}
+{"depth": 0.95, "words": 32000, "ok": true, "secret": "pepper-tundra-lagoon-orchid-100", "answer": "pepper-tundra-lagoon-orchid-100", "seconds": 3.9}
+{"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"}

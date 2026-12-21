@@ -2,8 +2,13 @@
 # Session driver of benchmarks/harness/plans/reuse-decode-kv.md (2026-12-20): decode-KV reuse (WW_PREFIX_OWN_OUTPUT_KV=1
 # with the review H1 fix) against production's schedule, plus its quality gate. Adapted from
 # turn-rows-20261220/session.sh (branch experiment/turn-rows).
-# usage: WW_IMAGE=white-whale:<tag> session.sh [STEP...]; no STEP = T QC1 QX QC2 Q. Exit 75 = GPU job lock busy.
-#   T       the #[ignore] GPU test cuda_e2e_reuse_decode_kv (production stopped; tools/test_gpu.sh, the lock inherited)
+# usage: WW_IMAGE=white-whale:<tag> session.sh [STEP...]; no STEP = QC1 QX QC2 Q T. Exit 75 = GPU job lock busy.
+#   T       the #[ignore] GPU test cuda_e2e_reuse_decode_kv (production stopped; tools/test_gpu.sh, the lock inherited;
+#           the 336-expert test cold plan, 25 min timeout; a failure is logged, not fatal).
+#   Q2      quality boot again for the probes run 1 lost to driver bugs (needles.py under python3 -I, no EVALDATA):
+#           ON: needles --own-turn, GSM8K + HumanEval, harness needles 400k / 100k; OFF: needles --own-turn, GSM8K +
+#           HumanEval.
+#   Q3      quality boot: chained GSM8K again with exemplars from item 1200, ON then OFF.
 #   Q<arm>  held cold boot (fresh private tier, harness pins incl. WW_PREFIX_OWN_OUTPUT_KV=0, WW_STEP_TIMING=1);
 #           identity: plan1 greedy (pins; reference 621a01bf3ed2); flip to the arm: C = production's schedule
 #           (WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1), X = C + WW_PREFIX_OWN_OUTPUT_KV=1; then, timed: planning C3
@@ -40,7 +45,7 @@ release_hold() {
     touch "$WD/RELEASE"; wait "$WB" 2>/dev/null; log "warm_bracket exit rc=$?"; WB=""
 }
 harness_at_exit release_hold
-[ $# -gt 0 ] || set -- T QC1 QX QC2 Q
+[ $# -gt 0 ] || set -- QC1 QX QC2 Q T
 log "session start: image $WW_IMAGE xid $X0 power_cap $(cat /sys/class/hwmon/hwmon5/power1_cap 2>/dev/null) steps [$*]"
 nvidia-smi --query-gpu=index,name,clocks.sm,clocks.max.sm,clocks.mem,power.limit --format=csv,noheader >> "$OUT/session.log"
 fault() {   # fault LABEL SINCE: stop on a new Xid, a fatal line or a dead engine
@@ -117,8 +122,8 @@ quality_set() {   # quality_set ON|OFF: the probes with the flag in that state
         --chain 4 --n 200 --exemplars 8 --conc 4
     probe "recall-$s" python3 -I "$REPO/tools/own_recall.py" --base "$BASE" --out "$OUT/recall-$s.jsonl" \
         --conversations 8 --turns 20 --history 20000 --conc 4
-    probe "ownturn-$s" python3 -I "$REPO/tools/needles.py" --base "$BASE" --seed 4102 --own-turn
-    probe "probe-$s" env PORT="$PORT" SERVED_MODEL="$WW_MODEL_ID" OUT="$OUT/probe-$s.jsonl" python3 -I "$PROBE"
+    probe "ownturn-$s" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102 --own-turn
+    probe "probe-$s" env PORT="$PORT" SERVED_MODEL="$WW_MODEL_ID" EVALDATA="$HOME/dsv41-evaldata" OUT="$OUT/probe-$s.jsonl" python3 -I "$PROBE"
     run "app-$s" 0 1 --tasks default
     snap "q$s-after"
 }
@@ -130,21 +135,51 @@ for step in "$@"; do
     T)
         log "T: GPU test cuda_e2e_reuse_decode_kv"
         ( set -a; . "$REPO/benchmarks/harness/production.env"; set +a
-          unset WW_PREFIX_DIR WW_SWAP_DIR
-          export WW_COLD_PLAN=$REPO/plans/cold-local.json WW_PREFIX_TURN_STEPS=0 WW_IDLE_OWN_OUTPUT=0
-          env -u SHELLOPTS bash "$REPO/tools/test_gpu.sh" cuda_e2e_reuse_decode_kv -- --nocapture ) > "$OUT/T.log" 2>&1
+          unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
+          # The production plan pins ~61 GiB of cold experts, over tools/ww_build.sh's 32 GiB test cap (the first two
+          # runs stalled in Model::open): the 336-expert subset of session router-early-fp8-push, no hot pin.
+          export WW_COLD_PLAN=$D/cold-test-plan.json WW_PREFIX_TURN_STEPS=0 WW_IDLE_OWN_OUTPUT=0
+          export WW_FLASHINFER_DIR="${WW_FLASHINFER_DIR:-$(sed -n "s/^WW_FLASHINFER_DIR=//p" "$_prod/deploy/.env" | tail -1)}"; : "${WW_FLASHINFER_DIR:=$HOME/.cache/flashinfer-946200de-handoff}"; export WW_FLASHINFER_DIR
+          timeout -k 30 1500 env -u SHELLOPTS bash "$REPO/tools/test_gpu.sh" cuda_e2e_reuse_decode_kv -- --nocapture ) > "$OUT/T.log" 2>&1
         rc=$?
         log "T rc=$rc $(grep -E 'test result|panicked|Error' "$OUT/T.log" | tail -3 | tr '\n' ' ')"
         [ "$(xid_count)" = "$X0" ] || { log "T: Xid changed: stop"; exit 9; }
-        [ $rc = 0 ] || { log "T failed: stop"; exit 4; }
+        [ $rc = 0 ] || log "T failed (rc $rc; recorded, the session goes on)"
         continue ;;
     Q)
         hold_boot Q
         quality_set ON
-        probe "qn400-ON" python3 -I "$REPO/tools/needles.py" --base "$BASE" --seed 4102 --words 127000
-        probe "qn100-ON" python3 -I "$REPO/tools/needles.py" --base "$BASE" --seed 4102
+        probe "qn400-ON" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102 --words 127000
+        probe "qn100-ON" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102
         quality_set OFF
         tier Q
+        release_hold
+        continue ;;
+    Q2)
+        hold_boot Q2
+        for s in ON OFF; do
+            flip "q$s:WW_PREFIX_OWN_OUTPUT_KV=$([ $s = ON ] && echo 1 || echo 0)"
+            probe "ownturn-$s" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102 --own-turn
+            probe "probe-$s" env PORT="$PORT" SERVED_MODEL="$WW_MODEL_ID" EVALDATA="$HOME/dsv41-evaldata" OUT="$OUT/probe-$s.jsonl" python3 -I "$PROBE"
+            if [ $s = ON ]; then
+                probe "qn400-ON" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102 --words 127000
+                probe "qn100-ON" env -C "$REPO/tools" python3 needles.py --base "$BASE" --seed 4102
+            fi
+            snap "q2$s"
+        done
+        tier Q2
+        release_hold
+        continue ;;
+    Q3)
+        # Second chained-GSM8K sample (run 1 had flips 3:1 against ON on 4 flips): another exemplar window
+        hold_boot Q3
+        for s in ON OFF; do
+            flip "q$s:WW_PREFIX_OWN_OUTPUT_KV=$([ $s = ON ] && echo 1 || echo 0)"
+            probe "chain2-$s" python3 -I "$REPO/benchmarks/harness/quality_multiturn.py" --base "$BASE" \
+                --out "$OUT/chain2-$s.jsonl" --chain 4 --n 200 --exemplars 8 --exemplar-start 1200 --conc 4
+            snap "q3$s"
+        done
+        tier Q3
         release_hold
         continue ;;
     QC*) set_=$C ;;

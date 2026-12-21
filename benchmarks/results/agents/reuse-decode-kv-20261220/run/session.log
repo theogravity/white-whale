@@ -1,0 +1,61 @@
+2026-12-20T22:27:25-08:00 session start: image white-whale:c346924 xid 0 power_cap 225000000 steps [QC1 QX QC2 Q T]
+0, NVIDIA GeForce RTX 5080, 225 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T22:27:25-08:00 boot C1 (held cold boot, fresh tier)
+2026-12-20T22:29:05-08:00 C1 holding
+2026-12-20T22:30:24-08:00 plan1-C1 rc=0 s=79 decode 180.2 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.01/0.91 s out 11463 sha dd2b3c97a903 kinds {'last_compute': 7, 'grid': 1}
+2026-12-20T22:39:57-08:00 c3-C1a rc=0 s=572 per-client 110.0 agg 251.0 overlap 5.7 % rows/req 2546 (later 1665) TTFT tool/user med 0.28/0.31 s out 143498 sha e5eca2237aed kinds {'last_compute': 16, 'own-output-exact': 85, 'turn': 9, 'grid': 3, 'last_prefix': 3}
+2026-12-20T22:50:24-08:00 c3-C1b rc=0 s=627 per-client 99.0 agg 263.0 overlap 4.8 % rows/req 2528 (later 2872) TTFT tool/user med 0.28/1.00 s out 164704 sha 70fd876970f9 kinds {'last_prefix': 14, 'last_compute': 5, 'turn': 6, 'own-output-exact': 67, 'grid': 7}
+2026-12-20T22:54:03-08:00 ud1-C1 rc=0 s=218 decode 192.8 tok/s rows/req 336 (later 383) TTFT tool/user med 0.09/0.19 s out 37050 sha a53acd6861f4 kinds {'last_prefix': 7, 'own-output-exact': 7, 'last_compute': 1}
+2026-12-20T22:59:32-08:00 c1-C1 rc=0 s=329 decode 181.3 tok/s rows/req 519 (later 578) TTFT tool/user med 0.15/0.93 s out 53052 sha 4f8df322a817 kinds {'last_prefix': 15, 'own-output-exact': 19, 'turn': 1, 'last_compute': 2}
+2026-12-20T22:59:57-08:00 e25-C1 rc=0 whole-wave [812.7801267526045] upstream [838.9508596542792] functions True
+2026-12-20T22:59:57-08:00 end-C1 own_output: {'kv': False, 'kv_stores': 0, 'kv_restores': 0, 'kv_restore_rows_saved': 0, 'kv_reused_decode_rows': 0, 'kv_prefer_exact': 0, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 178}
+2026-12-20T22:59:57-08:00 C1 tier: 25877940576 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run/W-C1-20261220T222725/prefix-scratch
+2026-12-20T23:00:12-08:00 warm_bracket exit rc=0
+2026-12-20T23:00:32-08:00 boot X (held cold boot, fresh tier)
+2026-12-20T23:02:12-08:00 X holding
+2026-12-20T23:03:30-08:00 plan1-X rc=0 s=78 decode 184.7 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.00/0.89 s out 11463 sha dd2b3c97a903 kinds {'last_compute': 7, 'grid': 1}
+2026-12-20T23:14:24-08:00 c3-Xa rc=0 s=653 per-client 108.6 agg 283.6 overlap 2.1 % rows/req 1344 (later 211) TTFT tool/user med 0.12/0.23 s out 185228 sha 16ae29195b92 kinds {'own-output-kv': 94, 'turn': 2, 'own-output-exact': 3, 'last_compute': 6}
+2026-12-20T23:24:01-08:00 c3-Xb rc=0 s=576 per-client 115.2 agg 298.4 overlap 1.9 % rows/req 196 (later 217) TTFT tool/user med 0.12/0.22 s out 171898 sha 160f73697978 kinds {'last_prefix': 13, 'own-output-kv': 87, 'last_compute': 2, 'own-output-derived': 1}
+2026-12-20T23:27:35-08:00 ud1-X rc=0 s=214 decode 194.8 tok/s rows/req 65 (later 70) TTFT tool/user med 0.08/0.19 s out 36779 sha 5c7f7c4bef28 kinds {'last_prefix': 8, 'own-output-exact': 4, 'own-output-kv': 3}
+2026-12-20T23:35:20-08:00 c1-X rc=0 s=465 decode 180.8 tok/s rows/req 50 (later 52) TTFT tool/user med 0.13/0.15 s out 79510 sha fb108ffec030 kinds {'last_prefix': 11, 'own-output-kv': 19, 'own-output-derived': 1, 'own-output-exact': 4}
+2026-12-20T23:35:45-08:00 e25-X rc=0 whole-wave [798.5122327335681] upstream [824.967598537405] functions True
+2026-12-20T23:35:46-08:00 end-X own_output: {'kv': True, 'kv_stores': 261, 'kv_restores': 203, 'kv_restore_rows_saved': 1637861, 'kv_reused_decode_rows': 306078, 'kv_prefer_exact': 24, 'kv_parent_missing': 0, 'kv_derived_restores': 2, 'kv_derived_rows_saved': 960, 'restores_exact': 11}
+2026-12-20T23:35:46-08:00 X tier: 13973823376 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run/W-X-20261220T230032/prefix-scratch
+2026-12-20T23:35:59-08:00 warm_bracket exit rc=0
+2026-12-20T23:36:19-08:00 boot C2 (held cold boot, fresh tier)
+2026-12-20T23:37:59-08:00 C2 holding
+2026-12-20T23:39:16-08:00 plan1-C2 rc=0 s=77 decode 187.0 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.02/0.90 s out 11463 sha dd2b3c97a903 kinds {'last_compute': 7, 'grid': 1}
+2026-12-20T23:49:19-08:00 c3-C2a rc=0 s=603 per-client 114.8 agg 239.0 overlap 5.7 % rows/req 2686 (later 1804) TTFT tool/user med 0.26/0.30 s out 144034 sha 197ead4d50a6 kinds {'last_compute': 16, 'own-output-exact': 81, 'turn': 9, 'grid': 3, 'last_prefix': 5}
+2026-12-20T23:59:15-08:00 c3-C2b rc=0 s=595 per-client 110.7 agg 278.0 overlap 4.8 % rows/req 2561 (later 2902) TTFT tool/user med 0.29/0.97 s out 165385 sha a9959e3e7805 kinds {'last_prefix': 15, 'last_compute': 5, 'turn': 9, 'own-output-exact': 65, 'grid': 7}
+2026-12-21T00:02:48-08:00 ud1-C2 rc=0 s=213 decode 198.3 tok/s rows/req 336 (later 383) TTFT tool/user med 0.08/0.19 s out 37050 sha a53acd6861f4 kinds {'last_prefix': 7, 'own-output-exact': 7, 'last_compute': 1}
+2026-12-21T00:08:10-08:00 c1-C2 rc=0 s=322 decode 185.4 tok/s rows/req 495 (later 551) TTFT tool/user med 0.13/0.93 s out 53052 sha 4f8df322a817 kinds {'last_prefix': 16, 'own-output-exact': 18, 'turn': 1, 'last_compute': 2}
+2026-12-21T00:08:34-08:00 e25-C2 rc=0 whole-wave [829.8779239774985] upstream [857.6744480131914] functions True
+2026-12-21T00:08:34-08:00 end-C2 own_output: {'kv': False, 'kv_stores': 0, 'kv_restores': 0, 'kv_restore_rows_saved': 0, 'kv_reused_decode_rows': 0, 'kv_prefer_exact': 0, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 171}
+2026-12-21T00:08:34-08:00 C2 tier: 25904554752 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run/W-C2-20261220T233619/prefix-scratch
+2026-12-21T00:08:45-08:00 warm_bracket exit rc=0
+2026-12-21T00:09:05-08:00 boot Q (held cold boot, fresh tier)
+2026-12-21T00:10:25-08:00 Q holding
+2026-12-21T00:10:26-08:00 qON-before own_output: {'kv': True, 'kv_stores': 0, 'kv_restores': 0, 'kv_restore_rows_saved': 0, 'kv_reused_decode_rows': 0, 'kv_prefer_exact': 0, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+2026-12-21T00:11:37-08:00 chain-ON rc=0 s=71 {"summary": true, "n": 200, "correct": 194, "accuracy": 0.97, "chain": 4, "exemplars": 8, "chained_correct": 146, "chained_n": 150, "prompt_tokens_mean": 972} 
+2026-12-21T00:12:20-08:00 recall-ON rc=0 s=43 {"summary": true, "produce": 80, "produce_valid": 80, "recall": 80, "recall_correct": 80, "later_restored_share": 0.9978} 
+2026-12-21T00:12:20-08:00 ownturn-ON rc=1 s=0 
+2026-12-21T00:12:21-08:00 probe-ON rc=1 s=0 
+2026-12-21T00:15:58-08:00 app-ON rc=0 s=217 decode 438.3 tok/s rows/req 1027 (later 39) TTFT tool/user med 0.07/0.17 s out 81272 sha 030aaaf0e299 kinds {'own-output-kv': 37, 'last_compute': 4}
+2026-12-21T00:15:58-08:00 qON-after own_output: {'kv': True, 'kv_stores': 402, 'kv_restores': 224, 'kv_restore_rows_saved': 591271, 'kv_reused_decode_rows': 81995, 'kv_prefer_exact': 115, 'kv_parent_missing': 0, 'kv_derived_restores': 111, 'kv_derived_rows_saved': 235008, 'restores_exact': 0}
+2026-12-21T00:15:58-08:00 qn400-ON rc=1 s=0 
+2026-12-21T00:15:58-08:00 qn100-ON rc=1 s=0 
+2026-12-21T00:15:59-08:00 qOFF-before own_output: {'kv': False, 'kv_stores': 402, 'kv_restores': 224, 'kv_restore_rows_saved': 591271, 'kv_reused_decode_rows': 81995, 'kv_prefer_exact': 115, 'kv_parent_missing': 0, 'kv_derived_restores': 111, 'kv_derived_rows_saved': 235008, 'restores_exact': 0}
+2026-12-21T00:17:34-08:00 chain-OFF rc=0 s=95 {"summary": true, "n": 200, "correct": 196, "accuracy": 0.98, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 969} 
+2026-12-21T00:18:32-08:00 recall-OFF rc=0 s=58 {"summary": true, "produce": 80, "produce_valid": 80, "recall": 80, "recall_correct": 80, "later_restored_share": 0.9345} 
+2026-12-21T00:18:32-08:00 ownturn-OFF rc=1 s=0 
+2026-12-21T00:18:32-08:00 probe-OFF rc=1 s=0 
+2026-12-21T00:22:22-08:00 app-OFF rc=0 s=230 decode 502.0 tok/s rows/req 5206 (later 5888) TTFT tool/user med 0.50/0.88 s out 80493 sha 9c30585bd9d4 kinds {'last_prefix': 5, 'last_compute': 36, 'grid': 2}
+2026-12-21T00:22:22-08:00 qOFF-after own_output: {'kv': False, 'kv_stores': 402, 'kv_restores': 224, 'kv_restore_rows_saved': 591271, 'kv_reused_decode_rows': 81995, 'kv_prefer_exact': 115, 'kv_parent_missing': 0, 'kv_derived_restores': 111, 'kv_derived_rows_saved': 235008, 'restores_exact': 0}
+2026-12-21T00:22:22-08:00 Q tier: 19013470176 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run/W-Q-20261221T000905/prefix-scratch
+2026-12-21T00:22:35-08:00 warm_bracket exit rc=0
+2026-12-21T00:22:35-08:00 T: GPU test cuda_e2e_reuse_decode_kv
+2026-12-21T00:34:59-08:00 T rc=101 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s 
+2026-12-21T00:34:59-08:00 T failed (rc 101; recorded, the session goes on)
+2026-12-21T00:34:59-08:00 session end xid 0

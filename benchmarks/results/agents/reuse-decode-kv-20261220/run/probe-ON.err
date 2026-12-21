@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/home/theo/src/deepseek-flash-v4.1-dual-rtx-6000/bench/quality_probe_sandboxed.py", line 121, in <module>
+    gsm = [json.loads(l) for l in open(f"{D}/gsm8k-test.jsonl")][:N_GSM]
+                                  ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/theo/src/deepseek-flash-v4.1-dual-rtx-6000/bench/evaldata/gsm8k-test.jsonl'

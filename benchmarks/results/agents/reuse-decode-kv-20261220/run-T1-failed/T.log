@@ -1,0 +1,1 @@
+test_gpu: set WW_FLASHINFER_DIR (FlashInfer 946200de) or pass --no-features
