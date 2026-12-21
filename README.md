@@ -11,10 +11,6 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
   ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, and RAM/disk KV offload.
-- **Image input:** the model's own vision encoder reads images sent as OpenAI, Anthropic or Responses image blocks;
-  images are cached with the prompt ([Images](#images)).
-- **Where the numbers come from:** it was built and tuned on one system, the [benchmark workstation](#benchmark-workstation), and every published number comes from it. Other systems that meet the [requirements](#requirements) can run it but may not reach the same performance.
-- **Names:** the crate, binary and image are `white-whale` ([names](docs/names.md)).
 
 ## Contents
 
