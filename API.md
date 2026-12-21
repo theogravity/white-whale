@@ -92,7 +92,7 @@ The boot log line is one of `admin flags: enabled (key required)`, `admin flags:
 | GET | `/v1/models/{id}` | | both | key mode | no | One entry, or 404 `model_not_found` |
 | GET | `/models/{id}` | `/v1/models/{id}` | both | key mode | no | |
 | GET | `/anthropic/v1/models/{id}` | `/v1/models/{id}` | both | key mode | no | 404 in the Anthropic shape |
-| GET | `/metrics` | | - | key mode | no | Counters, per-request rows, step times (JSON; see [`/metrics`](#metrics)) |
+| GET | `/metrics` | | - | key mode | no | Counters, per-request rows, step times (JSON, or the [Prometheus format](#prometheus-format) on request; see [`/metrics`](#metrics)) |
 | GET | `/admin/flags` | | - | key mode | no | See [Admin routes](#admin-routes) ([runtime flags](docs/notes/runtime-flags-2026-12-07.md)) |
 | POST | `/admin/flags` | | - | key mode | no | See [Admin routes](#admin-routes) |
 | POST | `/admin/flags/reset` | | - | key mode | no | See [Admin routes](#admin-routes) |
@@ -191,7 +191,8 @@ One body satisfies both SDKs (`tests/fixtures/api/models.json`, aliases trimmed)
 
 ### `/metrics`
 
-One JSON object, read-only, no engine call.
+One JSON object, read-only, no engine call. A request that asks for it gets the same sample in the
+[Prometheus text format](#prometheus-format) instead.
 
 - **Contents:** the scheduler, swap, prefix, decode-path and error counters, the runtime flag snapshot (`runtime_flags`), and the dashboard blocks below (`ww-top`, [docs/dashboard.md](docs/dashboard.md)).
 - **Kind:** **C** = cumulative since boot, **G** = gauge.
@@ -211,6 +212,7 @@ One JSON object, read-only, no engine call.
 | `spec` | object | C / G | `learned`, `lookup` (C): `{proposed, accepted, rounds}` per proposal source since boot (the `speculative source=` log lines' counts; `learned + lookup` = `draft_proposed` / `draft_accepted`); `step` (G): the same two for the last engine step alone |
 | `health` | object | G | What `GET /health` answers, so one poll covers both: `{status: 200, ok: true}`, or `{status: 503, ok: false, reason}` once the engine is down ([Health](#health)) |
 | `ttft_ms_sum`, `ttft_count` | f64, u64 | C | Arrival (request headers received, before body read, JSON parse and tokenization) to the first committed output token, summed over `ttft_count` requests |
+| `prefill_ms_sum`, `prefill_count` | f64, u64 | C | Admission (prefix restore included) to the first committed output token, summed over `prefill_count` requests: the queue wait and `prepare_ms` left out of `ttft_ms` (since 2026-12-21) |
 | `uptime_s` | f64 | G | Since the engine started serving (the listener is bound earlier, at process start; [Health](#health)) |
 | `boot_time_s` | f64 | | Process start to serving (checkpoint open, warm-up) |
 | `step_hang_s` | u64 | G | `WW_STEP_HANG_S`, the step watchdog's bound (0 = off; [Health](#health)) |
@@ -510,6 +512,74 @@ Cost: the request rows, the rings and the totals are updated under the scheduler
 - **Expert-cache counters:** one relaxed atomic add per full-slot lookup on a per-device cache line.
 - **Reads:** a `/metrics` read holds the lock only to copy (about 3 µs with 80 rows and full rings, `api::live::tests::snapshot_cost`); sorting and rendering happen after.
 
+#### Prometheus format
+
+Since 2026-12-21 `GET /metrics` also answers the Prometheus text format 0.0.4
+(`Content-Type: text/plain; version=0.0.4; charset=utf-8`) when the request asks for it. JSON stays the answer for
+every other request, so existing consumers are unchanged.
+
+| Request | Answer |
+|---|---|
+| `?format=prometheus` or `?format=json` | That format; any other value is a 400 |
+| `Accept` naming `text/plain` or `application/openmetrics-text` above `application/json` (what Prometheus scrapers send) | Prometheus |
+| `Accept` naming `application/json` at least as high | JSON |
+| No `Accept`, `*/*` (curl, httpx, reqwest) or a browser's header | `WW_METRICS_FORMAT`: `json` (default) or `prometheus` |
+
+- Both answers carry `Vary: Accept`. The body is the same sample as the JSON one; nothing new is measured.
+- `WW_METRICS_FORMAT=prometheus` is for clients that cannot send a header, such as llm-inference-bench. It is
+  runtime-switchable ([CONFIGURATION.md](CONFIGURATION.md)):
+  - `ww-top` asks for JSON explicitly and keeps working;
+  - the harness and `tools/*.py` readers send no `Accept` header, so they need `json` while they run.
+
+Native families (`white_whale_*`):
+
+| Family | Type | JSON source |
+|---|---|---|
+| `white_whale_build_info{version,revision,image}` | gauge (1) | `build` |
+| `white_whale_up` | gauge | `health.ok` (1 / 0) |
+| `white_whale_uptime_seconds` | gauge | `uptime_s` |
+| `white_whale_max_sequences` | gauge | `max_seqs` |
+| `white_whale_requests_running`, `_prefilling`, `_waiting`, `_swapped` | gauge | `active`, `prefilling`, `queue.depth`, `swapped` |
+| `white_whale_requests_started_total`, `_completed_total`, `_cancelled_total` | counter | `requests_started`, `requests_completed`, `requests_cancelled` |
+| `white_whale_request_errors_total` | counter | `request_errors.total` |
+| `white_whale_http_responses_total{class="4xx"\|"5xx"}` | counter | `errors.http_4xx`, `errors.http_5xx` |
+| `white_whale_generation_tokens_total`, `white_whale_reasoning_tokens_total` | counter | `generated_tokens`, `reasoning_tokens` |
+| `white_whale_prompt_tokens_total{source="computed"\|"cached"}` | counter | `prompt_tokens`, `prefix_reused_tokens` |
+| `white_whale_kv_tokens`, `white_whale_kv_capacity_tokens`, `white_whale_kv_usage_ratio` | gauge | `processed_tokens` (KV rows of the resident requests); `max_seqs` × the context window; their ratio |
+| `white_whale_time_to_first_token_seconds` | summary (`_sum`, `_count`) | `ttft_ms_sum`, `ttft_count` |
+| `white_whale_request_prefill_seconds` | summary (`_sum`, `_count`) | `prefill_ms_sum`, `prefill_count` |
+| `white_whale_spec_draft_tokens_total`, `_accepted_tokens_total`, `_rounds_total` `{source="learned"\|"lookup"}` | counter | `spec.learned`, `spec.lookup` |
+| `white_whale_expert_cache_hits_total`, `_misses_total`, `_evictions_total` | counter | `expert_cache` |
+| `white_whale_expert_cache_resident_experts`, `_capacity_experts`, `_usage_ratio` | gauge | `expert_cache` |
+| `white_whale_prefix_tier_ram_bytes`, `_ram_capacity_bytes`, `_disk_bytes`, `_disk_capacity_bytes` | gauge | `prefix_tier` |
+| `white_whale_prefix_tier_restores_total`, `_restore_tokens_total`, `_stores_total` | counter | `prefix_tier` |
+| `white_whale_gpu_memory_used_bytes{gpu}`, `white_whale_gpu_memory_total_bytes{gpu}` | gauge | `gpu[]` (absent with it) |
+| `white_whale_runtime_flags_generation` | gauge | `runtime_flags_generation` |
+
+**vLLM compatibility aliases.** The body starts with the vLLM names llm-inference-bench reads, so that tool detects
+the server as vLLM and validates its throughput from server counters. They are aliases of the families above, with
+vLLM's meaning:
+
+| Alias | Type | Value |
+|---|---|---|
+| `vllm:num_requests_running` | gauge | `white_whale_requests_running` |
+| `vllm:num_requests_waiting` | gauge | Queued + swapped (vLLM counts preempted requests as waiting) |
+| `vllm:kv_cache_usage_perc` | gauge | `white_whale_kv_usage_ratio` (0–1) |
+| `vllm:prompt_tokens_total` | counter | Computed + cached prompt tokens |
+| `vllm:prompt_tokens_by_source_total{source="local_compute"\|"local_cache_hit"}` | counter | Computed; cached |
+| `vllm:prompt_tokens_cached_total` | counter | Cached |
+| `vllm:generation_tokens_total` | counter | `white_whale_generation_tokens_total` |
+| `vllm:request_success_total` | counter | `white_whale_requests_completed_total` |
+| `vllm:request_prefill_time_seconds`, `vllm:time_to_first_token_seconds` | histogram (`+Inf` bucket only) | The two summaries above |
+| `vllm:spec_decode_num_drafts_total`, `_num_draft_tokens_total`, `_num_accepted_tokens_total` | counter | Draft rounds, proposed and accepted tokens, learned + lookup |
+
+- Not exported: per-position acceptance, `vllm:cache_config_info` (the engine has no block pool; the tool then
+  reports no KV budget and relies on its queue checks), preemptions, bucketed latency histograms.
+- KV usage is slot-based: the KV rows held by resident requests over `WW_MAX_SEQS` full windows. vLLM's is the share
+  of its block pool.
+- A request's prefill time counts from its admission, so a prefix restore is part of it, as an LMCache load is part
+  of vLLM's.
+
 ## Request fields
 
 Fields not listed are ignored without error (for example `metadata`, `top_p`, `top_k`, `logprobs`, `user`, `service_tier`, `cache_control`, `context_management`). Request headers such as `anthropic-version` and `anthropic-beta` are not read.
@@ -557,6 +627,8 @@ Fields not listed are ignored without error (for example `metadata`, `top_p`, `t
 | assistant `reasoning_content` / `reasoning` | honoured | | Previous thinking, kept per [thinking retention](#thinking-and-effort) |
 | assistant `tool_calls`, tool `tool_call_id` | honoured | | Arguments as JSON string or object |
 | `stream_options.include_usage` | honoured | `false` | Adds a final usage chunk |
+| `stream_options.continuous_usage_stats` | honoured | `false` | vLLM extension: with `include_usage`, every chunk also carries the usage so far ([Continuous usage](#continuous-usage)) |
+| `ignore_eos` | honoured | `false` | vLLM extension: boolean (else 400); generate to the output limit ([ignore_eos](#ignore_eos)) |
 
 ### OpenAI Responses
 
@@ -969,6 +1041,26 @@ Frames have no `event:` line. Every chunk carries `id`, `object: "chat.completio
 | 6 | `"choices":[]`, `"usage":{"prompt_tokens":174,"completion_tokens":8,"total_tokens":182,"prompt_tokens_details":{"cached_tokens":5},"completion_tokens_details":{"reasoning_tokens":4},"prompt_cache_hit_tokens":5,"prompt_cache_miss_tokens":169}` | Only with `stream_options.include_usage` |
 | 7 | `[DONE]` | |
 
+### Continuous usage
+
+`"stream_options": {"include_usage": true, "continuous_usage_stats": true}` (vLLM's extension, since 2026-12-21)
+adds the usage so far to every OpenAI chat chunk:
+
+| Chunk | `usage` |
+|---|---|
+| Every chunk: role, reasoning, text, tool call, finish | `prompt_tokens`, `completion_tokens` (output tokens consumed so far), `total_tokens` |
+| The final usage-only chunk (`choices: []`) | The full usage object, as with `include_usage` alone |
+
+- The counts are cumulative: `completion_tokens` never falls, and the finish chunk equals the final usage.
+- Reasoning tokens are completion tokens, so the count rises inside thinking too.
+- A chunk can add several tokens:
+  - a speculative step commits several at once;
+  - tokens the decoder or the stop and tool-call parsers hold back count in the next chunk sent;
+  - the end-of-sequence token counts in the finish chunk.
+- `continuous_usage_stats` without `include_usage` adds nothing, as in vLLM.
+- Chat completions only. The Anthropic wire reports usage in `message_start` and `message_delta`; the Responses API
+  has no `stream_options` and reports it in `response.completed` / `response.incomplete`. Both ignore the field.
+
 ### OpenAI Responses (`responses.sse`)
 
 Each frame has `event: <type>`, and `data` carries `type` and a `sequence_number` counting from 0. There is no `[DONE]`.
@@ -1016,6 +1108,25 @@ Each frame has `event: <type>`, and `data` carries `type` and a `sequence_number
 | Tool call(s) | `tool_use` | `tool_calls` | `completed` |
 | Output limit | `max_tokens` | `length` | `incomplete`, `max_output_tokens` |
 | Stop sequence | `stop_sequence` (+ `stop_sequence`) | `stop` | `completed` |
+
+### ignore_eos
+
+`"ignore_eos": true` (OpenAI chat, vLLM's extension, since 2026-12-21) generates to the output limit. The semantics
+follow vLLM:
+
+| Aspect | Behaviour |
+|---|---|
+| End of sequence | Does not end the answer. The token counts in `completion_tokens` and is the next input; it never appears in the text (vLLM skips special tokens) |
+| How it ends | At the output limit: `finish_reason: "length"` |
+| Stop sequences | Still end the answer ([Stop sequences](#stop-sequences)); vLLM's `ignore_eos` ignores only the end-of-sequence token |
+| No `max_tokens` | Runs to `WW_DEFAULT_MAX_TOKENS`, else to the end of the window: send a limit |
+| Thinking | An end of sequence inside the thinking does not close it; the reasoning continues until `</think>` |
+| Tool calls | A call the model writes is returned, generation continues after it, and the turn ends `length`, not `tool_calls`; what follows the calls block is returned as answer text |
+| Prefix cache | An answer that passed an end-of-sequence token is not stored for own-output reuse: the client cannot re-send that token |
+| Other wires | The Anthropic and Responses wires ignore the field |
+
+- A non-boolean value is a 400.
+- Without the field, or with `false`, nothing changes: the engine's step is the same code with the same tokens.
 
 ### Stop sequences
 
@@ -1215,9 +1326,10 @@ Going direct skips the `~/llm` LiteLLM proxy (`lite-llm/litellm_config.yaml`, `l
 |---|---|
 | `tool_choice` `allowed_tools`, hosted-tool choices | 400 (`auto`, `none`, `required` / `any` and named tools are served: [Forced tool choice](#forced-tool-choice)) |
 | `n` > 1 | 400 |
-| `logprobs`, `top_logprobs` | Ignored |
+| `logprobs`, `top_logprobs`, `logit_bias` | Ignored |
 | `top_p`, `top_k`, `presence_penalty`, `frequency_penalty` | Ignored |
 | FIM / `/completions`, `suffix` | No route (404) |
+| vLLM's `/tokenize`, `/version`; SGLang's `/get_server_info` | No route (404) |
 | Assistant prefill / prefix completion | 400 |
 | `previous_response_id`, `item_reference`, background responses | 400 (no storage); `background` ignored |
 | Documents, files; video, audio, image output | Text placeholders for documents and files; images are input ([Images](#images)) |

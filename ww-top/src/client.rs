@@ -176,7 +176,9 @@ impl Client {
     }
 
     fn get(&self, path: &str) -> Fetch {
-        let mut req = self.agent.get(format!("{}{path}", self.base));
+        // JSON explicitly: an engine whose `/metrics` default is Prometheus (`WW_METRICS_FORMAT`) still
+        // answers this poll with JSON.
+        let mut req = self.agent.get(format!("{}{path}", self.base)).header("Accept", "application/json");
         if let Some(k) = &self.key {
             req = req.header("Authorization", format!("Bearer {k}"));
         }

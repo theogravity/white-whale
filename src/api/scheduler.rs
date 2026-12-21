@@ -244,6 +244,9 @@ pub(super) trait BatchEngine {
     fn set_sampling(_session: &mut Self::Session, _step: crate::thinking_temperature::Step) {}
     /// The request's reasoning style (`think_style`, not none), for its log lines; set at admission.
     fn set_think_style(_session: &mut Self::Session, _style: &'static str) {}
+    /// The request's `ignore_eos` (OpenAI extension): an end-of-sequence token no longer ends the
+    /// session; set at admission, before its first step (`Session::set_ignore_eos`).
+    fn set_ignore_eos(_session: &mut Self::Session) {}
     /// The session's next step would wait on an image decode (security review 2026-12-16, F3): it sits
     /// this step out and keeps its slot; checked again before every step.
     fn images_waiting(&self, _session: &Self::Session) -> bool {
@@ -348,6 +351,9 @@ impl BatchEngine for ServingModel {
     fn set_think_style(session: &mut Session, style: &'static str) {
         session.set_think_style(style)
     }
+    fn set_ignore_eos(session: &mut Session) {
+        session.set_ignore_eos()
+    }
     fn images_waiting(&self, session: &Session) -> bool {
         self.model.images_waiting(session)
     }
@@ -380,6 +386,9 @@ fn admit<'t, E: BatchEngine>(
         cancel_job(metrics, &mut track, "-", ClientGone::Disconnected);
         return None;
     }
+    // `request_prefill_seconds` (Prometheus) / `prefill_ms_sum`: admission (restore included) to the
+    // first output token.
+    track.admitted = Some(Instant::now());
     // `WW_PREFIX_RESTORE_ASYNC`: how long the job waited for its read (it was
     // not runnable before the read landed). The hold lives until `start`
     // returned: its staged bytes are what `restore_at` takes.
@@ -410,6 +419,9 @@ fn admit<'t, E: BatchEngine>(
             if let Some(style) = input.think_style.filter(|s| *s != crate::think_style::Style::None) {
                 E::set_think_style(&mut session, style.name());
             }
+            if input.ignore_eos {
+                E::set_ignore_eos(&mut session);
+            }
             Some(Box::new(Active {
                 session,
                 decoder: tokenizer.decode_stream(false),
@@ -426,6 +438,8 @@ fn admit<'t, E: BatchEngine>(
                 track,
                 sampling,
                 share_restored: 0,
+                ignore_eos: input.ignore_eos,
+                passed_eos: 0,
             }))
         }
         Err(err) => {
@@ -755,6 +769,10 @@ fn fold<E: BatchEngine>(m: &mut Metrics, metrics: &Mutex<Metrics>, a: &mut Activ
         m.ttft_ms_sum += ms;
         m.ttft_count += 1;
         t.ttft_reported = true;
+        if let (Some(first), Some(admitted)) = (t.first_token, t.admitted) {
+            m.prefill_ms_sum += first.saturating_duration_since(admitted).as_secs_f64() * 1e3;
+            m.prefill_count += 1;
+        }
     }
     let Some(guard) = t.row.as_ref().filter(|g| g.owned_by(metrics)) else { return };
     let Some(row) = m.live.table.get_mut(guard.slot()) else { return };
@@ -1324,7 +1342,9 @@ pub(super) fn schedule_with_flags<E: BatchEngine>(
                 continue;
             }
             let tool = terminal.is_ok() && a.output.n_calls > 0 && a.parser.stop.is_none();
-            let clean = terminal.is_ok() && a.parser.stop.is_none();
+            // An answer that passed an end-of-sequence token (`ignore_eos`) is not clean either: the
+            // client cannot re-send that token (it is not in the text), so no own-output store.
+            let clean = terminal.is_ok() && a.parser.stop.is_none() && a.passed_eos == 0;
             respond(a.reply, &a.output, terminal, runtime);
             if clean {
                 ended.push((a.session, tool, clean, a.parser.tools()));

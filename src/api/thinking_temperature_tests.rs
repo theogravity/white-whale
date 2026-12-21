@@ -32,6 +32,8 @@ fn prepared(thinking: bool, temperature: f32, thinking_temperature: Option<f32>)
         stops: vec![],
         stream: false,
         include_usage: false,
+        continuous_usage: false,
+        ignore_eos: false,
         default_max: DEFAULT_MAX_TOKENS,
         dropped: vec![],
         namespaces: vec![],

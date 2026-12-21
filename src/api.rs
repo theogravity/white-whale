@@ -5,6 +5,8 @@ use crate::{
     model::{Model, Session, Step},
 };
 #[cfg(test)]
+mod bench_compat_tests;
+#[cfg(test)]
 mod conformance_tests;
 #[cfg(test)]
 mod context_tests;
@@ -13,6 +15,7 @@ mod http_server;
 mod liveness_tests;
 mod live;
 mod liveness;
+pub(crate) mod prometheus;
 mod request_errors;
 mod scheduler;
 mod shutdown;
@@ -447,6 +450,12 @@ struct Prepared {
     stops: Vec<String>,
     stream: bool,
     include_usage: bool,
+    /// `stream_options.continuous_usage_stats` with `include_usage` (OpenAI chat, a vLLM extension):
+    /// every streamed chunk carries the cumulative usage (API.md "Continuous usage").
+    continuous_usage: bool,
+    /// `ignore_eos` (OpenAI chat, a vLLM extension): generate to the output limit; an
+    /// end-of-sequence token neither ends nor appears in the answer (API.md "ignore_eos").
+    ignore_eos: bool,
     /// Output limit applied when the request sets none (for the `x-ww-*` headers).
     default_max: u64,
     /// Tool types removed under `WW_DROP_UNSUPPORTED_TOOLS=1`.
@@ -695,6 +704,14 @@ fn finish(
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().context("stream must be a boolean")?,
     };
+    // vLLM's extensions, on the chat completions wire only (API.md "Continuous usage", "ignore_eos").
+    let include_usage = req["stream_options"]["include_usage"] == true;
+    let continuous_usage =
+        wire == Wire::OpenAi && include_usage && req["stream_options"]["continuous_usage_stats"] == true;
+    let ignore_eos = match (wire, req.get("ignore_eos")) {
+        (Wire::OpenAi, Some(v)) if !v.is_null() => v.as_bool().context("ignore_eos must be a boolean")?,
+        _ => false,
+    };
     if !count {
         crate::vision::intake::stats::admitted(intaken.len(), image_tokens);
     }
@@ -711,7 +728,9 @@ fn finish(
         seed,
         stops,
         stream,
-        include_usage: req["stream_options"]["include_usage"] == true,
+        include_usage,
+        continuous_usage,
+        ignore_eos,
         default_max,
         dropped,
         namespaces,
@@ -1464,6 +1483,10 @@ struct Metrics {
     /// Arrival to first output token, summed over `ttft_count` requests.
     ttft_ms_sum: f64,
     ttft_count: u64,
+    /// Admission (prefix restore included) to the first output token, summed over `prefill_count`
+    /// requests (the Prometheus `request_prefill_seconds`).
+    prefill_ms_sum: f64,
+    prefill_count: u64,
     /// Seconds since the engine started serving (`Startup` bound the listener earlier); process start to that point.
     uptime_s: f64,
     boot_time_s: f64,
@@ -1516,7 +1539,29 @@ static CONTEXT_LENGTH_EXCEEDED: AtomicU64 = AtomicU64::new(0);
 /// `WW_BUILD_REVISION` wins (`ApiConfig::build_revision`).
 const GIT_REVISION: &str = env!("WHITE_WHALE_GIT_REVISION");
 
-async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
+/// `GET /metrics`: the JSON object, or the Prometheus text format (`prometheus::negotiate`: a
+/// `?format=` query, an `Accept` header that prefers it, else `WW_METRICS_FORMAT`).
+async fn metrics(State(s): State<Arc<ServerState>>, headers: HeaderMap, uri: Uri) -> Response {
+    let accept = headers.get(axum::http::header::ACCEPT).and_then(|v| v.to_str().ok());
+    let format = match prometheus::negotiate(accept, uri.query(), prometheus::configured()) {
+        Ok(format) => format,
+        Err(msg) => return Wire::of_path(uri.path()).error(StatusCode::BAD_REQUEST, &msg),
+    };
+    let sample = metrics_sample(&s).await;
+    let mut response = match format {
+        prometheus::Format::Json => Json(sample).into_response(),
+        prometheus::Format::Prometheus => (
+            [(axum::http::header::CONTENT_TYPE, prometheus::CONTENT_TYPE)],
+            prometheus::render(&sample, s.context),
+        )
+            .into_response(),
+    };
+    response.headers_mut().insert(axum::http::header::VARY, HeaderValue::from_static("accept"));
+    response
+}
+
+/// One `/metrics` sample (both representations render it).
+async fn metrics_sample(s: &ServerState) -> Metrics {
     // Under the scheduler's lock only copies: the counters (with the scheduler state moved out
     // for the clone and back), the rings (fixed arrays) and the rows (`Arc<str>` strings). Sorting,
     // percentiles and the row views run after the lock is released (live::tests::snapshot_cost).
@@ -1620,7 +1665,7 @@ async fn metrics(State(s): State<Arc<ServerState>>) -> Json<Metrics> {
     if s.config.metrics_gpu {
         sample.gpu = tokio::task::spawn_blocking(live::gpus).await.unwrap_or_default();
     }
-    Json(sample)
+    sample
 }
 
 fn flag_error(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Value) {
@@ -2040,6 +2085,12 @@ struct Output {
     active: Option<Kind>,
     n_calls: usize,
     include_usage: bool,
+    /// `stream_options.continuous_usage_stats`: every OpenAI chunk carries `usage` with
+    /// `completion` output tokens (vLLM's semantics).
+    continuous_usage: bool,
+    /// Output tokens consumed so far (end-of-sequence included once the answer ends): the
+    /// `completion_tokens` of a continuous-usage chunk.
+    completion: usize,
     /// Responses `sequence_number` of the next event.
     seq: Cell<u64>,
     /// (tool name, namespace) for Responses calls (`function_call.namespace`).
@@ -2069,13 +2120,23 @@ impl Output {
             active: None,
             n_calls: 0,
             include_usage: input.include_usage,
+            continuous_usage: input.continuous_usage,
+            completion: 0,
             seq: Cell::new(0),
             namespaces: input.namespaces.clone(),
         }
     }
     fn chunk(&self, delta: Value, finish: Option<&str>) -> Value {
-        json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,"model":self.model,
-            "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
+        let mut chunk = json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,
+            "model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":finish}]});
+        if self.continuous_usage {
+            // vLLM (`continuous_usage_stats`): the cumulative counts on every chunk, the first one
+            // (0 output tokens) and the finish chunk included; the final usage-only chunk keeps the
+            // full usage object.
+            chunk["usage"] = json!({"prompt_tokens":self.prompt,"completion_tokens":self.completion,
+                "total_tokens":self.prompt + self.completion});
+        }
+        chunk
     }
     fn anthropic_usage(&self, count: usize) -> Value {
         json!({"input_tokens":self.prompt - self.cached,"output_tokens":count,
@@ -2354,6 +2415,7 @@ impl Output {
             _ => "stop",
         };
         let usage = self.openai_usage(count);
+        self.completion = count;
         if tx.is_some() {
             send(tx, None, self.chunk(json!({}), Some(reason)))?;
             if self.include_usage {
@@ -2389,6 +2451,9 @@ impl Output {
         )
     }
 }
+/// The checkpoint's end-of-sequence id (`config.json` `eos_token_id`, checked at load;
+/// `Session::emit`).
+const EOS_TOKEN: u32 = 1;
 fn send(tx: Option<&EventChannel>, name: Option<&str>, value: Value) -> Result<()> {
     if let Some(tx) = tx {
         let mut event = Event::default().data(value.to_string());
@@ -2432,6 +2497,10 @@ struct Active<'t, S> {
     /// `WW_PREFIX_SHARE`: share-restored prompt rows already moved from
     /// prefilled to restored (`scheduler::fold`).
     share_restored: usize,
+    /// The request's `ignore_eos`, and the end-of-sequence tokens it passed (counted as output,
+    /// never decoded into text, as vLLM skips special tokens).
+    ignore_eos: bool,
+    passed_eos: usize,
 }
 impl<S> Active<'_, S> {
     fn consume(&mut self, step: Step) -> Result<Option<Value>> {
@@ -2443,8 +2512,14 @@ impl<S> Active<'_, S> {
         }
         for token in step.tokens {
             self.count += 1;
+            self.output.completion = self.count;
             if self.parser.reasoning() {
                 self.output.reasoning_tokens += 1;
+            }
+            // Only `ignore_eos` lets the end-of-sequence token into `tokens` (`Session::emit`).
+            if self.ignore_eos && token == EOS_TOKEN {
+                self.passed_eos += 1;
+                continue;
             }
             if let Some(text) = self.decoder.step(token).map_err(|e| anyhow!("{e}"))? {
                 for delta in self.parser.push(&text, false)? {
@@ -2564,6 +2639,9 @@ mod tests {
         /// `TestEngine::drafts` / `restore` at admission.
         drafts: bool,
         restore: crate::model::Restore,
+        /// `set_ignore_eos`: the scripted end of sequence becomes token 1 (the end-of-sequence id),
+        /// then `output_token`, until the limit (as `Session::emit`).
+        ignore_eos: bool,
     }
     #[derive(Default)]
     pub(super) struct TestEngine {
@@ -2665,6 +2743,7 @@ mod tests {
                 sampling: crate::thinking_temperature::Step { temperature, ..Default::default() },
                 drafts: self.drafts,
                 restore: self.restore,
+                ignore_eos: false,
             })
         }
         fn prefetch(
@@ -2782,6 +2861,9 @@ mod tests {
             s.rounds = usize::from_le_bytes(image.as_ref().try_into()?);
             Ok(())
         }
+        fn set_ignore_eos(s: &mut TestSession) {
+            s.ignore_eos = true;
+        }
         fn set_sampling(s: &mut TestSession, step: crate::thinking_temperature::Step) {
             s.sampling = step;
         }
@@ -2827,6 +2909,12 @@ mod tests {
                     s.rounds += 1;
                     let emitted = s.rounds.saturating_sub(s.prefill_ticks);
                     let scripted_end = !self.script.is_empty() && emitted >= self.script.len();
+                    if s.ignore_eos && !self.script.is_empty() && emitted > self.script.len() {
+                        // Past the script: the end of sequence it would have ended on, then more.
+                        let token = if emitted == self.script.len() + 1 { super::EOS_TOKEN } else { self.output_token };
+                        return Ok(Step { tokens: vec![token], finished: s.rounds == s.limit + s.prefill_ticks, eos: false });
+                    }
+                    let scripted_end = scripted_end && !s.ignore_eos;
                     Ok(Step {
                         tokens: if emitted == 0 {
                             vec![]
@@ -2864,6 +2952,8 @@ mod tests {
             stops: vec![],
             stream: false,
             include_usage: false,
+            continuous_usage: false,
+            ignore_eos: false,
             default_max: DEFAULT_MAX_TOKENS,
             dropped: vec![],
             namespaces: vec![],

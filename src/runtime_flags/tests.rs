@@ -283,6 +283,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_SPEC_ACCEPT_DELTA", &["0.3", "0.2", "1"]),
         ("WW_THINKING_TEMPERATURE", &["0", "0.3", "1", "1.5", "2"]),
         ("WW_THINK_STYLE", &["none", "terse"]),
+        ("WW_METRICS_FORMAT", &["json", "prometheus"]),
         ("WW_TOKENIZER", &["hf", "fast", "parallel"]),
         ("WW_PREFIX_TURN_MIN_GAP", &["128", "1024", "4097", "16384"]),
         ("WW_CONFIDENCE_POLICY", &["none", "cap:5", "fixed:0.4+survival:0.2/fixed:0.5+survival:0.2"]),
@@ -434,6 +435,9 @@ fn encodings_match_the_boot_readers() {
     assert_eq!(code("WW_THINK_STYLE", None), 0);
     assert_eq!(code("WW_THINK_STYLE", Some("none")), 0);
     assert_eq!(code("WW_THINK_STYLE", Some("terse")), 1);
+    assert_eq!(code("WW_METRICS_FORMAT", None), 0);
+    assert_eq!(code("WW_METRICS_FORMAT", Some("json")), 0);
+    assert_eq!(code("WW_METRICS_FORMAT", Some("prometheus")), 1);
     assert_eq!(code("WW_TOKENIZER", None), 0);
     assert_eq!(code("WW_TOKENIZER", Some("hf")), 0);
     assert_eq!(code("WW_TOKENIZER", Some("fast")), 1);
@@ -560,7 +564,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &DRAFT_SKIP, &DRAFT_SKIP_AFTER, &DRAFT_SKIP_PROBE_EVERY, &DRAFT_BATCH_SELECT, &SPEC_SAMPLING, &SPEC_SAMPLING_DRAFT_TEMP,
         &SPEC_SAMPLING_DEVICE, &SPEC_VERIFY_SPLIT, &SPEC_VERIFY_HOIST_Q, &SPEC_VERIFY_PREFETCH,
         &SPEC_ACCEPT, &SPEC_ACCEPT_EPS, &SPEC_ACCEPT_DELTA,
-        &THINKING_TEMPERATURE, &THINK_STYLE, &TOKENIZER, &CONFIDENCE_POLICY, &CONFIDENCE_POLICY_SOLO, &CONFIDENCE_TRACE,
+        &THINKING_TEMPERATURE, &THINK_STYLE, &METRICS_FORMAT, &TOKENIZER, &CONFIDENCE_POLICY, &CONFIDENCE_POLICY_SOLO, &CONFIDENCE_TRACE,
         &IDLE_TOOL_PREFILL_MAX_TOKENS, &PROMPT_LOOKUP, &LOOKUP_K, &ADAPTIVE_LOOKUP, &OUTPUT_LOOKUP,
         &C1_OUTPUT_CONSENSUS, &EXTEND_REPETITION, &HEAD_PARALLEL_PREFILL, &HEAD_PARALLEL_MIXED, &PREFIX_SHARE,
         &PREFIX_SHARE_WINDOW_MS, &PREFIX_SHARE_MIN_TOKENS,

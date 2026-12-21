@@ -650,6 +650,8 @@ pub(crate) static SPEC_ACCEPT_DELTA: Override = Override::new();
 pub(crate) static THINKING_TEMPERATURE: Override = Override::new();
 /// `WW_THINK_STYLE` (src/think_style.rs): 0 none, 1 terse.
 pub(crate) static THINK_STYLE: Override = Override::new();
+/// `WW_METRICS_FORMAT` (src/api/prometheus.rs): 0 json, 1 prometheus.
+pub(crate) static METRICS_FORMAT: Override = Override::new();
 /// `WW_TOKENIZER` (src/tokenizer_mode.rs): 0 hf, 1 fast, 2 parallel.
 pub(crate) static TOKENIZER: Override = Override::new();
 /// `WW_PREFIX_TURN_STEPS` / `WW_PREFIX_TURN_MIN_GAP` (src/prefix_turn.rs).
@@ -922,7 +924,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 114] = [
+pub(crate) static FLAGS: [Flag; 115] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1094,6 +1096,12 @@ pub(crate) static FLAGS: [Flag; 114] = [
            valid: |v| crate::think_style::parse(Some(v)).is_ok(),
            encode: crate::think_style::encode,
            target: Target::Cell(&THINK_STYLE), idle_only: false },
+    // The `/metrics` representation for a request that names none (src/api/prometheus.rs): read once
+    // per `/metrics` request in the HTTP handler; no engine state.
+    Flag { name: "WW_METRICS_FORMAT", accepts: "json or prometheus (empty = json)",
+           valid: |v| crate::api::prometheus::parse(Some(v)).is_ok(),
+           encode: crate::api::prometheus::encode,
+           target: Target::Cell(&METRICS_FORMAT), idle_only: false },
     // Prompt tokenisation (src/tokenizer_mode.rs): read once per request when its prompt is encoded; every value
     // gives the same ids, so a change can meet live sessions.
     Flag { name: "WW_TOKENIZER", accepts: "hf, fast or parallel (empty = hf)",

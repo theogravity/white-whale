@@ -663,6 +663,8 @@ pub(super) struct Track {
     pub arrival: Instant,
     pub row: Option<RowGuard>,
     pub first_token: Option<Instant>,
+    /// Admission (`scheduler::admit`, before the engine's `start`): the origin of the prefill time.
+    pub admitted: Option<Instant>,
     pub ttft_reported: bool,
     pub steps: u64,
     pub reported: Reported,
@@ -703,6 +705,7 @@ impl Default for Track {
             arrival: Instant::now(),
             row: None,
             first_token: None,
+            admitted: None,
             ttft_reported: false,
             steps: 0,
             reported: Reported::default(),

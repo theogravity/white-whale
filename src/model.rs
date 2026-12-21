@@ -1089,6 +1089,9 @@ pub(crate) struct Session {
     /// emitted but never fed, so it is not in `ids`); `None` otherwise.
     /// `WW_IDLE_OWN_OUTPUT` renders the whole output from `ids` and it.
     final_token: Option<u32>,
+    /// The request's `ignore_eos` (OpenAI extension, API.md "ignore_eos"): an end-of-sequence
+    /// token is emitted and fed like any other token, so only the limit ends the session.
+    ignore_eos: bool,
     /// `WW_PREFIX_OWN_OUTPUT_KV` in effect at admission: the finish stores a
     /// decode-KV snapshot (src/own_output.rs).
     own_kv: bool,
@@ -1333,9 +1336,16 @@ impl Session {
         !self.finished && self.pos < self.prompt_len
     }
 
+    /// `ignore_eos` (set at admission, before the first step): an end-of-sequence token no longer
+    /// ends the session. Speculative rounds still end at it (it is never an accepted draft), so it
+    /// only ever arrives as `emit`'s `next`.
+    pub(crate) fn set_ignore_eos(&mut self) {
+        self.ignore_eos = true;
+    }
+
     fn emit(&mut self, mut tokens: Vec<u32>, next: u32) -> Step {
         self.emitted += tokens.len() + 1;
-        let eos = next == 1;
+        let eos = next == 1 && !self.ignore_eos;
         self.finished = eos || self.emitted == self.limit;
         if !eos {
             tokens.push(next);
@@ -2465,6 +2475,7 @@ impl Model {
             probe_step: None,
             share,
             final_token: None,
+            ignore_eos: false,
             own_kv,
             own_derived: own_hit.is_some(),
             own_first_decode: own_hit.as_ref().map_or(prompt_len, |&(_, _, first)| first),
@@ -5809,6 +5820,7 @@ mod tests {
             clips: vec![],
             share: Default::default(),
             final_token: None,
+            ignore_eos: false,
             own_kv: false,
             own_derived: false,
             own_parent: None,
@@ -5844,6 +5856,29 @@ mod tests {
         // token for the rendering; an end-of-sentence stop has none.
         assert_eq!(length.final_token, Some(40));
         assert_eq!(stop.final_token, None);
+    }
+
+    /// `ignore_eos`: an end-of-sequence token is an ordinary token (emitted, fed as the next input,
+    /// counted against the limit); only the limit ends the session. Without it nothing changes.
+    #[test]
+    fn ignore_eos_emits_and_feeds_the_end_of_sequence_token() {
+        let mut s = sequence(4);
+        s.set_ignore_eos();
+        let step = s.emit(vec![90], 1);
+        assert_eq!(step.tokens, [90, 1]);
+        assert!(!step.eos && !step.finished);
+        assert_eq!(s.ids[s.pos], 1, "the end-of-sequence token is the next input");
+        let step = s.emit(vec![], 1);
+        assert_eq!(step.tokens, [1]);
+        assert!(!step.eos && !step.finished);
+        let step = s.emit(vec![], 7);
+        assert!(step.finished && !step.eos, "the limit ends it");
+        assert_eq!(s.emitted, 4);
+        assert_eq!(s.final_token, Some(7));
+        let mut plain = sequence(4);
+        let step = plain.emit(vec![90], 1);
+        assert_eq!(step.tokens, [90]);
+        assert!(step.eos && step.finished);
     }
 
     /// `thinking_temperature` x `WW_SPEC_ACCEPT=typical`. (1) A thinking

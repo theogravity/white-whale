@@ -2509,6 +2509,16 @@ source = "src/api.rs"
 doc = "1 publishes /metrics requests[].client_tag (Anthropic metadata.user_id, else OpenAI user; first 64 characters), 0 sends null. An open server (no key) answers /metrics to anyone who can reach the port, so it does not publish these client identifiers unless this is 1."
 note = "Read at boot (src/api.rs@@let metrics_client_tag = switch(\"WW_METRICS_CLIENT_TAG\", key.is_some())?;@@); only 0 or 1 accepted."
 
+[flags.WW_METRICS_FORMAT]
+group = "observability"
+kind = "enum"
+values = "json, prometheus"
+default = "unset (json)"
+status = "active"
+source = "src/api/prometheus.rs"
+doc = "The GET /metrics representation for a request that names none: no Accept header, Accept */* (curl, httpx, reqwest), or a browser's. json (the default) is the JSON object every existing consumer reads; prometheus is the Prometheus text format with the white_whale_* families and the vllm:* compatibility aliases (API.md, Prometheus format). Whatever the value, ?format=json|prometheus and an Accept header that prefers application/json or text/plain / application/openmetrics-text (Prometheus scrapers) get what they ask for. ww-top asks for JSON explicitly."
+note = "Runtime-switchable: read once per /metrics request in the HTTP handler (src/api/prometheus.rs@@pub(crate) fn configured() -> Format {@@); no engine state, so it never touches inference. prometheus exists for clients that cannot send an Accept header, such as llm-inference-bench (it scrapes /metrics with httpx's Accept */* and detects vLLM from the first 2 KB): set it for such a run, then back. Harness and tools/*.py readers of /metrics send no Accept header, so they need json while they run. Not in the production profile."
+
 [flags.WW_METRICS_GPU]
 group = "observability"
 kind = "bool"
