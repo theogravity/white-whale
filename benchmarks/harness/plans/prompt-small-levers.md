@@ -56,3 +56,10 @@ warm re-sends of the first 60k and 196k (cache hit, same hash); `/metrics` befor
 `tools/ww status` and one chat request. Every foreground command under 10 minutes; the session runs in the background
 with polls. Scratch tiers (`~/.cache/white-whale-bracket/<image id>`, the harness's private tiers) and
 `/run/user/1000/ww-auth.*` directories left by the session are deleted at the end.
+
+## Amendment (2026-12-20 15:45, after run 1)
+
+Run 1 (`white-whale:4d2dfc3`, 15:34–15:38) stopped at G: the engine's F5 used the FP32 plan's algorithm struct on a
+BF16 D, which cuBLASLt refuses (AlgoCheck invalid value), so every `wq_b` call declined (outputs identical, the
+engagement check failed). Fix: the BF16 heuristic's entry with the FP32 configuration; the probe now judges that
+entry too, and the GPU test reports every arm before failing. Run 2 repeats the whole order on `white-whale:522d84e`.

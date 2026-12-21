@@ -1,7 +1,11 @@
-<!-- status: open
-conclusion: Two exact prompt-path levers built behind default-off runtime flags (WW_Q_EPILOGUE_BF16, WW_ENGRAM_EARLY); not measured yet.
-link: ../../benchmarks/harness/plans/prompt-small-levers.md
+<!-- status: measured
+conclusion: Measured 2026-12-20 (session prompt-small-levers, image white-whale:522d84e). WW_Q_EPILOGUE_BF16 is bit-identical (probe 0 differing BF16 values incl. 21,461 ties, GPU test, every cold hash) and cuts cold TTFT 1.2-2.0 % per prompt against the faster control: kept as a candidate. WW_ENGRAM_EARLY is bit-identical but flat (-0.3 / -0.4 % against C2; prime with both levers -0.7 %, one sample): not shown, layer 1's rows are not gathered at layer 0 in about half the chunks.
+link: ../../benchmarks/reports/prompt-small-levers-20261220.md
 -->
+
+> **GPU result (2026-12-20, [session report](../../benchmarks/reports/prompt-small-levers-20261220.md)):** F5 kept as
+> a candidate (identical, cold TTFT −1.2 to −2.0 % per prompt against the faster control); the Engram early issue is
+> identical but flat. Section 6.
 
 # Prompt small levers: `wq_b` BF16 epilogue and Engram issued a layer early (2026-12-20)
 
@@ -37,7 +41,7 @@ Origins:
 
 | Risk | Why it matters | How the lever avoids it |
 |---|---|---|
-| Algorithm choice | The heuristic is keyed on the D type; another kernel can tile or split K differently, so the FP32 accumulation differs | The heuristic is never asked for a BF16 D. The FP32 plan's own algorithm is run on the BF16 layout after `cublasLtMatmulAlgoCheck` accepts it (once per shape); refused = today's path |
+| Algorithm choice | The heuristic is keyed on the D type; another kernel can tile or split K differently, so the FP32 accumulation differs | The BF16 D runs the FP32 plan's configuration (id, tile, stages, split-K, reduction, swizzle, custom option, inner and cluster shapes), found in the BF16 heuristic's list once per shape; none = today's path. (Written first as "the FP32 plan's algorithm struct after `cublasLtMatmulAlgoCheck`": the check refuses it, corrected 2026-12-20, section 6) |
 | Rounding mode | The epilogue's FP32 → BF16 conversion must be round-to-nearest-even, as `__float2bfloat16_rn` | Probe: exact ties and ordinary values |
 | Saturation | A saturating epilogue gives the BF16 max where RN gives inf | Probe: an overflow row |
 | Subnormals, NaN | A flush-to-zero or NaN canonicalisation in the epilogue | Probe: an FP32 subnormal row and a NaN input |
@@ -59,7 +63,8 @@ Origins:
 
 - `Executor::y_direct_next` (one-shot, `ds_dense_y_direct_once`), set by `linear_dev_split` next to the BF16-output
   one-shot when the flag is on.
-- `Plan::c16` (BF16 D layout) and `Plan::direct_b16` (the AlgoCheck verdict, cached per shape).
+- `Plan::c16` (BF16 D layout), `Plan::algorithm16` and `Plan::direct_b16` (the matched-configuration search,
+  cached per shape; first built as an AlgoCheck of the FP32 struct, section 6).
 - Counters `q_epilogue_direct` / `q_epilogue_declined` (`/metrics` `prompt_small_levers`).
 - Expected: 0.77 ms per layer per GPU less GPU time on both GPUs (both run it in their attention phase: the peer's
   attention starts on its half), plus 805 → 403 MB of D traffic; ~15 ms per chunk if it is on the critical path.
@@ -136,3 +141,19 @@ construction, shown by the identity gate).
   regression is the answer to that question, not the GPU idle time.
 - Engram: the peer's GEMM (~2 ms) now sits on the peer's legacy stream before its experts of layer 0 / 13; the owner
   window before the experts is ~9 ms, so it should finish first.
+
+## 6. Results (2026-12-20, [session report](../../benchmarks/reports/prompt-small-levers-20261220.md))
+
+| Item | Result |
+|---|---|
+| F5 probe | The FP32 plan's algorithm struct is refused on a BF16 D (AlgoCheck invalid value) at every size; the BF16 heuristic lists the same configuration (#0 at 12,288 and 1,024 rows, #1 at 4,096, none at 160). That entry and the heuristic's own choice give 0 differing BF16 values against FP32 + `__float2bfloat16_rn` (201 M values at 12,288 rows, 21,461 exact ties); overflow → inf, subnormals kept, NaN `0x7fff`, as the cast |
+| Run 1 | The engine used the refused struct: every call declined (G failed on its engagement check, outputs identical). Fixed by the matched-configuration search (§2.2) |
+| GPU test | C / Q / E / QE / C identical: 1,472 digests per arm (120 `wq_b` halves, 16 post-Engram h), tokens, KV + DSpark snapshots |
+| Cold TTFT (two seeds per size) | F5: 60k 3.762 s, 196k 12.201 s against C1 3.996 / 12.517 and C2 3.836 / 12.356 (each prompt 1.2–2.0 % faster than C2); Engram: 3.825 / 12.305 (−0.3 / −0.4 % against C2); both: 3.750 / 12.136 |
+| Prime (one sample each) | 160.6 s levers off, 159.5 s both on (−0.7 %); 206 early Engram issues, 212 layer-1 rows not ready at layer 0 |
+| Decode | warm C1 404k 17.42 / 17.51 / 17.51 ms per step (C / both / C): flat |
+| Risk seen | timed VRAM floor on GPU 2 lower in all X arms (740–820 against 1,090–1,154 MiB), one boot each; X1 had one scratch recovery and one OOM retry |
+
+- F5's measured gain (~0.15 s at 196k, ~10 ms per chunk) matches the estimate of §2.4.
+- The Engram issue engages for layer 14 always, for layer 1 only when the gather worker has finished at layer 0
+  (about half the chunks); the measured TTFT change is inside the noise. Reopen with the layer-1 gather a chunk ahead.

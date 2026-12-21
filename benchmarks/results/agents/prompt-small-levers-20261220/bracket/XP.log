@@ -1,0 +1,10 @@
+  C1         control      {}
+2026-12-20T16:18:01-08:00 session start: 1 warm arms, phases plan1, prime cold
+2026-12-20T16:20:41-08:00 prime prime: 159.5 s, hashes ok, prefix_reused_tokens=0
+2026-12-20T16:21:58-08:00 prime prime-plan1: 77.6 s, hashes ok, prefix_reused_tokens=307200
+2026-12-20T16:21:59-08:00 arm C1: generation 1, set {}
+2026-12-20T16:23:04-08:00   plan1: 64.8 s, hashes 1/1, tok_s=194.79, tokens_per_step=3.022, fills=10978
+warm bracket XP: image white-whale:522d84e prime cold (237.1 s, restored=False) boot 89 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid plan1 t/s  verdict
+C1            1        -        -        -        -        -        -        -      ok    0     194.8  control
+production: DOWN
