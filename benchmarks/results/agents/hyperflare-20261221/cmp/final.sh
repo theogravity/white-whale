@@ -69,6 +69,8 @@ export WW_BENCH_OUT=$O WW_SESSION_DIR=$O NO_RESTORE=1
 label=$1; engine=${2:-hyperflare}
 [ "$engine" = hyperflare ] || { echo "this session's final.sh runs the hyperflare engine only" >&2; exit 2; }
 H=$REPO/benchmarks/harness
+source $H/lib.sh
+source $S/hf_lib.sh
 install_restore_trap   # nested under session.sh: takes its own engine and helpers down; session.sh restores
 harness_at_exit hf_down
 bgkill() { local p; for p in "$@"; do [ -n "$p" ] || continue; pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; }
