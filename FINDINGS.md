@@ -1205,6 +1205,20 @@ branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/
 - The C3 gap is better attacked through the prompt rows computed per request at turn boundaries (1.9–5.6k against
   vLLM's ~1.0k).
 
+**Side study: prompt rows per agent turn** (2026-12-20, planning C3; branch `experiment/turn-rows`, not merged;
+[report](benchmarks/reports/turn-rows-20261220.md), [note](docs/notes/turn-rows-2026-12-20.md)):
+
+| Cause of the computed rows (later requests) | Share | Exact fix |
+|---|---:|---|
+| The previous response, re-sent by the client | 55–60 % | None: decode KV is not what cold prefill writes |
+| Grid crossings | 20–25 % | Only with clips in every chunk (cold multi-turn prefill cost) |
+| Clips the 1,024-row gap rejects | 7–16 % | Start gap 256 with `WW_PREFIX_TURN_END_GAP=1024` |
+
+- The fix halves the median rows a later request computes and cuts its TTFT ~20 %, restored = cold; the C3 aggregate
+  stays inside the noise.
+- Lesson: a prefill step's cost is half per request (0.163 s) and half per row (0.102 ms), so rows alone do not
+  close the C3 gap; vLLM's ~1k rows per request come mostly from reusing decode KV, which exactness rules out.
+
 **Side study: two small exact prompt levers** (2026-12-20, cold TTFT and the six-client prime; branch
 `experiment/prompt-small-levers`, merged; [report](benchmarks/reports/prompt-small-levers-20261220.md),
 [note](docs/notes/prompt-small-levers-2026-12-20.md)):
