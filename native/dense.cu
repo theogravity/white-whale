@@ -848,7 +848,14 @@ size_t staged_round(size_t bytes) { return (bytes + (size_t(1) << 20) - 1) & ~((
 extern "C" void ds_staged_h2d_counters(unsigned long long *out) {
   for (int i = 0; i < 3; ++i) out[i] = staged_counters[i].load(std::memory_order_relaxed);
 }
+extern "C" int ds_staged_h2d_on(int device, void *dst, const void *src, size_t bytes, cudaStream_t stream);
 extern "C" int ds_staged_h2d(int device, void *dst, const void *src, size_t bytes) {
+  if (device >= 0 && device < 16 && bytes) CUDA(cudaSetDevice(device));
+  return ds_staged_h2d_on(device, dst, src, bytes, ds_stream());
+}
+// `ds_staged_h2d` on a given stream of `device` (`WW_ENGRAM_EARLY`: the link's early stream). The slot's `done`
+// event is recorded on that stream, so a later reuse of the slot waits for this copy whatever stream issued it.
+extern "C" int ds_staged_h2d_on(int device, void *dst, const void *src, size_t bytes, cudaStream_t stream) {
   if (device < 0 || device >= 16) {
     snprintf(error_message, sizeof(error_message), "staged upload: invalid device %d", device);
     return -1;
@@ -894,8 +901,8 @@ extern "C" int ds_staged_h2d(int device, void *dst, const void *src, size_t byte
     staged_counters[2].fetch_add(1, std::memory_order_relaxed);
   }
   memcpy(slot->base, src, bytes);
-  CUDA(cudaMemcpyAsync(dst, slot->base, bytes, cudaMemcpyHostToDevice, ds_stream()));
-  CUDA(cudaEventRecord(slot->done, ds_stream()));
+  CUDA(cudaMemcpyAsync(dst, slot->base, bytes, cudaMemcpyHostToDevice, stream));
+  CUDA(cudaEventRecord(slot->done, stream));
   slot->issued = true;
   staged_counters[0].fetch_add(1, std::memory_order_relaxed);
   return 0;
@@ -1750,6 +1757,33 @@ extern "C" void ds_dense_y_bf16_once(Context *c) { if (c) c->y_bf16 = true; }
 // context write BF16 into an FP32 output.
 extern "C" void ds_dense_y_bf16_clear(Context *c) { if (c) c->y_bf16 = false; }
 extern "C" void ds_dense_x_bf16_once(Context *c) { if (c) c->x_bf16 = true; }
+// `WW_Q_EPILOGUE_BF16` (docs/notes/prompt-small-levers-2026-12-20.md §2): the next BF16-output wide prompt GEMM on
+// this context writes its BF16 output from the cuBLASLt epilogue (prefill_dense::Executor::y_direct_next). Set
+// with `ds_dense_y_bf16_once`; cleared with it on a failure before the call.
+extern "C" void ds_dense_y_direct_once(Context *c) { if (c) c->lt.y_direct_next = true; }
+extern "C" void ds_dense_y_direct_clear(Context *c) { if (c) c->lt.y_direct_next = false; }
+extern "C" void ds_q_epilogue_counters(unsigned long long *out) {
+  for (int i = 0; i < 2; ++i) out[i] = prefill_dense::q_epilogue_counters[i].load(std::memory_order_relaxed);
+}
+
+// `WW_ENGRAM_EARLY` (docs/notes/prompt-small-levers-2026-12-20.md §3): the wide prompt GEMM of `ds_project`
+// (`Executor::multiply`, the same plan and algorithm) with a BF16 input (`x_bf16`: the quantizer reads the BF16
+// values `qin` would round an FP32 input to) and optionally a BF16 output (`y_bf16`: `scatter_result_b16`, the
+// value `scatter_result` with rounding followed by `pack_bf16` produces). -2 when the call would not take the
+// wide prompt GEMM (the caller then keeps its usual path).
+// 1 when `ds_project_wide` takes the wide prompt GEMM for a packed MXFP8 matrix at `batch` rows on this context.
+extern "C" int ds_dense_is_wide(Context *c, int batch) {
+  return c && c->wide_mx && projection_mode(c, 4, batch, 1) == 4 && batch > 128 ? 1 : 0;
+}
+extern "C" int ds_project_wide(Context *c, const void *w, const void *x, void *y, int rows, int cols, int batch,
+                               int round_output, int x_bf16, int y_bf16) {
+  LANE_CHECK(c);
+  CUDA(cudaSetDevice(c->device));
+  const int mode = projection_mode(c, 4, batch, 1);
+  if (!(c->wide_mx && mode == 4 && batch > 128)) return -2;
+  return c->lt.multiply_groups(w, static_cast<const float *>(x), static_cast<float *>(y), rows, cols, batch, 1, 0,
+                               1, round_output != 0, y_bf16 != 0, x_bf16 != 0);
+}
 
 // Print the release trace on demand (tests, future signal handlers).
 extern "C" void ds_release_trace_dump_now(const char *why) { ds_trace::dump(why ? why : "requested", __FILE__, __LINE__); }

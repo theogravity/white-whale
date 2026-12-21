@@ -1,0 +1,9 @@
+2026-12-20T15:34:50-08:00 session start: image white-whale:4d2dfc3 xid 0 power_cap 225000000 steps [P G C1:WW_Q_EPILOGUE_BF16=0,WW_ENGRAM_EARLY=0 X1:WW_Q_EPILOGUE_BF16=1,WW_ENGRAM_EARLY=0 X2:WW_Q_EPILOGUE_BF16=0,WW_ENGRAM_EARLY=1 X12:WW_Q_EPILOGUE_BF16=1,WW_ENGRAM_EARLY=1 C2:WW_Q_EPILOGUE_BF16=0,WW_ENGRAM_EARLY=0 PR=CP:WW_Q_EPILOGUE_BF16=0,WW_ENGRAM_EARLY=0 PR=XP:WW_Q_EPILOGUE_BF16=1,WW_ENGRAM_EARLY=1]
+0, NVIDIA GeForce RTX 5080, 292 MHz, 3090 MHz, 7001 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-20T15:34:50-08:00 begin P (F5 bit probe on GPU 1)
+2026-12-20T15:34:52-08:00 end P rc=0 xid 0 -> 0; verdict: bit-identical on every case
+2026-12-20T15:34:52-08:00 begin G (GPU identity test cuda_prompt_small_levers_match)
+2026-12-20T15:37:27-08:00 end G rc=101 xid 0 -> 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s small levers q=false e=false: probes 1472 (wq_b 120, engram 16), q_direct 0, q_declined 0, early staged 0, peer 0, finished 0, not_ready 0, declined 0 small levers q=true e=false: probes 1472 (wq_b 120, engram 16), q_direct 0, q_declined 120, early staged 0, peer 0, finished 0, not_ready 0, declined 0 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1193 filtered out; finished in 81.99s 
+2026-12-20T15:37:27-08:00 G failed: stop

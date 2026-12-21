@@ -1,0 +1,24 @@
+  C1         control      {}
+  X12        arm          {"WW_Q_EPILOGUE_BF16": "1", "WW_ENGRAM_EARLY": "1"}
+  C2         control      {}
+2026-12-20T16:05:18-08:00 session start: 3 warm arms, phases c1,plan1, prime cold
+2026-12-20T16:07:59-08:00 prime prime: 160.6 s, hashes ok, prefix_reused_tokens=0
+2026-12-20T16:11:04-08:00 prime prime-coding: 184.8 s, hashes ok, prefix_reused_tokens=2424704
+2026-12-20T16:12:26-08:00 prime prime-plan1: 81.8 s, hashes ok, prefix_reused_tokens=307200
+2026-12-20T16:12:27-08:00 arm C1: generation 1, set {}
+2026-12-20T16:12:39-08:00   c1: 12.4 s, hashes 3/3, step_ms=17.42, tokens_per_step=5.49, fills=1600
+2026-12-20T16:13:44-08:00   plan1: 65.1 s, hashes 1/1, tok_s=193.93, tokens_per_step=3.022, fills=14016
+2026-12-20T16:13:46-08:00 arm X12: generation 3, set {"WW_Q_EPILOGUE_BF16": "1", "WW_ENGRAM_EARLY": "1"}
+2026-12-20T16:13:58-08:00   c1: 12.0 s, hashes 3/3, step_ms=17.51, tokens_per_step=5.49, fills=1564
+2026-12-20T16:15:02-08:00   plan1: 64.5 s, hashes 1/1, tok_s=194.87, tokens_per_step=3.022, fills=12778
+2026-12-20T16:15:03-08:00 arm C2: generation 4, set {}
+measure_begin: waited 2 s for builds to freeze
+2026-12-20T16:15:18-08:00   c1: 12.0 s, hashes 3/3, step_ms=17.51, tokens_per_step=5.49, fills=1640
+2026-12-20T16:16:22-08:00   plan1: 64.5 s, hashes 1/1, tok_s=195.1, tokens_per_step=3.022, fills=12309
+warm bracket CP: image white-whale:522d84e prime cold (427.2 s, restored=False) boot 84 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid plan1 t/s  verdict
+C1            1    17.42        -        -        -     5.49        -        -      ok    0     193.9  control
+X12           3    17.51        -        -        -     5.49        -        -      ok    0     194.9  not better than both  [c1_step_ms:+0.3% plan1_tok_s:+0.2%]
+C2            4    17.51        -        -        -     5.49        -        -      ok    0     195.1  control
+control spread: c1_step_ms 0.52%, plan1_tok_s 0.6%
+production: DOWN

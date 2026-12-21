@@ -884,6 +884,10 @@ impl Model {
         }
         crate::runtime::phase::add(crate::runtime::phase::EMBED, t);
         let mut gathered: Option<EngramRows> = None;
+        // `WW_ENGRAM_EARLY` (src/prompt_levers.rs, src/engram_early.rs): the Engram projection of layer 1 / 14
+        // issued at layer 0 / 13 and finished there; or rows received at layer 0 / 13 that were not eligible.
+        let mut early: Option<crate::runtime::engram_early::EarlyEngram> = None;
+        let mut early_rows: Option<EngramRows> = None;
         // Fused residual path: the previous layer's expand already prepared
         // this layer's attention input (never across an Engram apply, the
         // layer-20 device move or a decoder skip).
@@ -916,8 +920,11 @@ impl Model {
                 self.rt.debug_sync("layer-20 activation move")?;
                 crate::runtime::phase::add(crate::runtime::phase::MOVE20, t);
             }
-            if matches!(layer, 1 | 14) {
-                if let Some(source) = &engram_rows {
+            let early_here = early.as_ref().is_some_and(|e| e.layer == layer);
+            if matches!(layer, 1 | 14) && !early_here {
+                if let Some(rows) = early_rows.take() {
+                    gathered = Some(rows);
+                } else if let Some(source) = &engram_rows {
                     let t = crate::runtime::phase::start();
                     gathered = Some(
                         source
@@ -927,13 +934,25 @@ impl Model {
                     crate::runtime::phase::add(crate::runtime::phase::ENGRAM_WAIT, t);
                 }
             }
-            if let Some(engram) = gathered.take() {
+            if early_here {
+                let t = crate::runtime::phase::start();
+                // Writes h (no-op unless a side tail is pending).
+                residual::hc_join()?;
+                let issued = early.take().context("missing early Engram issue")?;
+                EngramRows::finish_early(&mut self.rt, &mut h, issued)?;
+                self.rt.debug_sync_with(|| format!("engram layer {layer}"))?;
+                self.rt.trace_act_with(|| format!("engram layer {layer}"), &h)?;
+                crate::prompt_fuse::probe(&self.rt, || format!("engram {layer} h"), &h)?;
+                crate::runtime::phase::add(crate::runtime::phase::ENGRAM_APPLY, t);
+            } else if let Some(engram) = gathered.take() {
                 let t = crate::runtime::phase::start();
                 // Writes h (no-op unless a side tail is pending).
                 residual::hc_join()?;
                 engram.apply(&mut self.rt, &mut h)?;
                 self.rt.debug_sync_with(|| format!("engram layer {layer}"))?;
                 self.rt.trace_act_with(|| format!("engram layer {layer}"), &h)?;
+                // Tests only (`WW_ENGRAM_EARLY` identity): the residual streams after the update.
+                crate::prompt_fuse::probe(&self.rt, || format!("engram {layer} h"), &h)?;
                 crate::runtime::phase::add(crate::runtime::phase::ENGRAM_APPLY, t);
             }
             if capture && layer >= 37 {
@@ -993,6 +1012,36 @@ impl Model {
                 rows = retain;
                 // The routing mask follows the rows that continue.
                 self.route_window(skip, retain)?;
+            }
+            // `WW_ENGRAM_EARLY`: read once per Engram layer, here at layer 0 / 13. The rows of layer 1 are taken
+            // only when already gathered (the host does not wait); layer 14's are ready by layer 13.
+            if matches!(layer, 0 | 13) && early.is_none() && early_rows.is_none() && self.rt.target_prefill {
+                if let Some(source) = engram_rows.as_ref().filter(|_| crate::prompt_levers::engram_early()) {
+                    crate::prompt_levers::note_used();
+                    let got = if layer == 0 {
+                        match source.try_recv() {
+                            Ok(rows) => Some(rows?),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                crate::prompt_levers::EARLY_NOT_READY
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                None
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                anyhow::bail!("prefill Engram worker ended early")
+                            }
+                        }
+                    } else {
+                        Some(source.recv().context("prefill Engram worker ended early")??)
+                    };
+                    if let Some(rows) = got {
+                        let t = crate::runtime::phase::start();
+                        match self.rt.engram_early_stage(layer + 1, rows)? {
+                            Ok(issued) => early = Some(issued),
+                            Err(rows) => early_rows = Some(rows),
+                        }
+                        crate::runtime::phase::add(crate::runtime::phase::ENGRAM_APPLY, t);
+                    }
+                }
             }
             moe::lookahead_route(&mut self.rt, layer, &x, rows)?;
             moe::prefetch_start(&mut self.rt, layer, &x, rows)?;
@@ -1068,6 +1117,13 @@ impl Model {
             }
             if errors.iter().all(Option::is_some) {
                 return Ok(errors.into_iter().map(|e| Err(e.unwrap())).collect());
+            }
+            // `WW_ENGRAM_EARLY`: the next layer's Engram projection, the peer's half now (the peer's legacy stream
+            // is past its attention and idle until this layer's experts) and its return beside the FFN entry.
+            if let Some(issued) = early.as_mut().filter(|e| e.layer == layer + 1) {
+                let t = crate::runtime::phase::start();
+                self.rt.engram_early_peer(issued)?;
+                crate::runtime::phase::add(crate::runtime::phase::ENGRAM_APPLY, t);
             }
             let t = crate::runtime::phase::start();
             let mut fused_ffn = None;
@@ -1737,6 +1793,149 @@ mod tests {
         let inline = delta(&c3, &c4);
         eprintln!("defer checkpoint decoder inline arm: steps {}, inline {}, held {}", inline[0], inline[4], inline[1]);
         ensure!(inline == [3, 0, 0, 0, 3, 0], "the inline arm did not complete the three store points inline: {inline:?}");
+        Ok(())
+    }
+
+    /// `WW_Q_EPILOGUE_BF16` / `WW_ENGRAM_EARLY` model identity (docs/notes/prompt-small-levers-2026-12-20.md §4):
+    /// the same 3 x 12288 + 77-token prompt with the arms C (both off), Q, E, QE, C (runtime cells, one model, after
+    /// one discarded pass) must give the same digests at every probe point (both `wq_b` halves of every
+    /// head-parallel layer, h after each Engram update, the fused-boundary h / x of the production chain), the same
+    /// greedy tokens and the same KV + DSpark snapshot at every prefix checkpoint. Q must have written `wq_b` from
+    /// the epilogue, E must have finished early Engram issues; C must count neither. Fresh RAM prefix cache per arm.
+    /// Run with production settings, no disk prefix directory (GPU agent):
+    /// set -a; . benchmarks/harness/production.env; set +a; unset WW_PREFIX_DIR WW_SWAP_DIR WW_HOT_PIN
+    /// WW_COLD_PLAN=<subset plan> CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 \
+    ///   WW_TEST_PACK=<pack> cargo test --release --locked --features recipe-prefill,flashinfer-prefill \
+    ///   cuda_prompt_small_levers_match -- --ignored --nocapture
+    #[test]
+    #[ignore = "requires WW_TEST_PACK, production settings and both inference GPUs"]
+    fn cuda_prompt_small_levers_match() -> Result<()> {
+        use crate::prefix::PrefixCache;
+        use crate::prompt_fuse::{probe_record, probe_take};
+        use crate::prompt_levers::{raw_stats, Stats};
+        use crate::runtime_flags::{ENGRAM_EARLY, Q_EPILOGUE_BF16};
+        use std::path::PathBuf;
+        use tokenizers::Tokenizer;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        ensure!(
+            crate::env::var("WW_PREFIX_DIR").map_or(true, |v| v.is_empty()),
+            "unset WW_PREFIX_DIR: a disk prefix would let the later arms restore"
+        );
+        for (name, want) in [
+            ("WW_H_BF16", "1"),
+            ("WW_Q_BF16", "1"),
+            ("WW_HEAD_PARALLEL_PREFILL", "1"),
+            ("WW_TP_DENSE_BF16_WIRE", "1"),
+            ("WW_OVERLAP_PREFILL_ENGRAM", "1"),
+            ("WW_ENGRAM_RETURN_SLICED", "1"),
+        ] {
+            ensure!(crate::env::var(name).as_deref() == Ok(want), "set {name}={want} (production.env)");
+        }
+        let pack = PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json")).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let chunk = 12288;
+        let mut model = Model::open(&pack, &tok, [0, 1], 65536, chunk)?;
+        let text: String = (0..9000)
+            .map(|i| format!("fn mix_{i}(x: u64) -> u64 {{ (x ^ {}) .rotate_left({}) }}\n", i * 2654435761u64 % 65521, i % 61))
+            .collect();
+        let prompt = tok.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let len = 3 * chunk + 77;
+        ensure!(prompt.get_ids().len() >= len, "test prompt too short");
+        let ids = prompt.get_ids()[..len].to_vec();
+        type Arm = (Vec<u32>, Vec<(usize, Vec<u8>, Vec<u8>)>, Vec<(String, u64)>, Stats, Stats);
+        let mut arm = |q: bool, e: bool| -> Result<Arm> {
+            Q_EPILOGUE_BF16.set(Some(q.into()));
+            ENGRAM_EARLY.set(Some(e.into()));
+            let fresh = PrefixCache::new(&pack, chunk, 65536)?;
+            drop(std::mem::replace(&mut model.prefix, fresh));
+            let before = raw_stats();
+            probe_record(true);
+            let mut session = model.start_request(ids.clone(), 16, 0.)?;
+            ensure!(session.pos == 0, "arm restored from a prefix cache");
+            let (mut tokens, mut snapshots) = (Vec::new(), Vec::new());
+            while !session.finished {
+                let step = model.step_batch(&mut [&mut session]).pop().unwrap()?;
+                tokens.extend(step.tokens);
+                let pos = session.pos;
+                if session.points.contains(&pos) && !snapshots.iter().any(|(p, _, _)| *p == pos) {
+                    let draft = match session.draft.as_ref() {
+                        Some(d) if d.ready(pos) => d.snapshot(&mut model.rt, pos)?,
+                        _ => Vec::new(),
+                    };
+                    snapshots.push((pos, session.cache.encode_snapshot(pos)?, draft));
+                }
+            }
+            probe_record(false);
+            Ok((tokens, snapshots, probe_take(), before, raw_stats()))
+        };
+        let warm = arm(false, false);
+        let arms = [(false, false), (true, false), (false, true), (true, true), (false, false)].map(|(q, e)| (q, e, arm(q, e)));
+        Q_EPILOGUE_BF16.set(None);
+        ENGRAM_EARLY.set(None);
+        probe_record(false);
+        warm?;
+        let mut out = Vec::new();
+        for (q, e, r) in arms {
+            out.push((q, e, r?));
+        }
+        let (a, c) = (&out[0].2, &out[4].2);
+        ensure!(a.0 == c.0 && a.1 == c.1 && a.2 == c.2, "the two control arms differ: the harness is not deterministic");
+        ensure!(!a.1.is_empty(), "no prefix checkpoint was compared");
+        let count = |label: &str| a.2.iter().filter(|(l, _)| l.starts_with(label)).count();
+        ensure!(count("wq_b") >= 3 * 2, "too few wq_b probe points: {}", count("wq_b"));
+        ensure!(count("engram") >= 3 * 2, "too few Engram probe points: {}", count("engram"));
+        let mut failures = Vec::new();
+        for (q, e, (tokens, snaps, digests, before, after)) in &out {
+            let d = |f: fn(&Stats) -> u64| f(after) - f(before);
+            eprintln!(
+                "small levers q={q} e={e}: probes {} (wq_b {}, engram {}), q_direct {}, q_declined {}, early staged {}, peer {}, finished {}, not_ready {}, declined {}",
+                digests.len(),
+                digests.iter().filter(|(l, _)| l.starts_with("wq_b")).count(),
+                digests.iter().filter(|(l, _)| l.starts_with("engram")).count(),
+                d(|s| s.q_epilogue_direct),
+                d(|s| s.q_epilogue_declined),
+                d(|s| s.engram_early_staged),
+                d(|s| s.engram_early_peer),
+                d(|s| s.engram_early_finished),
+                d(|s| s.engram_early_not_ready),
+                d(|s| s.engram_early_declined)
+            );
+            let check = (|| -> Result<()> {
+                ensure!(digests.len() == a.2.len(), "probe count differs: {} vs {}", digests.len(), a.2.len());
+                let differ: Vec<&str> =
+                    a.2.iter().zip(digests).filter(|((la, da), (lb, db))| la != lb || da != db).map(|((la, _), _)| la.as_str()).collect();
+                ensure!(differ.is_empty(), "{} probe points differ, first {:?}", differ.len(), &differ[..differ.len().min(6)]);
+                ensure!(*tokens == a.0, "tokens differ: {tokens:?} vs {:?}", a.0);
+                ensure!(snaps.len() == a.1.len(), "checkpoint count differs");
+                for ((pa, ta, da), (pb, tb, db)) in a.1.iter().zip(snaps) {
+                    ensure!(pa == pb && ta == tb, "KV snapshot differs at {pa}");
+                    ensure!(da == db, "DSpark snapshot differs at {pa}");
+                }
+                ensure!(*q == (d(|s| s.q_epilogue_direct) > 0), "q_epilogue_direct {}", d(|s| s.q_epilogue_direct));
+                ensure!(*e == (d(|s| s.engram_early_finished) > 0), "engram_early_finished {}", d(|s| s.engram_early_finished));
+                if *e {
+                    ensure!(
+                        d(|s| s.engram_early_staged) == d(|s| s.engram_early_finished)
+                            && d(|s| s.engram_early_peer) == d(|s| s.engram_early_finished),
+                        "an early issue was not finished"
+                    );
+                } else {
+                    ensure!(d(|s| s.engram_early_staged) == 0, "an off arm issued early");
+                }
+                Ok(())
+            })();
+            match check {
+                Ok(()) => eprintln!("small levers q={q} e={e}: identical to C"),
+                Err(err) => {
+                    eprintln!("small levers q={q} e={e}: FAILED: {err:#}");
+                    failures.push(format!("q={q} e={e}: {err:#}"));
+                }
+            }
+        }
+        ensure!(failures.is_empty(), "{failures:?}");
         Ok(())
     }
 

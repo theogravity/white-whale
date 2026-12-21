@@ -758,6 +758,10 @@ pub(crate) static X_PUSH_EARLY: Override = Override::new();
 pub(crate) static ENGRAM_RETURN_SLICES: Override = Override::new();
 /// `WW_DEFER_CHECKPOINT_DECODER` (src/defer_decoder.rs): read once per prompt step.
 pub(crate) static DEFER_CHECKPOINT_DECODER: Override = Override::new();
+/// `WW_Q_EPILOGUE_BF16` (read once per `wq_b` prompt GEMM) and `WW_ENGRAM_EARLY` (read once per Engram layer, at
+/// layer 0 / 13): 0 off, 1 on (src/prompt_levers.rs).
+pub(crate) static Q_EPILOGUE_BF16: Override = Override::new();
+pub(crate) static ENGRAM_EARLY: Override = Override::new();
 static STABLE_DOT_WS_R: Override = Override::new();
 static STABLE_DOT_WS_TB: Override = Override::new();
 
@@ -918,7 +922,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 112] = [
+pub(crate) static FLAGS: [Flag; 114] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1366,6 +1370,13 @@ pub(crate) static FLAGS: [Flag; 112] = [
     // safe and sessions may be resident.
     Flag { name: "WW_DEFER_CHECKPOINT_DECODER", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Cell(&DEFER_CHECKPOINT_DECODER), idle_only: false },
+    // Prompt small levers (docs/notes/prompt-small-levers-2026-12-20.md): same arithmetic, sizes no boot memory.
+    // `WW_Q_EPILOGUE_BF16` is consumed by the `wq_b` call that reads it; an early Engram issue taken under
+    // `WW_ENGRAM_EARLY` completes at the next layer whatever the flag is then.
+    Flag { name: "WW_Q_EPILOGUE_BF16", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&Q_EPILOGUE_BF16), idle_only: false },
+    Flag { name: "WW_ENGRAM_EARLY", accepts: "0 or 1", valid: bool01, encode: enc_one,
+           target: Target::Cell(&ENGRAM_EARLY), idle_only: false },
 ];
 
 /// Serializes the tests that set the process-wide cells (the registry test

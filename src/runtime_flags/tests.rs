@@ -295,6 +295,8 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_COLD_RESIDENT_FIRST", &["0", "1", "probe"]),
         ("WW_PROMPT_SYNC_DIET", &["0", "1"]),
         ("WW_DEFER_CHECKPOINT_DECODER", &["0", "1"]),
+        ("WW_Q_EPILOGUE_BF16", &["0", "1"]),
+        ("WW_ENGRAM_EARLY", &["0", "1"]),
         ("WW_PROMPT_FUSE_CHAIN", &["0", "1"]),
         // `check` only in `pdl-check` builds (src/pdl.rs `CHECK_BUILT`; refused otherwise, see the PDL test below).
         ("WW_PDL", if crate::pdl::CHECK_BUILT { &["0", "1", "check"][..] } else { &["0", "1"][..] }),
@@ -567,6 +569,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &IDLE_OWN_OUTPUT_FIRST, &IDLE_OWN_OUTPUT_STEP_ROWS, &IDLE_OWN_OUTPUT_RAM_WATERMARK, &PDL, &DECODE_FUSE,
         &EXPERT_BALANCE, &EXPERT_BALANCE_BIAS, &EXPERT_BALANCE_TIMING, &DECODE_GRAPH, &RESIDENT_DISPATCH,
         &MOE_CACHE_ADAPTIVE, &MOE_CACHE_MAX_GIB, &MOE_CACHE_ADAPTIVE_RESERVE_MIB, &TRANSIENT_FLOOR_MIB, &PROMPT_SYNC_DIET, &DEFER_CHECKPOINT_DECODER,
+        &Q_EPILOGUE_BF16, &ENGRAM_EARLY,
         &PREFIX_SHARE_EXTENT, &PROMPT_ORDER, &PREFIX_EVICT, &PREFIX_EVICT_BURST_S, &PREFIX_PROTECT_LAST,
         &PREFIX_RESTORE_ASYNC, &PREFIX_RESTORE_READERS, &PREFIX_CHECKSUM, &AGENT_TEXT_CACHE_MIB,
         &PREFIX_RESTORE_DIRECT, &PREFIX_RESTORE_CHUNK_MIB, &PREFIX_RESTORE_HASH_THREADS, &PREFIX_QUEUE_PIN,
@@ -1805,6 +1808,36 @@ fn defer_checkpoint_decoder_switches_at_runtime_and_resets() {
     assert_eq!(DEFER_CHECKPOINT_DECODER.get(), None);
     let refused = s.parse(&set(&[("WW_DEFER_CHECKPOINT_DECODER", "true")])).unwrap_err();
     assert!(refused.contains("WW_DEFER_CHECKPOINT_DECODER") && refused.contains("0 or 1"), "{refused}");
+}
+
+/// `WW_Q_EPILOGUE_BF16` and `WW_ENGRAM_EARLY` (src/prompt_levers.rs): a runtime value reaches the reader with the
+/// boot reader's parse, an unset value returns to the environment, a reset restores the boot value, and an invalid
+/// value is refused with the store's 400 text.
+#[test]
+fn prompt_small_levers_switch_at_runtime_and_reset() {
+    let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = global();
+    type Reader = fn() -> bool;
+    let flags: [(&str, Reader, &Override); 2] = [
+        ("WW_Q_EPILOGUE_BF16", crate::prompt_levers::q_epilogue_b16, &Q_EPILOGUE_BF16),
+        ("WW_ENGRAM_EARLY", crate::prompt_levers::engram_early, &ENGRAM_EARLY),
+    ];
+    for (name, read, cell) in flags {
+        let boot = read();
+        assert_eq!(boot, crate::prompt_levers::parse(crate::env::var(name).ok().as_deref()), "{name}");
+        assert!(matches!(adopt_global(&[(name, "1")], true), Outcome::Applied { .. }), "{name}: not idle-only");
+        assert!(read(), "{name}");
+        assert!(matches!(adopt_global(&[(name, "0")], false), Outcome::Applied { .. }));
+        assert!(!read(), "{name}");
+        assert!(matches!(adopt_global(&[(name, "")], false), Outcome::Applied { .. }));
+        assert_eq!(read(), boot, "{name}");
+        assert!(matches!(adopt_global(&[(name, "1")], false), Outcome::Applied { .. }));
+        assert!(matches!(s.adopt(Change::Reset, false), Outcome::Applied { .. }));
+        assert_eq!(read(), boot, "{name}");
+        assert_eq!(cell.get(), None, "{name}");
+        let refused = s.parse(&set(&[(name, "true")])).unwrap_err();
+        assert!(refused.contains(name) && refused.contains("0 or 1"), "{refused}");
+    }
 }
 
 /// Owner-window levers (src/owner_window.rs) and the prompt copy slice counts:

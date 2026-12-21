@@ -53,9 +53,26 @@ struct Link {
   // `WW_WOB_SLICES`: per token slice, input halves sent (h/p), peer result
   // packed (pd) and landed on the owner (od).
   cudaEvent_t hs[8] = {}, ps[8] = {}, pd[8] = {}, od[8] = {};
+  // `WW_ENGRAM_EARLY` (docs/notes/prompt-small-levers-2026-12-20.md §3): the Engram `wkv` projection issued a
+  // layer early. Its own stream (owner device, registered with the allocator's fences) and events, so the TP
+  // calls of the layer in between (wq_b, wo_b halves) neither wait for it nor re-record its events.
+  struct Early {
+    bool ready = false;
+    cudaStream_t stream = nullptr;                    // owner: records upload, unpack, both copies
+    cudaEvent_t start_owner = nullptr, input = nullptr, od[8] = {};   // owner device
+    cudaEvent_t start_peer = nullptr, peer_done = nullptr;            // peer device
+  } early;
   ~Link() {
     if (input_ready) { cudaSetDevice(peer.device); cudaEventDestroy(input_ready); }
     if (output_ready) { cudaSetDevice(owner.device); cudaEventDestroy(output_ready); }
+    if (early.ready || early.stream) {
+      cudaSetDevice(owner.device);
+      if (early.stream) ds_destroy_stream(early.stream);
+      for (auto e : {early.start_owner, early.input}) if (e) cudaEventDestroy(e);
+      for (auto e : early.od) if (e) cudaEventDestroy(e);
+      cudaSetDevice(peer.device);
+      for (auto e : {early.start_peer, early.peer_done}) if (e) cudaEventDestroy(e);
+    }
   }
 };
 cudaError_t enable(int dev, int peer) {
@@ -743,6 +760,136 @@ extern "C" int ds_tp_land_slice(Link *l, int k, const float *parts_home, float *
   const int i0 = t0 * half, i1 = t1 * half;
   interleave_range<<<(i1 - i0 + 255) / 256, 256, 0, ds_stream()>>>(parts_home, out, half, n, packed != 0, i0, i1);
   return int(cudaGetLastError());
+}
+
+// ---- `WW_ENGRAM_EARLY=1`: the Engram `wkv` TP projection issued a layer early ----
+// docs/notes/prompt-small-levers-2026-12-20.md §3. The same projection as `ds_tp_project_sliced` (same plans,
+// algorithms and element operations), split in time:
+//   layer L-1 start (`ds_tp_early_input`): the early stream follows both legacy streams' current position, uploads
+//     the records, unpacks them to the BF16 wire (`unpack_b16` = `pack_bf16` of `unpack`) and copies the wire to the
+//     peer, overlapping the attention of layer L-1;
+//   layer L-1 FFN start (`ds_tp_early_peer`): the peer's legacy stream (idle while the owner runs its FFN entry)
+//     waits for the wire and runs its half of the GEMM from it (BF16 input) with the BF16 output in place
+//     (`scatter_result_b16` = `scatter_result` with rounding + `pack_bf16`); the early stream returns it in token
+//     slices into the owner's landing buffer;
+//   layer L (`ds_tp_early_owner`, `ds_tp_early_land`): the owner's half from its BF16 wire, then per slice the
+//     legacy stream waits for the landing and interleaves (`interleave_range` with the peer half in its own buffer).
+// Buffers are the caller's (pooled, held from L-1 to L); nothing here touches the link's staging or its events.
+extern "C" void ds_tp_drain_pair(Link *l);
+static int early_init(Link *l) {
+  auto &ea = l->early;
+  if (ea.ready) return cudaSuccess;
+  TRY(cudaSetDevice(l->owner.device));
+  if (!ea.stream) TRY(ds_create_stream(&ea.stream, cudaStreamNonBlocking));
+  for (cudaEvent_t *p : {&ea.start_owner, &ea.input}) if (!*p) TRY(cudaEventCreateWithFlags(p, cudaEventDisableTiming));
+  for (auto &p : ea.od) if (!p) TRY(cudaEventCreateWithFlags(&p, cudaEventDisableTiming));
+  TRY(cudaSetDevice(l->peer.device));
+  for (cudaEvent_t *p : {&ea.start_peer, &ea.peer_done}) if (!*p) TRY(cudaEventCreateWithFlags(p, cudaEventDisableTiming));
+  ea.ready = true;
+  return int(cudaSetDevice(l->owner.device));
+}
+extern "C" int ds_engram_unpack_b16_on(int device, const uint8_t *host, uint8_t *packed, __nv_bfloat16 *out,
+                                       int rows, cudaStream_t stream);
+extern "C" int ds_project_wide(Context *c, const void *w, const void *x, void *y, int rows, int cols, int batch,
+                               int round_output, int x_bf16, int y_bf16);
+namespace {
+// `interleave_range` (packed) whose peer half is a separate BF16 buffer indexed like the packed tail.
+__global__ void interleave_split_range(const float *home, const __nv_bfloat16 *peer, float *out, int half, int i0,
+                                       int i1) {
+  int i = i0 + int(blockIdx.x * blockDim.x + threadIdx.x);
+  if (i >= i1) return;
+  int token = i / half;
+  size_t at = size_t(token) * 2 * half + i % half;
+  out[at] = home[i];
+  out[at + half] = __bfloat162float(peer[i]);
+}
+} // namespace
+// Layer L-1 start. `records` (host, `record_rows` x 144 B) -> `packed` (owner) -> `home_wire` (owner, BF16,
+// `wire_elems` = batch x cols) -> `peer_wire` (peer). -2: the staged upload failed (dense_error()).
+extern "C" int ds_tp_early_input(Link *l, const uint8_t *records, uint8_t *packed, int record_rows,
+                                 __nv_bfloat16 *home_wire, __nv_bfloat16 *peer_wire, size_t wire_elems) {
+  if (!l || !records || record_rows <= 0 || !wire_elems) return int(cudaErrorInvalidValue);
+  if (ds_dg_capturing()) return int(cudaErrorStreamCaptureUnsupported);
+  if (int rc = early_init(l)) return rc;
+  auto &ea = l->early;
+  const int home = l->owner.device, peer = l->peer.device;
+  auto enqueue = [&]() -> int {
+    TRY(cudaSetDevice(peer));
+    TRY(cudaEventRecord(ea.start_peer, ds_stream()));
+    TRY(cudaSetDevice(home));
+    TRY(cudaEventRecord(ea.start_owner, ds_stream()));
+    TRY(cudaStreamWaitEvent(ea.stream, ea.start_owner));
+    TRY(cudaStreamWaitEvent(ea.stream, ea.start_peer));
+    if (int rc = ds_engram_unpack_b16_on(home, records, packed, home_wire, record_rows, ea.stream)) return rc;
+    TRY(cudaMemcpyPeerAsync(peer_wire, peer, home_wire, home, wire_elems * 2, ea.stream));
+    TRY(cudaEventRecord(ea.input, ea.stream));
+    return 0;
+  };
+  int result = enqueue();
+  if (result != 0) ds_tp_drain_pair(l);
+  cudaSetDevice(home);
+  return result;
+}
+// Layer L-1 FFN start: the peer's half (rows/2 of `rows`) from `peer_wire`, its BF16 result in place, returned in
+// the token slices `bounds` into `landing` (owner, BF16, batch x rows/2).
+extern "C" int ds_tp_early_peer(Link *l, Context *peer_ctx, const void *w_peer, __nv_bfloat16 *peer_wire,
+                                __nv_bfloat16 *landing, int rows, int cols, int batch, const int *bounds, int slices) {
+  if (!l || !l->early.ready || !bounds || slices < 1 || slices > 8 || batch <= 0 || bounds[0] != 0 ||
+      bounds[slices] != batch)
+    return int(cudaErrorInvalidValue);
+  for (int k = 0; k < slices; ++k)
+    if (bounds[k + 1] <= bounds[k]) return int(cudaErrorInvalidValue);
+  if (ds_dg_capturing()) return int(cudaErrorStreamCaptureUnsupported);
+  auto &ea = l->early;
+  const int home = l->owner.device, peer = l->peer.device, half = rows / 2;
+  auto enqueue = [&]() -> int {
+    TRY(cudaSetDevice(peer));
+    TRY(cudaStreamWaitEvent(ds_stream(), ea.input));
+    if (int rc = ds_project_wide(peer_ctx, w_peer, peer_wire, peer_wire, half, cols, batch, 1, 1, 1))
+      return rc == -2 ? int(cudaErrorNotSupported) : rc;
+    TRY(cudaEventRecord(ea.peer_done, ds_stream()));
+    TRY(cudaSetDevice(home));
+    TRY(cudaStreamWaitEvent(ea.stream, ea.peer_done));
+    for (int k = 0; k < slices; ++k) {
+      const size_t e0 = size_t(bounds[k]) * half, e1 = size_t(bounds[k + 1]) * half;
+      TRY(cudaMemcpyPeerAsync(landing + e0, home, peer_wire + e0, peer, (e1 - e0) * 2, ea.stream));
+      TRY(cudaEventRecord(ea.od[k], ea.stream));
+    }
+    return 0;
+  };
+  int result = enqueue();
+  if (result != 0) ds_tp_drain_pair(l);
+  cudaSetDevice(home);
+  return result;
+}
+// Layer L: the owner's half from its BF16 wire into `parts` (fp32, batch x rows/2), on the legacy stream.
+extern "C" int ds_tp_early_owner(Link *l, Context *home_ctx, const void *w_home, const __nv_bfloat16 *home_wire,
+                                 float *parts, int rows, int cols, int batch, int round_output) {
+  if (!l || !l->early.ready) return int(cudaErrorInvalidValue);
+  TRY(cudaSetDevice(l->owner.device));
+  // The wire is written by the early stream (unpack before `input` was recorded).
+  TRY(cudaStreamWaitEvent(ds_stream(), l->early.input));
+  int rc = ds_project_wide(home_ctx, w_home, home_wire, parts, rows / 2, cols, batch, round_output, 1, 0);
+  return rc == -2 ? int(cudaErrorNotSupported) : rc;
+}
+// Layer L: land slice k (tokens [t0, t1)): the legacy stream waits for its copy, then interleaves.
+extern "C" int ds_tp_early_land(Link *l, int k, const float *parts, const __nv_bfloat16 *landing, float *out,
+                                int rows, int batch, int t0, int t1) {
+  if (!l || !l->early.ready || k < 0 || k >= 8 || t0 < 0 || t1 <= t0 || t1 > batch) return int(cudaErrorInvalidValue);
+  const int half = rows / 2;
+  TRY(cudaSetDevice(l->owner.device));
+  TRY(cudaStreamWaitEvent(ds_stream(), l->early.od[k]));
+  const int i0 = t0 * half, i1 = t1 * half;
+  interleave_split_range<<<(i1 - i0 + 255) / 256, 256, 0, ds_stream()>>>(parts, landing, out, half, i0, i1);
+  return int(cudaGetLastError());
+}
+// Layer L, after the last landing: the peer's legacy stream waits for the last return copy, so the peer wire
+// (read by the owner's early stream) is free on the peer's own stream order before its pool return.
+extern "C" int ds_tp_early_release(Link *l, int last) {
+  if (!l || !l->early.ready || last < 0 || last >= 8) return int(cudaErrorInvalidValue);
+  TRY(cudaSetDevice(l->peer.device));
+  TRY(cudaStreamWaitEvent(ds_stream(), l->early.od[last]));
+  return int(cudaSetDevice(l->owner.device));
 }
 
 // Error unwind of a sliced call whose slices were not all landed: nothing

@@ -1,0 +1,17 @@
+2026-12-20T16:32:42-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-small/benchmarks/results/agents/prompt-small-levers-20261220/bracket-confirm/production-stopped
+2026-12-20T16:35:02-08:00 arm.sh 157356: end of run (exit 0): nested under 155620, which applies the restore rule at its end
+2026-12-20T16:37:13-08:00 arm.sh 178537: end of run (exit 0): nested under 155620, which applies the restore rule at its end
+2026-12-20T16:39:24-08:00 arm.sh 198926: end of run (exit 0): nested under 155620, which applies the restore rule at its end
+2026-12-20T16:41:33-08:00 arm.sh 220093: end of run (exit 0): nested under 155620, which applies the restore rule at its end
+2026-12-20T16:43:49-08:00 arm.sh 241325: end of run (exit 0): nested under 155620, which applies the restore rule at its end
+2026-12-20T17:03:54-08:00 session.sh 155620: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T17:03:54-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T17:05:21-08:00 session.sh 155620: restore outcome: production running
+2026-12-20T17:05:21-08:00 session.sh 155620: post-check production: up

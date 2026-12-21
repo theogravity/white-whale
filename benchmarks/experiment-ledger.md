@@ -2459,7 +2459,7 @@ stock GPU clocks; Xid 0 → 0.
   prime 162.1 → 158.8 s (one pair); X boot decode floor 1,242 MiB on GPU 2 (control 1,550); one OOM retry in X2's
   timed prompts. **Not promoted** (60k, decode floor and OOM conditions fail).
 
-[Report](reports/prompt-small-levers-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/) (branch) · [Plan](harness/plans/prompt-small-levers.md) · [Note](../docs/notes/prompt-small-levers-2026-12-20.md)
+[Report](reports/prompt-small-levers-20261220.md) · [Raw](results/agents/prompt-small-levers-20261220/) · [Plan](harness/plans/prompt-small-levers.md) · [Note](../docs/notes/prompt-small-levers-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

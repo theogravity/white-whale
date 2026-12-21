@@ -14,6 +14,7 @@ mod sync_diet;
 mod defer_decoder;
 mod cuda_fault;
 mod prompt_fuse;
+mod prompt_levers;
 mod prompt_rebalance;
 mod prefix_store;
 mod decode_fuse;

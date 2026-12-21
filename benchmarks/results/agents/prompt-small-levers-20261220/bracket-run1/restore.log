@@ -1,0 +1,26 @@
+2026-12-20T14:24:38-08:00 session.sh 3018817: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 2955689 (bash), pid 2992899 (python3), pid 2992900 (python3), pid 3018053 (sleep)
+2026-12-20T14:29:38-08:00 session.sh 3056573: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 2955689 (bash), pid 2992899 (python3), pid 2992900 (python3), pid 3056079 (sleep)
+2026-12-20T14:34:38-08:00 session.sh 3094239: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 2955689 (bash), pid 3081460 (python3), pid 3081467 (python3), pid 3093750 (sleep)
+2026-12-20T14:39:38-08:00 session.sh 3132593: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 2955689 (bash), pid 3081460 (python3), pid 3081467 (python3), pid 3132140 (sleep)
+2026-12-20T14:44:39-08:00 session.sh 3170597: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3160971 (bash), pid 3168855 (sleep), pid 3170285 (sleep)
+2026-12-20T14:49:39-08:00 session.sh 3209008: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3160971 (bash), pid 3174640 (python3), pid 3174641 (python3), pid 3207926 (sleep)
+2026-12-20T14:54:39-08:00 session.sh 3247069: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3160971 (bash), pid 3174640 (python3), pid 3174641 (python3), pid 3246052 (sleep)
+2026-12-20T14:59:39-08:00 session.sh 3284808: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3160971 (bash), pid 3261542 (python3), pid 3261543 (python3), pid 3283906 (sleep)
+2026-12-20T15:04:39-08:00 session.sh 3323679: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3160971 (bash), pid 3261542 (python3), pid 3261543 (python3), pid 3322725 (sleep)
+2026-12-20T15:09:40-08:00 session.sh 3363130: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3336575 (bash), pid 3350230 (python3), pid 3350231 (python3), pid 3362559 (sleep)
+2026-12-20T15:14:40-08:00 session.sh 3400966: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3336575 (bash), pid 3350230 (python3), pid 3350231 (python3), pid 3400473 (sleep)
+2026-12-20T15:19:40-08:00 session.sh 3438412: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3336575 (bash), pid 3350230 (python3), pid 3350231 (python3), pid 3437961 (sleep)
+2026-12-20T15:24:40-08:00 session.sh 3476200: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3336575 (bash), pid 3439051 (python3), pid 3439071 (python3), pid 3475728 (sleep)
+2026-12-20T15:29:40-08:00 session.sh 3515013: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2954064 (bash), pid 3513431 (python3)
+2026-12-20T15:34:40-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-small/benchmarks/results/agents/prompt-small-levers-20261220/bracket/production-stopped
+2026-12-20T15:37:27-08:00 session.sh 3561534: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T15:37:27-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T15:38:54-08:00 session.sh 3561534: restore outcome: production running
+2026-12-20T15:38:54-08:00 session.sh 3561534: post-check production: up

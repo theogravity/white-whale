@@ -14,6 +14,8 @@ pub(crate) mod split_argmax;
 pub(crate) mod dense_contexts;
 #[path = "runtime_lanes.rs"]
 pub(crate) mod lanes;
+#[path = "engram_early.rs"]
+pub(crate) mod engram_early;
 use crate::{moe::{MoeCache, TRANSIENT_MARGIN}, weights::Weights};
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -357,6 +359,9 @@ extern "C" {
     fn ds_dense_destroy(ctx: *mut c_void);
     fn ds_dense_y_bf16_once(ctx: *mut c_void);
     fn ds_dense_y_bf16_clear(ctx: *mut c_void);
+    fn ds_dense_y_direct_once(ctx: *mut c_void);
+    fn ds_dense_y_direct_clear(ctx: *mut c_void);
+    fn ds_dense_is_wide(ctx: *mut c_void, batch: c_int) -> c_int;
     fn ds_dense_release_prompt(ctx: *mut c_void, floor: usize) -> usize;
     fn ds_dense_reuse_input_once(ctx: *mut c_void);
     fn ds_dense_reuse_input_clear(ctx: *mut c_void);
@@ -4636,10 +4641,19 @@ impl Runtime {
         let elems = if b16 { (batch * half).div_ceil(2) } else { batch * half };
         let mut home = self.buffer(elems)?;
         let mut peer = self.buffer_on(peer_device, elems)?;
+        // `WW_Q_EPILOGUE_BF16` (src/prompt_levers.rs): read once per call; the BF16 output from the epilogue.
+        let direct = b16 && crate::prompt_levers::q_epilogue_b16();
         if b16 {
             unsafe {
                 ds_dense_y_bf16_once(self.contexts[&self.device]);
                 ds_dense_y_bf16_once(self.contexts[&peer_device]);
+            }
+        }
+        if direct {
+            crate::prompt_levers::note_used();
+            unsafe {
+                ds_dense_y_direct_once(self.contexts[&self.device]);
+                ds_dense_y_direct_once(self.contexts[&peer_device]);
             }
         }
         // The prompt flag and MX tile count `linear_dev` uses for the gathered
@@ -4671,6 +4685,8 @@ impl Runtime {
             unsafe {
                 ds_dense_y_bf16_clear(home_ctx);
                 ds_dense_y_bf16_clear(peer_ctx);
+                ds_dense_y_direct_clear(home_ctx);
+                ds_dense_y_direct_clear(peer_ctx);
             }
         }
         result.with_context(|| format!("split project {name}"))?;

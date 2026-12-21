@@ -26,8 +26,8 @@ const MULT: [[u64; 4]; 2] = [
     ],
 ];
 const HEADS: usize = 24;
-const EMBED_DIM: usize = 256;
-const ROW_BYTES: usize = EMBED_DIM / 2 + 8 * 2;
+pub(crate) const EMBED_DIM: usize = 256;
+pub(crate) const ROW_BYTES: usize = EMBED_DIM / 2 + 8 * 2;
 type PackedRow = [u8; ROW_BYTES];
 
 unsafe extern "C" {
@@ -241,6 +241,47 @@ impl EngramRows {
         Ok(())
     }
 
+    /// `WW_ENGRAM_EARLY` (src/engram_early.rs): the projection's name prefix, tokens, packed rows and their host
+    /// address (`HEADS` rows of `ROW_BYTES` per token).
+    pub(crate) fn prefix(&self) -> &str {
+        &self.prefix
+    }
+    pub(crate) fn batch(&self) -> usize {
+        self.records.len()
+    }
+    pub(crate) fn record_rows(&self) -> usize {
+        self.records.len() * HEADS
+    }
+    pub(crate) fn records_ptr(&self) -> *const u8 {
+        self.records.as_ptr().cast()
+    }
+
+    /// `WW_ENGRAM_EARLY`, layer L: the projection issued at layer L-1 lands slice by slice and each slice's rows
+    /// get the update `apply_sliced` gives them (the same kernels on the same rows).
+    pub(crate) fn finish_early(
+        rt: &mut Runtime,
+        h: &mut Dev,
+        mut early: crate::runtime::engram_early::EarlyEngram,
+    ) -> Result<()> {
+        let batch = early.rows.records.len();
+        let bf16_h = h.len() * 2 == batch * 4 * DIM;
+        ensure!(h.len() == batch * 4 * DIM || bf16_h, "invalid Engram hidden size");
+        let dead = early.rows.dead_rows(rt)?;
+        let dead_ptr = dead.as_ref().map(|d| d.as_ptr().cast::<u8>());
+        let prefix = early.rows.prefix.clone();
+        let q = rt.vector_ptr(&format!("{prefix}.q_weight"), 4 * DIM)?;
+        let k = rt.vector_ptr(&format!("{prefix}.k_weight"), 4 * DIM)?;
+        let device = rt.device;
+        let h_ptr = h.as_mut_ptr();
+        let kv = rt.engram_early_finish(&mut early, |kv, t0, t1| {
+            apply_rows(device, h_ptr, bf16_h, kv, q, k, dead_ptr, t0, t1)
+        })?;
+        // The projection output and the early buffers drop here, after every slice's update was queued.
+        drop(kv);
+        drop(dead);
+        Ok(())
+    }
+
     /// The sliced form of the projection + update (`apply`). `Ok(false)`
     /// with nothing launched when the call is not eligible.
     fn apply_sliced(
@@ -263,33 +304,48 @@ impl EngramRows {
             batch,
             5 * DIM,
             crate::prompt_rebalance::engram_slices(),
-            |kv, t0, t1| {
-                let rows: i32 = (t1 - t0).try_into()?;
-                let kv = unsafe { kv.add(t0 * 5 * DIM) }.cast_const();
-                let status = unsafe {
-                    if let Some(dead) = dead {
-                        let hs = if bf16_h {
-                            h_ptr.cast::<u16>().add(t0 * 4 * DIM).cast::<std::ffi::c_void>()
-                        } else {
-                            h_ptr.add(t0 * 4 * DIM).cast()
-                        };
-                        ds_engram_apply_masked(device, hs, bf16_h.into(), kv, q, k, dead.add(t0), rows)
-                    } else if bf16_h {
-                        // BF16 streams: 4 * DIM halves per token.
-                        let hb = h_ptr.cast::<u16>().add(t0 * 4 * DIM);
-                        ds_engram_apply_b(device, hb.cast(), kv, q, k, rows)
-                    } else {
-                        ds_engram_apply(device, h_ptr.add(t0 * 4 * DIM), kv, q, k, rows)
-                    }
-                };
-                ensure!(status == 0, "CUDA Engram update failed ({status})");
-                Ok(())
-            },
+            |kv, t0, t1| apply_rows(device, h_ptr, bf16_h, kv, q, k, dead, t0, t1),
         )?;
         // The projection output drops here, after every slice's update was
         // queued (its pool return is fenced behind them).
         Ok(kv.is_some())
     }
+}
+
+/// The Engram update of rows [t0, t1) from the full projection output `kv` (row-local: the same values a launch
+/// over all rows writes for them).
+#[allow(clippy::too_many_arguments)]
+fn apply_rows(
+    device: i32,
+    h_ptr: *mut f32,
+    bf16_h: bool,
+    kv: *mut f32,
+    q: *const f32,
+    k: *const f32,
+    dead: Option<*const u8>,
+    t0: usize,
+    t1: usize,
+) -> Result<()> {
+    let rows: i32 = (t1 - t0).try_into()?;
+    let kv = unsafe { kv.add(t0 * 5 * DIM) }.cast_const();
+    let status = unsafe {
+        if let Some(dead) = dead {
+            let hs = if bf16_h {
+                h_ptr.cast::<u16>().add(t0 * 4 * DIM).cast::<std::ffi::c_void>()
+            } else {
+                h_ptr.add(t0 * 4 * DIM).cast()
+            };
+            ds_engram_apply_masked(device, hs, bf16_h.into(), kv, q, k, dead.add(t0), rows)
+        } else if bf16_h {
+            // BF16 streams: 4 * DIM halves per token.
+            let hb = h_ptr.cast::<u16>().add(t0 * 4 * DIM);
+            ds_engram_apply_b(device, hb.cast(), kv, q, k, rows)
+        } else {
+            ds_engram_apply(device, h_ptr.add(t0 * 4 * DIM), kv, q, k, rows)
+        }
+    };
+    ensure!(status == 0, "CUDA Engram update failed ({status})");
+    Ok(())
 }
 
 pub struct Engram {

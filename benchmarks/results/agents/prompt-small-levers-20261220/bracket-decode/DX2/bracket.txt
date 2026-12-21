@@ -1,0 +1,3 @@
+warm bracket DX2: image white-whale:522d84e prime cold (337.6 s, restored=False) boot 89 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid  verdict
+C1            1    17.27    35.45    38.52        -     5.49      7.2     6309      ok    0  control

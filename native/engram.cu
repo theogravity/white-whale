@@ -18,6 +18,16 @@ __global__ void unpack(const uint8_t *rows, float *out) {
         __bfloat162float(__float2bfloat16_rn(float(value) * __half2float(scales[j / 32])));
 }
 
+// `WW_ENGRAM_EARLY`: `unpack` with BF16 output. `unpack` stores bf16->float(RN(v)); `pack_bf16` of that is RN(v),
+// which this stores directly (the wire the TP projection sends).
+__global__ void unpack_b16(const uint8_t *rows, __nv_bfloat16 *out) {
+    const int j = threadIdx.x;
+    const uint8_t *row = rows + size_t(blockIdx.x) * row_bytes;
+    int value = (row[j / 2] >> (4 * (j % 2)) & 15) - 8;
+    const auto *scales = reinterpret_cast<const __half *>(row + 128);
+    out[size_t(blockIdx.x) * 256 + j] = __float2bfloat16_rn(float(value) * __half2float(scales[j / 32]));
+}
+
 // Preserve the independent, ordered FP32 sums of the scalar implementation.
 // Three lanes sum each shared tile while the full block calculates products.
 __device__ __forceinline__ float ldh(const float *p) { return *p; }
@@ -105,6 +115,18 @@ extern "C" int ds_engram_unpack_staged(int device, const uint8_t *host, uint8_t 
     if (e != cudaSuccess) return e;
     if (ds_staged_h2d(device, packed, host, size_t(rows) * row_bytes) != 0) return -2;
     unpack<<<rows, 256, 0, ds_stream()>>>(packed, out);
+    return cudaGetLastError();
+}
+
+// `WW_ENGRAM_EARLY` (docs/notes/prompt-small-levers-2026-12-20.md §3): the records staged through a pinned slot
+// and unpacked to BF16 on `stream` (the TP link's early stream), not on ds_stream().
+extern "C" int ds_staged_h2d_on(int device, void *dst, const void *src, size_t bytes, cudaStream_t stream);
+extern "C" int ds_engram_unpack_b16_on(int device, const uint8_t *host, uint8_t *packed, __nv_bfloat16 *out,
+                                       int rows, cudaStream_t stream) {
+    auto e = cudaSetDevice(device);
+    if (e != cudaSuccess) return e;
+    if (ds_staged_h2d_on(device, packed, host, size_t(rows) * row_bytes, stream) != 0) return -2;
+    unpack_b16<<<rows, 256, 0, stream>>>(packed, out);
     return cudaGetLastError();
 }
 

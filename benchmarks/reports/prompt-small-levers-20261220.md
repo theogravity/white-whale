@@ -11,7 +11,7 @@ Session record for two exact cold-prompt levers ([design note](../../docs/notes/
 | Host | CPU cap 225 W, stock GPU clocks (2,887 / 2,895 MHz SM at start, 3,090 max) |
 | Windows | run 1 15:34–15:38 PST, run 2 15:50–16:24 PST; production down for each, restored by the exit trap |
 | Faults | Xid 0 → 0 over both runs; no fatal lines |
-| Raw data | [results/agents/prompt-small-levers-20261220/](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/) (`bracket-run1/`, `bracket/`) |
+| Raw data | [results/agents/prompt-small-levers-20261220/](../results/agents/prompt-small-levers-20261220/) (`bracket-run1/`, `bracket/`) |
 
 ## 1. Summary
 
@@ -22,9 +22,9 @@ Session record for two exact cold-prompt levers ([design note](../../docs/notes/
 
 ## 2. F5 identity: the probe (step P)
 
-[`qb16-epilogue-probe-20261220.cu`](https://github.com/theogravity/white-whale/blob/experiment/prompt-small-levers/benchmarks/micro/qb16-epilogue-probe-20261220.cu), model-free, GPU 1, cuBLASLt 13.10
-(131000). Full output: [run 1](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/bracket-run1/P.log),
-[run 2](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/bracket/P.log).
+[`qb16-epilogue-probe-20261220.cu`](../micro/qb16-epilogue-probe-20261220.cu), model-free, GPU 1, cuBLASLt 13.10
+(131000). Full output: [run 1](../results/agents/prompt-small-levers-20261220/bracket-run1/P.log),
+[run 2](../results/agents/prompt-small-levers-20261220/bracket/P.log).
 
 | M (tokens) | FP32 plan's algorithm | BF16 heuristic #0 | BF16 entry with the FP32 configuration | Values compared | Differing BF16 values (heuristic / matched) |
 |---:|---|---|---|---:|---|
@@ -50,7 +50,7 @@ Session record for two exact cold-prompt levers ([design note](../../docs/notes/
 ## 3. GPU identity test (step G)
 
 `batch::tests::cuda_prompt_small_levers_match` (3 × 12,288 + 77 tokens, production settings, the 336-expert test
-plan), arms C / Q / E / QE / C after a discarded pass: **passed** ([log](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/bracket/G.log)).
+plan), arms C / Q / E / QE / C after a discarded pass: **passed** ([log](../results/agents/prompt-small-levers-20261220/bracket/G.log)).
 
 | Arm | Digests per arm (of them `wq_b` halves / post-Engram h) | Identical to C | Counters |
 |---|---:|---|---|
@@ -73,7 +73,7 @@ prompt equals C1 and session cmp-1214; warm re-sends restored with the same hash
 | X12 (both) | **3.750** | **12.136** | 16,029 / 16,126 | 898 / 758 | 0 / 0 |
 | C2 | 3.836 | 12.356 | 15,666 / 15,839 | 1,016 / 1,090 | 0 / 0 |
 
-Per prompt ([table](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/bracket/table.md)):
+Per prompt ([table](../results/agents/prompt-small-levers-20261220/bracket/table.md)):
 
 | Seed (size) | C1 | X1 | X2 | X12 | C2 |
 |---|---:|---:|---:|---:|---:|
@@ -130,7 +130,7 @@ Per prompt ([table](https://github.com/theogravity/white-whale/tree/experiment/p
 
 Asked before any promotion: explain the lower GPU 2 floor of section 4, then confirm F5 alone on one cold boot per arm.
 Same image `white-whale:522d84e` (engine code unchanged since), `WW_ENGRAM_EARLY=0` on every arm; Xid 0 → 0;
-raw data [bracket-confirm/](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/bracket-confirm/).
+raw data [bracket-confirm/](../results/agents/prompt-small-levers-20261220/bracket-confirm/).
 
 ### 8.1 The floor of section 4, from code and the saved samplers
 
