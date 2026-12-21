@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **`wq_b` BF16 epilogue: candidate, not promoted (added 2026-12-20, [session prompt-small-levers](reports/prompt-small-levers-20261220.md)).** `WW_Q_EPILOGUE_BF16=1` (branch `experiment/prompt-small-levers`, image `white-whale:522d84e`): bit-identical, 196k cold TTFT −1.8 to −2.6 % in two brackets; the confirmation failed at 60k (inside the control spread; the first 60k prompt is bimodal), on the decode floor (1,242 MiB on GPU 2 on its boot, one sample) and with one timed OOM retry. Reopen with a 60k fixture whose first timed prompt is not the bimodal seed 602041 and two decode-floor samples per configuration. The Engram early issue (`WW_ENGRAM_EARLY`, same branch) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
 - **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
 - **Deferred store-point decoder passes: promoted 2026-12-20 as `white-whale:5f06f3b` ([session request-fixed-cost §8–§9](reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)); left: the six-client prime and C6 guards (the lever never applies with two prompts; expected flat, not run) and the 60k remainder below.** Original item: `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
@@ -2420,6 +2421,45 @@ stock GPU clocks; Xid 0 → 0; production restored and healthy.
   ~4.6 %, aggregate +14–18 %); the held-boot part keeps that record.
 
 [Report](reports/mixed-step-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/mixed-step/benchmarks/results/agents/mixed-step-20261220/) · [Plan](harness/plans/mixed-step.md) · [Note](../docs/notes/mixed-step-2026-12-20.md)
+
+**Session prompt-small-levers: `wq_b` BF16 epilogue and Engram issued a layer early (2026-12-20 15:34 – 16:24 PST).**
+Branch `experiment/prompt-small-levers` from `main` `5f06f3ba`; image `white-whale:522d84e` (`LATEST` not set; run 1
+`4d2dfc3`). One cold boot per arm, production settings + the six prompt-path flags + harness pins; CPU cap 225 W,
+stock GPU clocks; Xid 0 → 0.
+
+- **F5 `WW_Q_EPILOGUE_BF16=1` (runtime, default off):** the split `wq_b` prompt GEMM writes BF16 from the cuBLASLt
+  epilogue, with the BF16 heuristic's entry that has exactly the FP32 plan's configuration (the FP32 algorithm struct
+  is refused on a BF16 D: run 1 declined every call). Probe: 0 differing BF16 values against FP32 +
+  `__float2bfloat16_rn` (201 M values at 12,288 rows, 21,461 exact ties; inf, subnormals and NaN as the cast).
+- **`WW_ENGRAM_EARLY=1` (runtime, default off):** the Engram `wkv` TP projection of layer 1 / 14 issued at layer
+  0 / 13 on the link's own stream (records, BF16 wire, peer half beside the FFN entry); layer 1 / 14 keeps the
+  owner's half, the landing and the update.
+
+| Arm | 60k TTFT s | 196k TTFT s | Prefill tok/s 60k / 196k |
+|---|---:|---:|---:|
+| C1 | 3.996 | 12.517 | 15,066 / 15,636 |
+| X1 (F5) | **3.762** | **12.201** | 15,978 / 16,040 |
+| X2 (Engram) | 3.825 | 12.305 | 15,712 / 15,905 |
+| X12 (both) | **3.750** | **12.136** | 16,029 / 16,126 |
+| C2 | 3.836 | 12.356 | 15,666 / 15,839 |
+
+- **Against C2 / C1:** X1 60k −1.9 / −5.9 %, 196k −1.3 / −2.5 % (each of the four prompts 1.2–2.0 % faster than
+  C2); X2 −0.3 / −0.4 % against C2 (inside noise); X12 −2.3 / −1.8 % against C2, inside the noise of X1.
+- **Prime (six clients, 404k, cold, one sample each):** 160.6 s levers off, 159.5 s both on (−0.7 %); layer 1's
+  rows were not gathered at layer 0 in 212 of 418 Engram-1 chances.
+- **Identity:** GPU test `cuda_prompt_small_levers_match` (C / Q / E / QE / C: 1,472 digests per arm, tokens, KV +
+  DSpark snapshots); every cold hash = C1 and cmp-1214; plan1 `621a01bf3ed2`; prime and C1 hashes ok.
+- **No regression:** warm C1 404k 17.42 / 17.51 / 17.51 ms per step (C / both / C). Seen: the timed VRAM floor on GPU 2
+  is lower in all X arms (740–820 against 1,090–1,154 MiB); X1 had one scratch recovery and one OOM retry.
+- **Verdict:** F5 kept as a candidate (not merged, not rolled); the Engram early issue not shown, stays off. Production
+  unchanged.
+- **Addendum 16:32 – 17:05 (confirmation, F5 only, C / X / C / X / C, same image):** the section-4 GPU 2 floor is
+  sampler timing (F5 allocates nothing; the new controls reach the same floor). 196k −1.8 to −2.6 % against every
+  neighbouring control (spread 0.7 %); 60k X1 −0.3 % (inside the 1.9 % spread; the first 60k prompt is bimodal);
+  prime 162.1 → 158.8 s (one pair); X boot decode floor 1,242 MiB on GPU 2 (control 1,550); one OOM retry in X2's
+  timed prompts. **Not promoted** (60k, decode floor and OOM conditions fail).
+
+[Report](reports/prompt-small-levers-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/prompt-small-levers/benchmarks/results/agents/prompt-small-levers-20261220/) (branch) · [Plan](harness/plans/prompt-small-levers.md) · [Note](../docs/notes/prompt-small-levers-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

@@ -1205,6 +1205,21 @@ branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/
 - The C3 gap is better attacked through the prompt rows computed per request at turn boundaries (1.9–5.6k against
   vLLM's ~1.0k).
 
+**Side study: two small exact prompt levers** (2026-12-20, cold TTFT and the six-client prime; branch
+`experiment/prompt-small-levers`, not merged; [report](benchmarks/reports/prompt-small-levers-20261220.md),
+[note](docs/notes/prompt-small-levers-2026-12-20.md)):
+
+| Lever | Result | Verdict |
+|---|---|---|
+| `wq_b` BF16 output from the cuBLASLt epilogue (`WW_Q_EPILOGUE_BF16`) | Bit-identical (0 differing values in 287 M, ties RN-even); 196k −1.8 to −2.6 % in two brackets; 60k inside the control spread in the confirmation | Candidate, not promoted (60k, one decode-floor sample at 1,242 MiB, one timed OOM retry) |
+| Engram `wkv` projection issued a layer early (`WW_ENGRAM_EARLY`) | Bit-identical; −0.3 / −0.4 % (noise); layer 1's rows not gathered at layer 0 in about half the chunks | Not shown, stays off |
+
+- Trap: cuBLASLt refuses an FP32-D algorithm struct on a BF16 D even when the BF16 heuristic lists the same
+  configuration; match the configuration, not the struct (run 1 declined every call silently, caught by the GPU
+  test's engagement check).
+- Trap: a VRAM floor from one 250 ms sample per arm moved by 400 MiB between boots of identical code; it is not a
+  per-arm memory measure without repeats.
+
 ## 4. What made the difference, ranked
 
 Ranked by the size of the measured effect on the metric each change targeted. The large multiples came from
