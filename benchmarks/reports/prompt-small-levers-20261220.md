@@ -228,4 +228,15 @@ raw data [bracket-confirm/](../results/agents/prompt-small-levers-20261220/brack
 
 ## 10. Promotion
 
-Pending the roll (the GPUs are held by another agent's session); filled in at the roll.
+Promoted on the user's decision, 2026-12-20; `WW_ENGRAM_EARLY` stays off (merged, default off).
+
+| Step | Result |
+|---|---|
+| Suites | Python 600 tests OK (22 skipped) and Rust 1,048 passed on the merge; docs checks clean |
+| Merge | `main` `324c6e6b` (merge), `d5af19cd` (defaults and records), `102294d7`; CI green |
+| Image | the measured image: engine code of the merge identical to `522d84e`; `LATEST=1 deploy/build-image.sh promote white-whale:522d84e` (19:22 PST, under the GPU job lock after the turn-rows session); `white-whale:previous` = `5f06f3b` |
+| Settings | `WW_Q_EPILOGUE_BF16=1` in the profile, the published compose, the README block, `production.env` / `override.yml` and the workstation's rotation template (synced, committed) |
+| Roll | rotation tool stop / switch; healthy at 19:24 PST on `white-whale:latest` = `522d84e` |
+| Checks | container env `WW_Q_EPILOGUE_BF16=1`, `/admin/flags` `WW_Q_EPILOGUE_BF16=1`, `WW_ENGRAM_EARLY` unset, `WW_DEFER_CHECKPOINT_DECODER=1`, `WW_X_PUSH_EARLY=2`; `/health` 200; chat through LiteLLM answers; Xid 0 → 0 |
+| Not checked at the roll | F5's engagement counters in production (the check prompt was 36 tokens, below the head-parallel threshold) |
+| Rollback | `WW_Q_EPILOGUE_BF16=0` at runtime, or `white-whale:5f06f3b` (`tools/ww rollback`) |
