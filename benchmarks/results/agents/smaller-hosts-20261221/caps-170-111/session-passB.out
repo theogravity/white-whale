@@ -1,0 +1,32 @@
+2026-12-21T11:54:22-08:00 session start pid 1686496; Xid 0; cpu_cap_w=225 (amd_hsmp_hwmon); image white-whale:latest (sha256:29469fd857ad); cfgs 192 128
+2026-12-21T11:54:29-08:00 ww down rc=0
+2026-12-21T11:54:29-08:00 [192] host busy: nr_dirty=503 io=6.21
+2026-12-21T11:55:04-08:00 [192] host nr_dirty=2580 io_some10=0.16; pack page cache dropped: engram resident 0.0%
+2026-12-21T11:55:05-08:00 [192] up: image=white-whale:latest id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 memory=182536110080 memswap=182536110080; memory.max=182536110080 swap.max=0
+2026-12-21T11:56:40-08:00 [192] boot_s=95.871631038 health=200
+2026-12-21T11:56:41-08:00 [192] mem boot: current=169.3G peak=169.3G anon=0.6G file=167.6G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=87.3%
+2026-12-21T11:56:41-08:00 [192] env diff vs production: < WW_SWAP_RAM_MIB=49152 > WW_SWAP_RAM_MIB=8192 
+2026-12-21T11:57:18-08:00 [192] mem warm: current=170.0G peak=170.0G anon=0.6G file=168.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=88.9%
+2026-12-21T11:57:44-08:00 [192] mem cold: current=170.0G peak=170.0G anon=1.9G file=166.8G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=97.0%
+2026-12-21T11:58:36-08:00 [192] mem 25k: current=170.0G peak=170.0G anon=2.8G file=166.0G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=95.7%
+2026-12-21T11:59:13-08:00 [192] mem 400k: current=170.0G peak=170.0G anon=4.7G file=164.0G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=92.0%
+2026-12-21T11:59:28-08:00 [192] mem final: current=170.0G peak=170.0G anon=4.9G file=163.8G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=91.6%
+2026-12-21T11:59:28-08:00 [192] fatal_lines=0 request_error_lines=0 fails=0 fault=0 xid=0 X0=0
+2026-12-21T11:59:35-08:00 [192] done rc=0
+2026-12-21T11:59:40-08:00 [128] host nr_dirty=1903 io_some10=0.11; pack page cache dropped: engram resident 0.0%
+2026-12-21T11:59:41-08:00 [128] up: image=white-whale:latest id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 memory=119185342464 memswap=119185342464; memory.max=119185342464 swap.max=0
+2026-12-21T12:01:36-08:00 [128] boot_s=115.978878039 health=200
+2026-12-21T12:01:37-08:00 [128] mem boot: current=111.0G peak=111.0G anon=0.6G file=109.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=40.3%
+2026-12-21T12:01:37-08:00 [128] env diff vs production: < WW_PREFIX_RAM_MIB=6144 > WW_PREFIX_RAM_MIB=4096 < WW_SWAP_RAM_MIB=49152 > WW_SWAP_RAM_MIB=2048 
+2026-12-21T12:02:24-08:00 [128] mem warm: current=111.0G peak=111.0G anon=0.6G file=109.3G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=44.0%
+2026-12-21T12:06:07-08:00 [128] mem cold: current=111.0G peak=111.0G anon=1.9G file=107.9G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=42.0%
+2026-12-21T12:07:21-08:00 [128] mem 25k: current=111.0G peak=111.0G anon=2.7G file=107.1G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=40.5%
+2026-12-21T12:08:42-08:00 [128] mem 400k: current=111.0G peak=111.0G anon=4.7G file=105.0G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=36.2%
+2026-12-21T12:09:00-08:00 [128] mem final: current=111.0G peak=111.0G anon=4.9G file=104.8G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=35.7%
+2026-12-21T12:09:00-08:00 [128] fatal_lines=0 request_error_lines=0 fails=0 fault=0 xid=0 X0=0
+2026-12-21T12:09:06-08:00 [128] done rc=0
+2026-12-21T12:09:06-08:00 loop done
+2026-12-21T12:09:06-08:00 final: capped engine down, production restore
+2026-12-21T12:10:38-08:00 ww up rc=0
+2026-12-21T12:10:38-08:00 production health 200; image=white-whale:latest memory=0 memswap=0 started=2026-12-21T20:09:07.216479046Z
+2026-12-21T12:10:38-08:00 end: Xid 0 (X0 0); host settings unchanged

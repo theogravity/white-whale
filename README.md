@@ -93,7 +93,7 @@ Apps the model wrote on White Whale, each with its verbatim prompt, the engine v
 | GPUs | **2 × NVIDIA RTX PRO 6000 Blackwell (96 GB, sm_120)**, enforced at startup; other GPUs on the host are fine (`WW_GPUS` picks the two) |
 | Driver / CUDA | Driver 615.71.09 tested (reports CUDA 13.4; the CUDA 13.5 runtime runs on it) |
 | Docker + NVIDIA toolkit | Docker 29.10.1 + Compose v5.8.0, NVIDIA Container Toolkit 1.20.2 with the `nvidia` runtime registered (tested) |
-| Host RAM | 256 GB tested; 192 GB and 128 GB (slower) with a settings file, not benchmarked ([smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb)) |
+| Host RAM | 256 GB tested; 192 GB and 128 GB (slower) with a settings file, verified under a memory cap ([smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb)) |
 | Storage | NVMe: ~328 GiB model pack + ~192 GiB prefix and live-swap tiers |
 | Model | [`diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000`](https://huggingface.co/diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000), revision `aae4c056` (the 1214 pack only; 1017: [requirements](docs/requirements.md#model-pack)) |
 
@@ -408,10 +408,11 @@ can instead pass the ready file after its `.env`: `--env-file deploy/.env --env-
 
 | Host RAM | Lines to add | Expect |
 |---|---|---|
-| 192 GB | `WW_SWAP_RAM_MIB=8192` | Close to the published numbers |
-| 128 GB | `WW_SWAP_RAM_MIB=2048` and `WW_PREFIX_RAM_MIB=4096` | Slower prefill and some decode loss at long contexts |
+| 192 GB | `WW_SWAP_RAM_MIB=8192` and `WW_ENGRAM_RANDOM_READ=1` | Cold prefill takes 1.3–1.7× as long, decode 4–6 % lower |
+| 128 GB | `WW_SWAP_RAM_MIB=2048`, `WW_PREFIX_RAM_MIB=4096` and `WW_ENGRAM_RANDOM_READ=1` | Cold prefill takes 2.6–2.9× as long, decode 9–15 % lower |
 
-Neither was benchmarked; budget and trade-offs: [smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb).
+Both leave 8–16 GB of RAM for the OS and other programs. Verified 2026-12-21 under a memory cap, not benchmarked:
+[smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb).
 
 ### Live dashboard
 

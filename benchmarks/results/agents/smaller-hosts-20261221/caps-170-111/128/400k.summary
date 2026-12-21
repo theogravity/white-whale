@@ -1,0 +1,2 @@
+/home/theo/llm/white-whale/benchmarks/results/agents/smaller-hosts-20261221/128/128-400k-c1.jsonl: waves [339] mean 339.1 tok/s; hashes ['efdb1fb7']
+2026-12-21T12:08:41-08:00 [128] step dec400k rc=0

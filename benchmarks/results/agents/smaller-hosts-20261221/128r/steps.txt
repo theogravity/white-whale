@@ -1,0 +1,7 @@
+step warmup rc=0 s=4.559553706
+step cold60k rc=0 s=11.516221817
+step cold196k rc=0 s=31.747620509
+step dec25k rc=0 s=57.853318002
+step dec400k rc=0 s=42.791878125
+step chat3 rc=0 s=14.891256913
+step image rc=0 s=.439288557

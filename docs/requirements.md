@@ -58,37 +58,69 @@ It also assumes a 524,288-token context, six resident sessions and the KV tiers 
 
 ## Smaller hosts (192 GB and 128 GB)
 
-**Yes, both run**, with one settings file passed after `deploy/.env`. Neither was benchmarked (2026-12-21); the
-expectations below are estimates from the budget.
+**Yes, both run**, with one settings file passed after `deploy/.env`. Boot and workload verified 2026-12-21 under a
+memory cap (single samples, not a benchmark; [report](../benchmarks/reports/smaller-hosts-20261221.md)):
 
 | Host RAM | Settings file | Answer | What changes |
 |---|---|---|---|
 | 256 GB | none | Yes, tested | The published numbers |
-| 192 GB | `deploy/ram-192gb.env` | Yes | Swap RAM tier 48 → 8 GiB; Engram tables ~80 % in the page cache. Expect performance close to the published numbers on a host that runs nothing else memory-heavy |
-| 128 GB | `deploy/ram-128gb.env` | Yes, slower | Swap tier 48 → 2 GiB, prefix RAM tier 6 → 4 GiB; Engram tables ~30 % in the page cache, the rest read from NVMe. Expect noticeably slower prefill and some decode loss at long contexts |
-| Under 128 GB | none | No | The pinned cold plan (~64 GiB), the engine (~11 GiB) and the OS leave too little for the page cache |
+| 192 GB | `deploy/ram-192gb.env` | Yes, verified | Swap RAM tier 48 → 8 GiB; Engram readahead off. Cold prefill 1.3–1.7× the 256 GB time, decode 4–6 % lower |
+| 128 GB | `deploy/ram-128gb.env` | Yes, verified, slower | Swap tier 48 → 2 GiB, prefix RAM tier 6 → 4 GiB; Engram readahead off. Cold prefill 2.6–2.9× the 256 GB time, decode 9–15 % lower |
+| Under 128 GB | none | No (estimate, not tested) | The pinned host memory (~64 GiB), the RAM tiers and the 16 GB reserve leave ~2 GiB of page cache on a 96 GB host |
 
 ```sh
 docker compose --env-file deploy/.env --env-file deploy/ram-192gb.env -f deploy/compose.published.yml up -d
 ```
 
-Host RAM budget per configuration (GiB):
+### Reserve for the OS and other programs
+
+Both files leave **8–16 GB** of host RAM to the OS and other programs. The verification used the 16 GB end: the engine
+container was capped at host RAM minus 16 GB (163 GiB and 104 GiB).
+
+### Verification 2026-12-21
+
+Image `white-whale:c346924` (v1.5.0), production's compose files plus the settings file; one boot per configuration
+([report](../benchmarks/reports/smaller-hosts-20261221.md)).
+
+| Measure | 256 GB (production) | 192 GB (163 GiB cap) | 128 GB (104 GiB cap) |
+|---|---:|---:|---:|
+| Boot (`/metrics` `boot_time_s`, pack not in the page cache) | 93 s | 87 s | 86 s |
+| Cold 60k TTFT | 3.8 s | 6.5 s | 11.0 s |
+| Cold 196k TTFT | 12.1 s | 15.6 s | 31.1 s |
+| C1 decode ~25k / ~400k (tok/s) | 532 / 471 | 513 / 448 | 484 / 402 |
+| C6 decode ~25k (tok/s) | 932 | 873 | 799 |
+| Engram tables in the page cache during the workload | 100 % | 71–82 % | 16–25 % |
+| OOM kills, request errors, engine faults, new Xid | — | 0 | 0 |
+
+- **256 GB column:** TTFT from [session cmp-20261221](../benchmarks/reports/final-native-vs-vllm-20261221.md) (mean of
+  N1 / N2), decode from its matrix runs (first measured wave), boot from production's restart after this verification.
+- **Workload:** cold 60k and 196k prompts, C1 decode of 1,500 tokens at ~25k and ~400k, six concurrent sessions at
+  ~25k, a three-turn chat with decode-KV reuse (`kv_reused_decode_rows` rose by 50), one image request. Every
+  single-shot output was hash-identical to the 256 GB references.
+- **Engram readahead (`WW_ENGRAM_RANDOM_READ=1`):** both files set it. A missed 128-byte row otherwise pulls ~128 KiB
+  into the page cache and evicts other rows. Without it: 128 GB cold 60k / 196k 46.8 / 160.5 s (111 GiB cap);
+  192 GB 10.8 / 17.5 s (163 GiB cap).
+- **Fewer concurrent sessions do not help:** `WW_MAX_SEQS=4` on 128 GB left the expert-cache capacity (12,902 slots,
+  set by `WW_MOE_CACHE_GIB`), the TTFTs and C1 decode unchanged; only C6 dropped (two sessions waited).
+
+### Host RAM budget per configuration (GiB)
+
+Measured on the verification boots, with both RAM tiers counted full:
 
 | Use | 256 GB (238 GiB) | 192 GB (179 GiB) | 128 GB (119 GiB) |
 |---|---:|---:|---:|
-| Pinned cold experts (`cold-planning-1214.json`, 4,900 experts) | 63.6 | 63.6 | 63.6 |
-| Engine process | ~11 | ~11 | ~11 |
-| Vision encoder (`WW_VISION=0` removes it) | 0.9 | 0.9 | 0.9 |
+| Pinned host memory: cold experts (`cold-planning-1214.json`, 4,900 experts, 60.8), embedding table (1.2), vision encoder (0.9, `WW_VISION=0` removes it), staging | 64.4 | 64.4 | 64.4 |
+| Engine process and its kernel memory | ~2.2 | ~2.2 | ~2.2 |
 | Live-KV swap RAM tier (`WW_SWAP_RAM_MIB`) | 48 | 8 | 2 |
 | Prefix RAM tier (`WW_PREFIX_RAM_MIB`; decode-KV reuse lives here) | 6 | 6 | 4 |
-| OS and desktop (reserve) | ~8 | ~8 | ~8 |
-| **Left for the Engram tables' page cache (~103 GiB)** | **~100** | **~81** | **~30** |
+| OS and other programs (8–16 GB reserve) | 7.5–14.9 | 7.5–14.9 | 7.5–14.9 |
+| **Left for the page cache with the 16 GB reserve** | **~103** | **~83** | **~32** |
 
+- **Page cache:** the Engram tables (~103 GiB) share it with the pack's other files and the prefix tier's disk writes,
+  so less of the tables stays cached than the last row suggests. Rows that are not cached are read from the NVMe pack
+  during prefill and decode.
 - **Swap tier:** it holds suspended live requests only when more than six run at once (`WW_MAX_SEQS`); a smaller RAM
-  tier moves them to the NVMe swap tier sooner.
-- **Engram page cache:** rows that are not cached are read from the NVMe pack during prefill and decode. A host disk
-  load that evicted part of the tables cost ~3 % decode at ~400k context
-  ([decode bisect](../benchmarks/reports/decode-400k-bisect-20261220.md)); the 128 GB loss was not measured.
+  tier moves them to the NVMe swap tier sooner. The RAM tiers fill on demand.
 - **Keep the pack on a fast NVMe drive** on these hosts; the Engram reads come from it.
 
 ## Platform
@@ -102,6 +134,6 @@ Host RAM budget per configuration (GiB):
   - the two cards exchange activations peer-to-peer in every layer ([hop fusion](notes/r4-9-hop-fusion-2026-12-06.md)).
 - The link generation and width of the tested Threadripper PRO slots were not recorded.
 - **Untested:** a platform that splits the lanes x8 + x8 (as AM5 boards do) halves each card's link bandwidth for expert fetches and peer-to-peer copies; expect lower throughput at high concurrency.
-- Host RAM: 256 GB is the tested configuration. The budget above sums to ~237 GB with both RAM tiers full and the vision encoder pinned; smaller hosts need the settings in [Smaller hosts](#smaller-hosts-192-gb-and-128-gb).
+- Host RAM: 256 GB is the tested configuration. The budget above leaves ~103 GiB for the page cache with both RAM tiers full and a 16 GB reserve; smaller hosts need the settings in [Smaller hosts](#smaller-hosts-192-gb-and-128-gb).
 - The model pack needs an NVMe drive, because the Engram tables are read randomly from it (the tested pack drive sits on a PCIe Gen5 x4 link, [round 8](../benchmarks/reports/round8-20261129.md)).
 - The optional CPU-experts path (`WW_CPU_EXPERTS=1`) pays off only from about 180 GB/s of DRAM bandwidth ([research note](notes/research-next-levers-2026-11-30.md)). It is off in production; platforms with less memory bandwidth leave it off.

@@ -1,0 +1,6 @@
+services:
+  white-whale:
+    container_name: white-whale-bench
+    restart: "no"
+    mem_limit: 111g
+    memswap_limit: 111g

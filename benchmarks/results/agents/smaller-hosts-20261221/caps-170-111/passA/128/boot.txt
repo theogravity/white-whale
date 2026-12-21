@@ -1,0 +1,4 @@
+boot_s=115.954780290 health=200
+engram_warm_s=44.775200359
+fatal_lines=0 request_error_lines=0 fails=3 fault=0 xid=0 X0=0
+2.7G	/home/theo/llm/white-whale/benchmarks/results/agents/smaller-hosts-20261221/128/prefix-scratch

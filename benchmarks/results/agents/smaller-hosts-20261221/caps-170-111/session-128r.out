@@ -1,0 +1,19 @@
+2026-12-21T12:11:16-08:00 session start pid 1821906; Xid 0; cpu_cap_w=225 (amd_hsmp_hwmon); image white-whale:latest (sha256:29469fd857ad); cfgs 128r
+2026-12-21T12:11:25-08:00 ww down rc=0
+2026-12-21T12:11:31-08:00 [128r] host nr_dirty=1543 io_some10=0.10; pack page cache dropped: engram resident 0.0%
+2026-12-21T12:11:31-08:00 [128r] up: image=white-whale:latest id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 memory=119185342464 memswap=119185342464; memory.max=119185342464 swap.max=0
+2026-12-21T12:13:02-08:00 [128r] boot_s=90.863526453 health=200
+2026-12-21T12:13:02-08:00 [128r] mem boot: current=91.8G peak=91.8G anon=0.6G file=90.0G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=12.3%
+2026-12-21T12:13:02-08:00 [128r] env diff vs production: < WW_ENGRAM_RANDOM_READ=0 > WW_ENGRAM_RANDOM_READ=1 < WW_PREFIX_RAM_MIB=6144 > WW_PREFIX_RAM_MIB=4096 < WW_SWAP_RAM_MIB=49152 > WW_SWAP_RAM_MIB=2048 
+2026-12-21T12:13:48-08:00 [128r] mem warm: current=111.0G peak=111.0G anon=0.6G file=109.4G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=32.0%
+2026-12-21T12:14:29-08:00 [128r] mem cold: current=111.0G peak=111.0G anon=1.9G file=107.8G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=28.2%
+2026-12-21T12:15:28-08:00 [128r] mem 25k: current=111.0G peak=111.0G anon=2.7G file=107.0G shmem=63.6G unevictable=0.0G  oom_kill=0 engram=25.8%
+2026-12-21T12:16:11-08:00 [128r] mem 400k: current=111.0G peak=111.0G anon=4.7G file=105.0G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=21.3%
+2026-12-21T12:16:27-08:00 [128r] mem final: current=111.0G peak=111.0G anon=4.9G file=104.8G shmem=64.4G unevictable=0.0G  oom_kill=0 engram=21.0%
+2026-12-21T12:16:27-08:00 [128r] fatal_lines=0 request_error_lines=0 fails=0 fault=0 xid=0 X0=0
+2026-12-21T12:16:34-08:00 [128r] done rc=0
+2026-12-21T12:16:34-08:00 loop done
+2026-12-21T12:16:34-08:00 final: capped engine down, production restore
+2026-12-21T12:18:10-08:00 ww up rc=0
+2026-12-21T12:18:10-08:00 production health 200; image=white-whale:latest memory=0 memswap=0 started=2026-12-21T20:16:34.381944631Z
+2026-12-21T12:18:10-08:00 end: Xid 0 (X0 0); host settings unchanged

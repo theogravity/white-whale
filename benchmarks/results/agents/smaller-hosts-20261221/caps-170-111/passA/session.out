@@ -1,0 +1,31 @@
+2026-12-21T11:41:57-08:00 session start pid 1583730; Xid 0; cpu_cap_w=225 (amd_hsmp_hwmon); image white-whale:latest (sha256:29469fd857ad); cfgs 192 128
+2026-12-21T11:42:37-08:00 ww down rc=0
+2026-12-21T11:42:45-08:00 [192] host nr_dirty=2042 io_some10=0.00; pack page cache dropped: engram resident 0.0%
+2026-12-21T11:42:45-08:00 [192] up: image=white-whale:latest id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 memory=182536110080 memswap=182536110080; memory.max=182536110080 swap.max=0
+2026-12-21T11:44:21-08:00 [192] boot_s=95.878706518 health=200
+2026-12-21T11:44:21-08:00 [192] mem boot: current=169.3G peak=169.3G anon=0.6G file=167.5G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=87.3%
+2026-12-21T11:44:21-08:00 [192] env diff vs production: > WW_ADAPTIVE_DRAFT_BUDGET=0 > WW_ADAPTIVE_DRAFT_BUDGET_TRACE=0 > WW_BATCH_DRAFT_BUDGET_PER_REQUEST= > WW_COLD_CTAS=0 > WW_COLD_RING=256 > WW_DEBUG_SYNC=0 > WW_DROP_UNSUPPORTED_TOOLS=0 > WW_EXPERT_STATS= > WW_FAULT_EXIT_SECONDS=30 > WW_HTTP_HEADER_TIMEOUT_S=30 > WW_HTTP_IDLE_TIMEOUT_S=600 > WW_HTTP_MAX_CONNECTIONS=1024 > WW_HTTP_WRITE_TIMEOUT_S=60 < WW_IMAGE_LOCAL_PATH= < WW_IMAGE_URL_DOMAINS= > WW_MODEL_ALIASES=deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner > WW_MOE_CUDA_GRAPH=0 > WW_MOE_CUDA_GRAPH_TRACE=0 > WW_MOE_STATS=0 > WW_PEER_REDUCE=1 > WW_PREFILL_SHARD_MIN_REMAINING=16384 > WW_PREFILL_TIMING=0 > WW_PREFIX_DISK_OPTIONAL= > WW_SHUTDOWN_DRAIN_S=120 > WW_SPEC_ACCEPT=exact > WW_STEP_HANG_S=300 > WW_STEP_TIMING=0 < WW_SWAP_RAM_MIB=49152 > WW_SWAP_RAM_MIB=8192 
+2026-12-21T11:44:58-08:00 [192] mem warm: current=170.0G peak=170.0G anon=0.6G file=168.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=89.0%
+2026-12-21T11:44:59-08:00 [192] mem cold: current=170.0G peak=170.0G anon=0.6G file=168.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=89.0%
+2026-12-21T11:45:55-08:00 [192] mem 25k: current=170.0G peak=170.0G anon=1.4G file=167.3G shmem=63.1G unevictable=0.0G  oom_kill=0 engram=85.9%
+2026-12-21T11:46:33-08:00 [192] mem 400k: current=170.0G peak=170.0G anon=3.4G file=165.4G shmem=64.3G unevictable=0.0G  oom_kill=0 engram=91.2%
+2026-12-21T11:46:47-08:00 [192] mem final: current=170.0G peak=170.0G anon=3.6G file=165.2G shmem=64.3G unevictable=0.0G  oom_kill=0 engram=91.4%
+2026-12-21T11:46:47-08:00 [192] fatal_lines=0 request_error_lines=0 fails=3 fault=0 xid=0 X0=0
+2026-12-21T11:46:54-08:00 [192] done rc=1
+2026-12-21T11:47:00-08:00 [128] host nr_dirty=1845 io_some10=0.20; pack page cache dropped: engram resident 0.0%
+2026-12-21T11:47:00-08:00 [128] up: image=white-whale:latest id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 memory=119185342464 memswap=119185342464; memory.max=119185342464 swap.max=0
+2026-12-21T11:48:56-08:00 [128] boot_s=115.954780290 health=200
+2026-12-21T11:48:56-08:00 [128] mem boot: current=111.0G peak=111.0G anon=0.6G file=109.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=40.7%
+2026-12-21T11:48:57-08:00 [128] env diff vs production: > WW_ADAPTIVE_DRAFT_BUDGET=0 > WW_ADAPTIVE_DRAFT_BUDGET_TRACE=0 > WW_BATCH_DRAFT_BUDGET_PER_REQUEST= > WW_COLD_CTAS=0 > WW_COLD_RING=256 > WW_DEBUG_SYNC=0 > WW_DROP_UNSUPPORTED_TOOLS=0 > WW_EXPERT_STATS= > WW_FAULT_EXIT_SECONDS=30 > WW_HTTP_HEADER_TIMEOUT_S=30 > WW_HTTP_IDLE_TIMEOUT_S=600 > WW_HTTP_MAX_CONNECTIONS=1024 > WW_HTTP_WRITE_TIMEOUT_S=60 < WW_IMAGE_LOCAL_PATH= < WW_IMAGE_URL_DOMAINS= > WW_MODEL_ALIASES=deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner > WW_MOE_CUDA_GRAPH=0 > WW_MOE_CUDA_GRAPH_TRACE=0 > WW_MOE_STATS=0 > WW_PEER_REDUCE=1 > WW_PREFILL_SHARD_MIN_REMAINING=16384 > WW_PREFILL_TIMING=0 > WW_PREFIX_DISK_OPTIONAL= < WW_PREFIX_RAM_MIB=6144 > WW_PREFIX_RAM_MIB=4096 > WW_SHUTDOWN_DRAIN_S=120 > WW_SPEC_ACCEPT=exact > WW_STEP_HANG_S=300 > WW_STEP_TIMING=0 < WW_SWAP_RAM_MIB=49152 > WW_SWAP_RAM_MIB=2048 
+2026-12-21T11:49:42-08:00 [128] mem warm: current=111.0G peak=111.0G anon=0.6G file=109.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=44.0%
+2026-12-21T11:49:43-08:00 [128] mem cold: current=111.0G peak=111.0G anon=0.6G file=109.2G shmem=63.0G unevictable=0.0G  oom_kill=0 engram=44.0%
+2026-12-21T11:50:59-08:00 [128] mem 25k: current=111.0G peak=111.0G anon=1.4G file=108.4G shmem=63.1G unevictable=0.0G  oom_kill=0 engram=41.9%
+2026-12-21T11:52:21-08:00 [128] mem 400k: current=111.0G peak=111.0G anon=3.4G file=106.4G shmem=64.3G unevictable=0.0G  oom_kill=0 engram=39.4%
+2026-12-21T11:52:39-08:00 [128] mem final: current=111.0G peak=111.0G anon=3.6G file=106.2G shmem=64.3G unevictable=0.0G  oom_kill=0 engram=38.9%
+2026-12-21T11:52:39-08:00 [128] fatal_lines=0 request_error_lines=0 fails=3 fault=0 xid=0 X0=0
+2026-12-21T11:52:45-08:00 [128] done rc=1
+2026-12-21T11:52:45-08:00 loop done
+2026-12-21T11:52:45-08:00 final: capped engine down, production restore
+2026-12-21T11:54:12-08:00 ww up rc=0
+2026-12-21T11:54:12-08:00 production health 200; image=white-whale:latest memory=0 memswap=0 started=2026-12-21T19:52:45.766426654Z
+2026-12-21T11:54:12-08:00 end: Xid 0 (X0 0); host settings unchanged

@@ -1,0 +1,9 @@
+# host check 2026-12-21T12:29:05-08:00
+nr_dirty 1024
+nr_writeback 0
+some avg10=0.25 avg60=3.25 avg300=10.07 total=14129497014
+full avg10=0.24 avg60=3.10 avg300=9.55 total=13357412884
+               total        used        free      shared  buff/cache   available
+Mem:             246          14         133           1         101         231
+builds now: may run
+builds: none

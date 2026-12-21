@@ -1278,7 +1278,7 @@ default = "0 (off)"
 status = "active"
 source = "src/weights.rs"
 doc = "Apply a random-access madvise hint to the Engram embed weight and scale ranges of the mapped shards (disables readahead there)."
-note = "Strict: only 0/1, else boot error (src/weights.rs@@let random_engram = match crate::env::var(\"WW_ENGRAM_RANDOM_READ\").as_deref() {@@); hint applied at src/weights.rs@@if random_engram@@. compose.yml and the production profile set 0."
+note = "Strict: only 0/1, else boot error (src/weights.rs@@let random_engram = match crate::env::var(\"WW_ENGRAM_RANDOM_READ\").as_deref() {@@); hint applied at src/weights.rs@@if random_engram@@. compose.yml and the production profile set 0; deploy/ram-192gb.env and deploy/ram-128gb.env set 1: with the tables partly cached, a missed 128-byte row otherwise reads ~128 KiB around it (session smaller-hosts-20261221: 128 GB host, 111 GiB cap, cold 60k / 196k TTFT 46.8 / 160.5 -> 10.3 / 24.5 s; 192 GB, 163 GiB cap, 10.8 / 17.5 -> 6.5 / 15.6 s; outputs identical; benchmarks/reports/smaller-hosts-20261221.md)."
 
 [flags.WW_ENGRAM_RETURN_SLICED]
 group = "transfer"

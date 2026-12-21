@@ -1,0 +1,43 @@
+# final 2026-12-21T11:59:27-08:00
+memory.current 182523650048
+memory.peak 182536110080
+memory.max 182536110080
+memory.swap.max 0
+--- memory.stat
+anon 5262532608
+file 175916093440
+kernel 1340702720
+kernel_stack 1409024
+pagetables 793550848
+shmem 69112303616
+file_mapped 171628781568
+file_dirty 1311227904
+file_writeback 0
+inactive_anon 168607744
+active_anon 74206228480
+inactive_file 60274774016
+active_file 46528905216
+unevictable 0
+slab 541188232
+workingset_refault_file 8612941
+pgmajfault 1906841
+--- memory.events
+low 0
+high 0
+max 4177
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 15
+--- io.pressure
+some avg10=0.44 avg60=2.84 avg300=4.98 total=29084727
+full avg10=0.44 avg60=2.72 avg300=4.78 total=27987011
+--- memory.pressure
+some avg10=0.52 avg60=1.14 avg300=0.80 total=3881448
+full avg10=0.52 avg60=1.14 avg300=0.80 total=3870932
+engram_resident=91.6%
+--- host
+               total        used        free      shared  buff/cache   available
+Mem:             246          86          51          65         175         160
+some avg10=0.47 avg60=2.92 avg300=9.77 total=13820750135
+full avg10=0.39 avg60=2.75 avg300=9.24 total=13066456655
