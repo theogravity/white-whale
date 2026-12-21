@@ -1,5 +1,5 @@
 <!-- status: measured
-conclusion: Measured 2026-12-20 (session prompt-small-levers, image white-whale:522d84e). WW_Q_EPILOGUE_BF16 is bit-identical (probe 0 differing BF16 values incl. 21,461 ties, GPU test, every cold hash) and cuts cold TTFT 1.2-2.0 % per prompt against the faster control: kept as a candidate. WW_ENGRAM_EARLY is bit-identical but flat (-0.3 / -0.4 % against C2; prime with both levers -0.7 %, one sample): not shown, layer 1's rows are not gathered at layer 0 in about half the chunks.
+conclusion: Measured 2026-12-20 (session prompt-small-levers, image white-whale:522d84e). WW_Q_EPILOGUE_BF16 is bit-identical (probe 0 differing BF16 values incl. 21,461 ties, GPU test, every cold hash) and cuts 196k cold TTFT ~1.8-2.6 %, but the confirmation bracket (addendum, 16:32-17:05) failed the promotion rule at 60k (inside the control spread), on the decode VRAM floor (1,242 MiB on GPU 2, one boot) and with one timed OOM retry: not promoted, default-off candidate. WW_ENGRAM_EARLY is bit-identical but flat (-0.3 / -0.4 % against C2; prime with both levers -0.7 %, one sample): not shown, layer 1's rows are not gathered at layer 0 in about half the chunks.
 link: ../../benchmarks/reports/prompt-small-levers-20261220.md
 -->
 
@@ -157,3 +157,14 @@ construction, shown by the identity gate).
 - F5's measured gain (~0.15 s at 196k, ~10 ms per chunk) matches the estimate of §2.4.
 - The Engram issue engages for layer 14 always, for layer 1 only when the gather worker has finished at layer 0
   (about half the chunks); the measured TTFT change is inside the noise. Reopen with the layer-1 gather a chunk ahead.
+
+## Correction 2026-12-20 17:10: confirmation bracket, not promoted
+
+- [Report section 8](../../benchmarks/reports/prompt-small-levers-20261220.md#8-addendum-2026-12-20-1632--1705-pst-vram-floor-and-the-f5-confirmation-bracket):
+  the lower GPU 2 floor of section 6 is sampler timing and boot variance (F5 allocates nothing; single 250 ms minima;
+  the controls of the second bracket reach the same floor). The "OOM retry" is a kernel-scratch reservation retry
+  that every arm has.
+- F5 alone, C / X / C / X / C: 196k −1.8 to −2.6 % against every neighbouring control (spread 0.7 %); 60k X1 −0.3 %
+  (inside the 1.9 % spread; the first 60k prompt is bimodal); prime −2.0 % (one pair); the X boot's decode floor
+  1,242 MiB on GPU 2 (control 1,550); one OOM retry in X2's timed prompts.
+- Status stays measured; F5 is not promoted.

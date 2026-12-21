@@ -1,0 +1,3 @@
+warm bracket CPF: image white-whale:522d84e prime cold (426.3 s, restored=False) boot 84 s
+arm         gen    C1 ms   C6 fwd  C6 step  25k t/s  C1 t/st  C6 r/st fills c6  hashes  xid plan1 t/s  verdict
+C1            1    17.38        -        -        -     5.49        -        -      ok    0     189.4  control

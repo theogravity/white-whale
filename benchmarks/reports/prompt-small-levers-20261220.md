@@ -125,3 +125,68 @@ Per prompt ([table](../results/agents/prompt-small-levers-20261220/bracket/table
 - The whole planning set (`61da3309f2d4`) with either lever: only plan1.
 - The cause of the lower GPU 2 floor in X1.
 - 505k cold prompts.
+
+## 8. Addendum (2026-12-20 16:32 – 17:05 PST): VRAM floor and the F5 confirmation bracket
+
+Asked before any promotion: explain the lower GPU 2 floor of section 4, then confirm F5 alone on one cold boot per arm.
+Same image `white-whale:522d84e` (engine code unchanged since), `WW_ENGRAM_EARLY=0` on every arm; Xid 0 → 0;
+raw data [bracket-confirm/](../results/agents/prompt-small-levers-20261220/bracket-confirm/).
+
+### 8.1 The floor of section 4, from code and the saved samplers
+
+- **Code:** F5 allocates nothing. The executor scratch, including the FP32 D region F5 no longer writes, keeps its
+  layout and size. The BF16 heuristic list is queried once per shape, on the host. Kernel modules for the BF16
+  epilogue are the only new device state (lazy module loading, not measured).
+- **Samplers:** every arm's minimum is one 250 ms sample. The second-lowest GPU 2 sample is 1,084–1,442 MiB in every
+  arm. X1's and X12's minima are at +0 s (the first cold prompt's start).
+- **OOM retries:** kernel-scratch reservation retries on the peer device (~800 MiB requested, 2.4–3.4 GB physically
+  free, 0 slots evicted, recovered). The server logs show them in every arm, controls included (C1 1, C2 2, X1 2, X2 1,
+  X12 3 lines), and in session request-fixed-cost. The `/metrics` delta of section 4 counted X1's second one only.
+- **This bracket:** timed floors on GPU 2 are 826 / 866 / 1,132 MiB for the controls and 824 / 740 for X. The pattern
+  of section 4 does not repeat. Conclusion: sampler timing and boot variance; no extra allocation, nothing to fix.
+
+### 8.2 Cold TTFT, C / X / C / X / C (F5 only)
+
+| Seed (size) | C1 | X1 | C2 | X2 | C3 |
+|---|---:|---:|---:|---:|---:|
+| 602041 (60k) | 4.07 | 4.13 | 4.21 | 3.79 | 4.21 |
+| 5817 (60k) | 3.83 | 3.75 | 3.84 | 3.76 | 3.83 |
+| 602042 (196k) | 12.57 | 12.40 | 12.60 | 12.21 | 12.49 |
+| 5818 (196k) | 12.41 | 12.13 | 12.40 | 12.15 | 12.34 |
+| **Mean 60k** | 3.95 | **3.94** | 4.02 | **3.78** | 4.02 |
+| **Mean 196k** | 12.49 | **12.26** | 12.50 | **12.18** | 12.41 |
+
+| Item | C1 | X1 | C2 | X2 | C3 |
+|---|---|---|---|---|---|
+| Hashes | equal to C1 and cmp-1214 on every arm | | | | |
+| Min free VRAM, timed, GPU 1 / 2 (MiB) | 610 / 826 | 722 / 824 | 800 / 866 | 572 / 740 | 996 / 1,132 |
+| OOM-retry lines (whole arm / timed window) | 3 / 0 | 1 / 0 | 1 / 0 | 2 / **1** | 1 / 0 |
+
+- Control spread: 1.9 % at 60k (3.95–4.02 s), 0.7 % at 196k (12.41–12.50 s).
+- 196k: X1 −1.8 / −1.9 %, X2 −2.6 / −1.9 % against their neighbouring controls: outside the spread.
+- 60k: X1 −0.3 % against C1, inside the spread. Seed 602041, the first timed prompt of each boot, is bimodal
+  (3.79 or 4.07–4.21 s) and X1 drew the slow mode; on seed 5817 both X arms are 1.8–2.3 % faster than every control
+  (control spread 0.3 %).
+
+### 8.3 Prime and decode (one boot each)
+
+| Boot | Prime wall s | Prime TTFT mean s | C1 404k ms / step (tok/s) | C1 phase min free VRAM GPU 1 / 2 (MiB) | plan1 |
+|---|---:|---:|---|---|---|
+| CPF (F5 off) | 162.1 | 159.51 | 17.38 (315.2) | 1,550 / 1,550 | `621a01bf3ed2` |
+| XPF (F5 on) | 158.8 | 156.89 | 17.46 (313.8) | 1,548 / **1,242** | `621a01bf3ed2` |
+
+- Prime −2.0 % wall, −1.6 % TTFT (one sample each; the first pair, both levers, gave −0.7 %).
+- XPF's C1 phase reached 1,242 MiB free on GPU 2, below the 1.4 GiB decode target; CPF's stayed at 1,550. Not
+  explained; one boot each.
+
+### 8.4 Verdict
+
+| Keep condition | Result |
+|---|---|
+| Identical outputs | pass (every cold, prime, C1 and plan1 hash) |
+| X faster than every neighbouring control at both sizes, outside the control spread | **fail at 60k** (X1 −0.3 % against C1); pass at 196k |
+| Decode VRAM floor ≥ 1.4 GiB | **fail** on the X boot (1,242 MiB on GPU 2, one sample) |
+| No new OOM retries in the timed prompts | **fail** (X2: one, recovered; controls none) |
+
+**F5 is not promoted.** It stays a default-off candidate on the branch. Reopen with a first-prompt-free 60k fixture
+(the bimodal seed 602041 moved first or replaced) and two decode-floor samples per configuration.

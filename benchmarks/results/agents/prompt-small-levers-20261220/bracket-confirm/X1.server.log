@@ -1,0 +1,123 @@
+2026-12-21T00:35:03.430173159Z cuBLAS workspace: engine-owned, tracked, legacy 32 MiB / side 32 MiB per context; cuBLAS default pool CUBLAS_WORKSPACE_CONFIG=:64:1 (WW_CUBLAS_WORKSPACE_MIB)
+2026-12-21T00:35:03.597771849Z http: header timeout 30 s, idle timeout 600 s, write timeout 60 s, max connections 1024 (no header or idle timeout while a request is in flight)
+2026-12-21T00:35:03.597793460Z listening on 0.0.0.0:8001 (starting: GET /health answers 503 until the engine serves)
+2026-12-21T00:35:03.597794870Z boot: 0% (weights, 0 s)
+2026-12-21T00:35:03.736435059Z model pack: 1214 (/mnt/models/dsv41-flash-1214-exl3, base deepseek-ai/DeepSeek-V4.1-Flash-1214@1589ebaa, fingerprint 92ac54cdc13994af)
+2026-12-21T00:35:03.738135659Z speculation width: WW_SPEC_K_SOLO=6 when one session verifies in a step, WW_SPEC_K=5 when two or more do (drafter width up to 6)
+2026-12-21T00:35:03.738140129Z confidence policy: fixed:0.4+survival:0.2/fixed:0.5+survival:0.2 (solo steps: fixed:0.4+survival:0.2; multi-session steps: fixed:0.5+survival:0.2 (replaces WW_CONFIDENCE_THRESHOLD + WW_CONFIDENCE_BATCH_DELTA)); traced as policy=fixed:0.4+survival:0.2/fixed:0.5+survival:0.2
+2026-12-21T00:35:03.738142359Z spec sampling: on for temperature > 0 (exact rule on learned drafts, draft temperature x1)
+2026-12-21T00:35:03.738143539Z spec sampling verification: split, 64 residual blocks per row (bit-identical), normaliser prefetch 8
+2026-12-21T00:35:03.738168019Z prefix grid: on (restore at chunk multiples; idle tool prefill on the grid)
+2026-12-21T00:35:03.821926294Z meminfo cache: mode 2 (anchored, frees never credited), up to 8 estimates per anchor, served only while nothing tracked moved, anchors taken in the route wait
+2026-12-21T00:35:03.821953564Z split argmax: on (greedy and sampled rows select from per-half candidates)
+2026-12-21T00:35:03.821956154Z pdl: on (programmatic dependent launch on the decode step's same-stream chains)
+2026-12-21T00:35:03.821958064Z decode fuse: hop (exact launch-fusion groups on the decode step)
+2026-12-21T00:35:06.313272445Z decode arena v2: on, limit_bytes=134217728 per device, max_slice_bytes=67108864
+2026-12-21T00:35:06.313302655Z decode MoE path: resident waiting (WW_RESIDENT_NOWAIT unset)
+2026-12-21T00:35:08.512018451Z boot: 5% (cold plan 406/4,900 experts, 5 s, about 90 s left)
+2026-12-21T00:35:13.266188324Z boot: 10% (cold plan 1,388/4,900 experts, 10 s, about 84 s left)
+2026-12-21T00:35:17.432312922Z boot: 15% (cold plan 2,263/4,900 experts, 14 s, about 78 s left)
+2026-12-21T00:35:21.896963318Z boot: 20% (cold plan 3,212/4,900 experts, 18 s, about 73 s left)
+2026-12-21T00:35:26.873407575Z boot: 25% (cold plan 4,266/4,900 experts, 23 s, about 68 s left)
+2026-12-21T00:35:29.921298715Z cold plan: 4900 experts (60.8 GiB) pinned in 24 s from /plans/cold-planning-1214.json
+2026-12-21T00:35:31.346757729Z boot: 30% (hot set 228/10,460 experts, 28 s, about 65 s left)
+2026-12-21T00:35:35.958107039Z boot: 35% (hot set 1,365/10,460 experts, 32 s, about 60 s left)
+2026-12-21T00:35:40.574416446Z boot: 40% (hot set 2,502/10,460 experts, 37 s, about 55 s left)
+2026-12-21T00:35:44.968895272Z boot: 45% (hot set 3,639/10,460 experts, 41 s, about 51 s left)
+2026-12-21T00:35:49.287937730Z boot: 50% (hot set 4,776/10,460 experts, 46 s, about 46 s left)
+2026-12-21T00:35:53.749993041Z boot: 55% (hot set 5,913/10,460 experts, 50 s, about 41 s left)
+2026-12-21T00:35:58.112286618Z boot: 60% (hot set 7,050/10,460 experts, 55 s, about 36 s left)
+2026-12-21T00:36:02.546718556Z boot: 65% (hot set 8,187/10,460 experts, 59 s, about 32 s left)
+2026-12-21T00:36:07.116644136Z boot: 70% (hot set 9,324/10,460 experts, 64 s, about 27 s left)
+2026-12-21T00:36:12.092162218Z boot: 75% (hot set 10,460/10,460 experts, 68 s, about 23 s left)
+2026-12-21T00:36:12.099051976Z hot set: 10460 experts loaded and pinned in 42 s; device 0: 5250 pinned (65.1 GiB), device 1: 5210 pinned (64.6 GiB)
+2026-12-21T00:36:12.102899928Z dense context: device=0 role=legacy cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+2026-12-21T00:36:12.104292055Z dense context: device=1 role=legacy cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+2026-12-21T00:36:12.104312856Z fused residual boundaries: hyper-connection projection and mix update on a side stream (WW_HC_SIDE_STREAM=1)
+2026-12-21T00:36:12.104500537Z dense context: device=0 role=hc-side cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+2026-12-21T00:36:12.104711488Z dense context: device=1 role=hc-side cublasCreate took 0 bytes (0.0 MiB) of untracked VRAM, workspace engine-owned 32 MiB (tracked)
+2026-12-21T00:36:12.108120367Z hop fusion: staging,tp,collect (mode flag, rows <= 36, landing 8.3 MiB per GPU incl. collect 4.2 MiB, collect push, spin bound 10000 ms)
+2026-12-21T00:36:12.123648813Z upload stream: attn,route (ring 96 x 32 KiB pinned + device per GPU, non-blocking copy stream)
+2026-12-21T00:36:12.785390297Z embedding table pinned: 1.23 GiB in 0.3 s
+2026-12-21T00:36:13.155850833Z vision encoder weights pinned: 926 MiB (266 tensors) in 0.4 s
+2026-12-21T00:36:13.155887153Z prefix tier: /prefix (0 snapshots, 0 MiB of 65536 MiB disk), ram 6144 MiB
+2026-12-21T00:36:13.155892213Z prefix share: on (followers wait up to 2000 ms per leader chunk; at least 12288 shared tokens; chunk 12288)
+2026-12-21T00:36:13.155895703Z own-output reuse: idle replay off; decode-KV snapshots off
+2026-12-21T00:36:13.155898564Z Opened checkpoint in 69.46s
+2026-12-21T00:36:13.155917904Z admin flags: enabled (key required): GET/POST /admin/flags, POST /admin/flags/reset
+2026-12-21T00:36:13.358963431Z tokenizer: fast (ids identical to HF tokenizers; WW_TOKENIZER)
+2026-12-21T00:36:13.359821115Z prompt rebalance: WW_PREFIX_STORE_ASYNC=1
+2026-12-21T00:36:13.359829846Z prompt buffer release: on, buffers above 128 MiB are freed after 1 step(s) with no prompt in progress
+2026-12-21T00:36:13.467296412Z prompt rebalance: WW_PROMPT_PEER_WORK=1
+2026-12-21T00:36:14.017208285Z prompt rebalance: WW_ENGRAM_RETURN_SLICED=1
+2026-12-21T00:36:14.167727730Z prompt index v2: score mode 8, 48 MiB per tile
+2026-12-21T00:36:15.489846610Z boot: 85% (warm-up prompt 12,288/24,776 tokens, 72 s, about 12 s left)
+2026-12-21T00:36:17.436612798Z prefill tokens=24776 reused=0 seconds=4.077
+2026-12-21T00:36:17.452551256Z prompt buffers released: tp_staging=3648 dense=1640 rank_io=0 kernel_scratch=1447 cold_scratch=838 peer_link=1393 MiB (total 8.76 GiB)
+2026-12-21T00:36:17.491971765Z meminfo cache: device=1 new max underestimate 132120576 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:17.513139453Z meminfo cache: device=1 new max underestimate 138412032 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:17.527588263Z decode MoE entry: route/x staging before the shared expert, on the link's stage stream (WW_EARLY_STAGING=1)
+2026-12-21T00:36:17.834649898Z meminfo cache: device=0 new max cross-step underestimate 39845888 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:17.836005535Z meminfo cache: device=1 new max cross-step underestimate 29360128 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:18.028322793Z decode arena v2: device=0 step_high_water_bytes=41924864 step_live_peak_bytes=39577088 limit_bytes=134217728
+2026-12-21T00:36:18.028350073Z decode arena v2: device=1 step_high_water_bytes=56250880 step_live_peak_bytes=56244224 limit_bytes=134217728
+2026-12-21T00:36:18.043503427Z meminfo cache: device=0 new max cross-step underestimate 157286400 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:18.043547827Z meminfo cache: device=1 new max cross-step underestimate 100663296 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:18.050327105Z meminfo cache: device=0 new max underestimate 71303168 bytes (estimate below the driver at a resync)
+2026-12-21T00:36:18.241170964Z boot: 96% (warm-up decode, 75 s, about 3 s left)
+2026-12-21T00:36:18.241200365Z warm-up decode: 1 session at 24776 tokens, 21 tokens in 9 steps, 0.80 s
+2026-12-21T00:36:18.242417581Z speculative source=learned rounds=6 proposed=11 accepted=11 solo_width=6 solo_rounds=6 solo_proposed=11 solo_accepted=11
+2026-12-21T00:36:18.242427361Z speculative source=lookup rounds=3 proposed=208 accepted=0
+2026-12-21T00:36:18.608687295Z prefill tokens=2304 reused=0 seconds=0.366
+2026-12-21T00:36:18.937957183Z prefill tokens=2304 reused=0 seconds=0.695
+2026-12-21T00:36:19.269163661Z prefill tokens=2304 reused=0 seconds=1.026
+2026-12-21T00:36:19.570714965Z prefill tokens=2304 reused=0 seconds=1.328
+2026-12-21T00:36:19.874615422Z prefill tokens=2304 reused=0 seconds=1.632
+2026-12-21T00:36:20.171512301Z prefill tokens=2304 reused=0 seconds=1.928
+2026-12-21T00:36:20.174286766Z prompt buffers released: tp_staging=225 dense=440 rank_io=0 kernel_scratch=286 cold_scratch=0 peer_link=270 MiB (total 1.19 GiB)
+2026-12-21T00:36:20.174291246Z decode arena v2: device=0 step_high_water_bytes=80176128 step_live_peak_bytes=78641664 limit_bytes=134217728
+2026-12-21T00:36:20.174293696Z decode arena v2: device=1 step_high_water_bytes=111743232 step_live_peak_bytes=111730432 limit_bytes=134217728
+2026-12-21T00:36:20.642676416Z speculative source=learned rounds=10 proposed=5 accepted=5 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.642700017Z speculative source=lookup rounds=1 proposed=16 accepted=0
+2026-12-21T00:36:20.643392590Z speculative source=learned rounds=7 proposed=9 accepted=9 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.643393910Z speculative source=lookup rounds=1 proposed=16 accepted=0
+2026-12-21T00:36:20.644083374Z speculative source=learned rounds=9 proposed=8 accepted=7 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.644085274Z speculative source=lookup rounds=1 proposed=16 accepted=0
+2026-12-21T00:36:20.644885849Z speculative source=learned rounds=10 proposed=8 accepted=6 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.644895639Z speculative source=lookup rounds=1 proposed=16 accepted=0
+2026-12-21T00:36:20.645725393Z speculative source=learned rounds=5 proposed=3 accepted=2 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.645731873Z speculative source=lookup rounds=1 proposed=8 accepted=0
+2026-12-21T00:36:20.646681529Z speculative source=learned rounds=6 proposed=2 accepted=2 solo_width=6 solo_rounds=0 solo_proposed=0 solo_accepted=0
+2026-12-21T00:36:20.646688809Z speculative source=lookup rounds=1 proposed=8 accepted=0
+2026-12-21T00:36:20.646690039Z warm-up decode: 6 sessions (4 long) at 2304 tokens, up to 6 per step, 92 tokens in 13 steps, 2.40 s
+2026-12-21T00:36:20.678836077Z warm-up: 24776 tokens in 7.3 s, 12.5 GiB of idle transients released
+2026-12-21T00:36:20.694595695Z boot: 100% (ready, 77 s)
+2026-12-21T00:36:20.694604045Z serving "DeepSeek V4.1 Flash" (aliases: deepseek-flash, deepseek-v4-flash, deepseek-chat, deepseek-reasoner) on 0.0.0.0:8001 (engine: White Whale; api key: required)
+2026-12-21T00:36:27.486066478Z MoE allocation OOM resource=kernel-scratch device=1 requested_bytes=840698112 physical_free=2421293056 evicted_slots=0 recovery=retry
+2026-12-21T00:36:27.487949718Z scratch recovery: kernel-scratch device=1 needed 802 MiB, evicted 0 slots, caller=model
+2026-12-21T00:36:28.609794156Z prefill tokens=15887 reused=0 seconds=1.381
+2026-12-21T00:36:28.681101482Z prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1562 cold_scratch=0 peer_link=1347 MiB (total 7.38 GiB)
+2026-12-21T00:36:28.883966968Z speculative source=learned rounds=7 proposed=25 accepted=13 solo_width=6 solo_rounds=7 solo_proposed=25 solo_accepted=13
+2026-12-21T00:36:30.836311447Z TP2 prompt index active on owner 0 and peer 1
+2026-12-21T00:36:33.126095689Z prefill tokens=60050 reused=0 seconds=4.121
+2026-12-21T00:36:33.307792387Z prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1561 cold_scratch=0 peer_link=1345 MiB (total 7.38 GiB)
+2026-12-21T00:36:33.482124265Z speculative source=learned rounds=7 proposed=24 accepted=13 solo_width=6 solo_rounds=7 solo_proposed=24 solo_accepted=13
+2026-12-21T00:36:45.993417472Z prefill tokens=195738 reused=0 seconds=12.381
+2026-12-21T00:36:46.290697082Z prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1578 cold_scratch=0 peer_link=1339 MiB (total 7.39 GiB)
+2026-12-21T00:36:46.463082519Z speculative source=learned rounds=7 proposed=25 accepted=13 solo_width=6 solo_rounds=7 solo_proposed=25 solo_accepted=13
+2026-12-21T00:36:50.320367953Z prefill tokens=60165 reused=0 seconds=3.745
+2026-12-21T00:36:50.512688141Z prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1583 cold_scratch=0 peer_link=1336 MiB (total 7.39 GiB)
+2026-12-21T00:36:50.665412739Z speculative source=learned rounds=7 proposed=23 accepted=16 solo_width=6 solo_rounds=7 solo_proposed=23 solo_accepted=16
+2026-12-21T00:37:02.907904813Z prefill tokens=195668 reused=0 seconds=12.115
+2026-12-21T00:37:03.198100364Z prompt buffers released: tp_staging=3012 dense=1640 rank_io=0 kernel_scratch=1579 cold_scratch=0 peer_link=1348 MiB (total 7.40 GiB)
+2026-12-21T00:37:03.390756344Z speculative source=learned rounds=8 proposed=29 accepted=15 solo_width=6 solo_rounds=8 solo_proposed=29 solo_accepted=15
+2026-12-21T00:37:03.498557032Z prefix tier=ram tokens=60032
+2026-12-21T00:37:03.498576862Z prefix grid restore=last_prefix tokens=60032 prompt=60050 rows_saved=0
+2026-12-21T00:37:03.498834844Z prefix DSpark tokens=60032
+2026-12-21T00:37:03.552766593Z prefill tokens=60050 reused=60032 seconds=0.051
+2026-12-21T00:37:03.673087921Z speculative source=learned rounds=7 proposed=24 accepted=13 solo_width=6 solo_rounds=7 solo_proposed=24 solo_accepted=13
+2026-12-21T00:37:03.790961716Z prefix tier=ram tokens=195712
+2026-12-21T00:37:03.790981676Z prefix grid restore=last_prefix tokens=195712 prompt=195738 rows_saved=0
+2026-12-21T00:37:03.791587259Z prefix DSpark tokens=195712
+2026-12-21T00:37:03.865550870Z prefill tokens=195738 reused=195712 seconds=0.065
+2026-12-21T00:37:03.984175398Z speculative source=learned rounds=7 proposed=25 accepted=13 solo_width=6 solo_rounds=7 solo_proposed=25 solo_accepted=13
