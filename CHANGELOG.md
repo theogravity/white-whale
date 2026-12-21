@@ -19,13 +19,47 @@ Outputs at temperature 0 are bit-identical across all images, except for multi-t
 
 Each row of the table leads with the promoted flag or the change; the lines after it give the effect, the identity checks, what else the image brings and the rollback.
 
-## Unreleased
+## v1.5.0
 
-Images in production on the workstation since v1.4.0; the next release takes its section from here.
+Decode-KV reuse: `ghcr.io/theogravity/white-whale:1.5.0` (also `1.5`, `latest`). In production on the workstation as
+`white-whale:c346924` since 2026-12-21 (this release's engine code is identical to that image; the commits after it
+change records, docs and deploy defaults only). Outputs at temperature 0 are bit-identical to 1.4.0 except for requests
+that extend one of the engine's previous answers (below); image input and every API are unchanged.
+
+- **Decode-KV reuse on by default** (`WW_PREFIX_OWN_OUTPUT_KV=1` in the profile and the published compose; engine
+  default off; runtime-switchable, `=0` restores 1.4.0's behaviour): when the next turn of a conversation re-sends the
+  engine's previous answer, the engine restores the KV its decode wrote for that answer, as vLLM's prefix cache does,
+  and prefills only the new tokens. A miss after a chain of such restores costs one turn (the review-H1 fix).
+- **Not bit-identical for those requests:** decode-written KV is not what a cold prefill of the same prompt writes, so
+  a request that extends a previous answer gets a new output class (deterministic for a given conversation). Requests
+  that extend no previous answer are unchanged: every single-shot fixture of the comparison suite and the decode
+  matrix equals 1.4.0's output ([session cmp-20261221](benchmarks/reports/final-native-vs-vllm-20261221.md#output-identity)).
+- **Measured:**
+
+  | Measure | Before | 1.5.0 | Source |
+  |---|---:|---:|---|
+  | Planning C3, T = 1, aggregate (tok/s), two cold boots, comparison suite | 244.7 (2026-12-20, `3688164`) | 292.5 (288.8 / 296.2) | [session cmp-20261221](benchmarks/reports/final-native-vs-vllm-20261221.md#planning-c3-and-decode-kv-reuse) |
+  | The same against vLLM (302.4, 2026-12-20, not re-run) | −19.1 % | −3.3 % | same |
+  | Planning C3, T = 1, seed bases 1000 / 20261210, against same-session controls | 245.0 / 270.5 | 283.6 / 298.4 (+15.8 / +10.3 %) | [session reuse-decode-kv](benchmarks/reports/reuse-decode-kv-20261220.md#planning-c3-t--1) |
+  | Prompt rows a later C3 request computes (mean) | 1,665–2,902 | 211 / 217 | same |
+  | Agent turns, median TTFT, tool / user (s) | 0.175 / 0.199 | 0.144 / 0.193 | [session cmp-20261221](benchmarks/reports/final-native-vs-vllm-20261221.md#against-cmp-20261220) |
+  | C1 / C6 404k decode, 25.6k edits, cold prefill | — | flat (within 1 %; identical outputs) | same |
+
+  "Before" in the bracket rows is the mean of the two controls per seed base.
+
+- **Real clients** (through LiteLLM, one multi-turn tool task each): omp restored the previous request's decode KV on 4
+  of 4 later requests; Claude Code on 1 of 3, and the other two restored the previous request's whole prompt (derived
+  fallback) ([addendum](benchmarks/reports/reuse-decode-kv-20261220.md#real-clients-through-litellm)).
+- **Quality equal:** GSM8K-200 and HumanEval-164 item for item; chained GSM8K four pairs 788 / 800 off against 786 / 800
+  on (flips 3 / 1); own-answer recall 80 / 80 both; own-turn needles 3 / 5 both
+  ([quality](benchmarks/reports/reuse-decode-kv-20261220.md#quality-new-output-class)).
+- **Rollback:** `WW_PREFIX_OWN_OUTPUT_KV=0` at runtime (`/admin/flags`) or in the env file, or 1.4.0
+  (`white-whale:522d84e`, `tools/ww rollback`).
+- **Benchmarks:** the White Whale columns of [BENCHMARKS.md](BENCHMARKS.md) were measured on this image (2026-12-21).
 
 | Image | Since | Change | Record |
 |---|---|---|---|
-| `white-whale:c346924` (= `latest`) | 2026-12-21 | `WW_PREFIX_OWN_OUTPUT_KV=1` (engine default off; runtime-switchable): decode-KV reuse. The next turn of a conversation restores the KV the decode wrote for the engine's previous answer (as vLLM's prefix cache does) and prefills only the new tokens; the review-H1 fix makes a missed snapshot cost one turn.<br>**Effect:** planning C3 T = 1 aggregate +15.8 / +10.3 % over same-session controls, later requests 211 / 217 prompt rows instead of 1.7–2.9k, their TTFT −56 / −64 %; closed loop, C1 planning decode and 25.6k edits flat. Claude Code and omp trigger it.<br>**Identity:** a new output class: requests that extend a previous answer are no longer bit-identical to a cold prefill; all others are (364 probe items, 400k needles, edit hashes). Quality equal (GSM8K, HumanEval, chained GSM8K, 20-turn self-recall, own-turn needles). Harness identity references pin it to 0.<br>**Rollback:** `WW_PREFIX_OWN_OUTPUT_KV=0` at runtime or in `models/.env`, or `white-whale:522d84e`. | [session reuse-decode-kv](benchmarks/reports/reuse-decode-kv-20261220.md) |
+| `white-whale:c346924` | 2026-12-21 | `WW_PREFIX_OWN_OUTPUT_KV=1` (engine default off; runtime-switchable): decode-KV reuse. The next turn of a conversation restores the KV the decode wrote for the engine's previous answer (as vLLM's prefix cache does) and prefills only the new tokens; the review-H1 fix makes a missed snapshot cost one turn.<br>**Effect:** planning C3 T = 1 aggregate +15.8 / +10.3 % over same-session controls, later requests 211 / 217 prompt rows instead of 1.7–2.9k, their TTFT −56 / −64 %; closed loop, C1 planning decode and 25.6k edits flat. Claude Code and omp trigger it.<br>**Identity:** a new output class: requests that extend a previous answer are no longer bit-identical to a cold prefill; all others are (364 probe items, 400k needles, edit hashes). Quality equal (GSM8K, HumanEval, chained GSM8K, 20-turn self-recall, own-turn needles). Harness identity references pin it to 0.<br>**Rollback:** `WW_PREFIX_OWN_OUTPUT_KV=0` at runtime or in `models/.env`, or `white-whale:522d84e`. | [session reuse-decode-kv](benchmarks/reports/reuse-decode-kv-20261220.md) |
 
 ## v1.4.0
 
@@ -41,7 +75,7 @@ fixture; image input and every API are unchanged.
   six-client prime 224–227 s); fixed inside `WW_PROMPT_SYNC_DIET` before this release
   ([session prime-regression](benchmarks/reports/prime-regression-20261220.md)).
 - **Measured** (harness brackets against same-session controls, 2026-12-20; against vLLM:
-  [BENCHMARKS.md, Since the comparison: v1.4.0](BENCHMARKS.md#since-the-comparison-v140)):
+  [BENCHMARKS.md, Since the comparison: v1.4.0](docs/notes/benchmark-history.md#since-the-comparison-v140-cmp-20261220)):
 
   | Measure | Before | 1.4.0 |
   |---|---:|---:|

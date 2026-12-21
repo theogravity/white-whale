@@ -2,19 +2,20 @@
 
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
-- Current image: **`white-whale:c346924`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-21.
+- Current image: **`white-whale:c346924`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-21,
+  released as v1.5.0 (tag `v1.5.0`, 2026-12-21: `ghcr.io/theogravity/white-whale:1.5.0`, also `1.5`, `latest`;
+  [CHANGELOG](../CHANGELOG.md#v150)).
   - It adds decode-KV reuse, `WW_PREFIX_OWN_OUTPUT_KV=1` (the next turn restores the KV decode wrote for the previous
     answer; a new output class; [session reuse-decode-kv](../benchmarks/reports/reuse-decode-kv-20261220.md)), on top
-    of `white-whale:522d84e` = v1.4.0 (tag `v1.4.0` = `499806ee`, 2026-12-20: `ghcr.io/theogravity/white-whale:1.4.0`,
-    also `1.4`, `latest`; [CHANGELOG](../CHANGELOG.md#v140)).
+    of `white-whale:522d84e` = v1.4.0.
   - Settings: `WW_PREFIX_OWN_OUTPUT_KV=1`, `WW_Q_EPILOGUE_BF16=1`, `WW_DEFER_CHECKPOINT_DECODER=1` and `WW_X_PUSH_EARLY=2` on top of the four
     prefill round-2 flags, in the profile and the rotation template.
-  - `white-whale:previous` = `5f06f3b`.
+  - `white-whale:previous` = `522d84e` (v1.4.0).
 - Production starts from the production checkout `/home/theo/llm/white-whale` (`main`) or the rotation tool; both
   run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.
 - Every production image, what it changed and its rollback: [CHANGELOG.md](../CHANGELOG.md).
-- The [BENCHMARKS.md](../BENCHMARKS.md) comparison tables were measured on `white-whale:3688164` (2026-12-20); the current image's numbers are in [Since the comparison: v1.4.0](../BENCHMARKS.md#since-the-comparison-v140). Every promotion is listed in the [ledger](../benchmarks/experiment-ledger.md).
+- The White Whale columns of [BENCHMARKS.md](../BENCHMARKS.md) were measured on the current image `white-whale:c346924` (2026-12-21, session cmp-20261221; vLLM's columns are from 2026-12-20 and 2026-12-16). Every promotion is listed in the [ledger](../benchmarks/experiment-ledger.md).
 - The prefix tier lives in `~/.cache/white-whale/prefix`.
 
 ## TP2 profile

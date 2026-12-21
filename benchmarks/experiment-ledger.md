@@ -14,6 +14,9 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Published vLLM columns are not from the current session (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md)).** BENCHMARKS.md's White Whale columns are 2026-12-21 (v1.5.0's image); vLLM's are 2026-12-20 (suite, V1 / V2) and 2026-12-16 (matrix, V1b / V2), not re-run. Re-run vLLM when its stack, image or the host changes, or for the next full comparison.
+- **MoE allocation OOM retries up on the suite (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md#faults-disk-xid)).** 201 / 211 lines per suite run (2026-12-20: 64 / 74), 25 / 22 per matrix run (2026-12-16: 12); all recovered, the affected rows are faster than before. Where they fall (prime, cold prompts, C3) not analysed.
+- **Decode-KV reuse: T = 1 multi-turn texts differ run to run (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md#output-identity)).** Planning T = 1 N1 = N2 on 3 / 4 and 2 / 4 tasks (2026-12-20: 4 / 4); likely whether a later request gets the idle replay's exact snapshot or the decode-written KV (counters differ between runs). Not isolated; quality is gated, not hashed, for this class.
 - **~400k decode 3 % below the 12-16 matrix: closed 2026-12-21, the host ([session decode-400k-bisect](reports/decode-400k-bisect-20261220.md), [clean re-run](reports/decode-400k-bisect-20261220.md#addendum-2026-12-21-0052--0112-pst-the-decode-check-on-a-clean-host)).** With a USB disk write running (26–35 GiB dirty, IO pressure ~25 %), `413f851` and `522d84e` both gave ~411 tok/s at ~400k C1; after it ended, two `522d84e` boots match the 12-16 matrix in every cell (−0.5 to +0.8 %, ~400k C1 423.5 against 423.7). Rule: record nr_dirty and IO pressure before a decode boot and do not measure beside a bulk writer.
 - **`wq_b` BF16 epilogue: promoted 2026-12-20 as `white-whale:522d84e` ([session prompt-small-levers §9–§10](reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)).** Promoted on the user's decision. Watch item: the decode-phase VRAM floor (one F5 boot 1,242 MiB against the control's 1,550 on GPU 2 with the 2 s sampler; four 250 ms boots: no consistent drop, one F5 boot's GPU 1 C6 floor 1,440 MiB, 6 MiB above 1.4 GiB); re-check it in the next decode session. Re-checked 2026-12-20 ([session decode-check](reports/decode-check-20261220.md#decode-phase-vram-floor)): decode floors 988–1,438 MiB flags on, 1,278–1,430 flags off; every boot below 1.4 GiB at C5–C6; still open (one run). Also open: the 60k fixture's first timed prompt (seed 602041) is bimodal across boots (3.79 or 4.07–4.21 s), which blurs every 60k bracket; the prime's coding pass dips below 1.4 GiB free on GPU 2 with and without the flag. The Engram early issue (`WW_ENGRAM_EARLY`, merged, off) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
 - **Decode-KV reuse (`WW_PREFIX_OWN_OUTPUT_KV=1`): promoted 2026-12-21 as `white-whale:c346924` on the user's decision after two checks (Claude Code and omp trigger it; four chained-GSM8K pairs 788 vs 786 of 800) (added 2026-12-20, [note](../docs/notes/reuse-decode-kv-2026-12-20.md), [session reuse-decode-kv](reports/reuse-decode-kv-20261220.md)).** Branch `experiment/reuse-decode-kv` (own-output option (a) + the review-H1 fix, image `white-whale:c346924`): planning C3 T = 1 aggregate +15.8 / +10.3 % over the controls' mean, later requests 211 / 217 rows instead of 1,665–2,902, quality equal (chained GSM8K 392 vs 394 of 400, flips 3:1 on 4; everything else equal or bit-identical). A new output class. Left: the own-vs-derived same-block fix (≤ 63 rows); Claude Code matches the decode snapshot on 1 of 3 later requests (the derived fallback covers the rest).
@@ -2584,6 +2587,31 @@ clocks; Xid 0 → 0; production restored and healthy.
 **Session decode-clean: the decode check on a clean host (2026-12-21 00:52 – 01:12 PST).** Two fresh boots of `522d84e` with production's settings, the check's fixture; before each boot nr_dirty 284 / 446 pages, IO pressure 0.00 %, Engram cache full; Xid 0 → 0; hashes equal to 12-16. Every cell −0.5 to +0.8 % of the 12-16 matrix (~400k C1 423.3 / 423.8 against 423.7; ~400k C6 686.8 against 681.6): no engine regression, the check's ~3 % was the USB write. Decode VRAM floor 1,046–1,358 MiB (watch item stays open). Production unchanged (`522d84e`), restored at 01:12.
 
 [Report addendum](reports/decode-400k-bisect-20261220.md#addendum-2026-12-21-0052--0112-pst-the-decode-check-on-a-clean-host) · [Raw](results/agents/decode-clean-20261220/) · [Plan](harness/plans/decode-clean-20261220.md)
+
+**Session cmp-20261221: White Whale v1.5.0's image against the vLLM data of 2026-12-20 and 2026-12-16 (2026-12-21 02:17 – 04:56 PST).**
+Branch `session/cmp-20261221` from `origin/main` `a32d97bf`; White Whale only (vLLM not re-run, the user's decision):
+session cmp-20261220's suite (N1, N2) and session decode-matrix's matrix (M1, M2), each a fresh boot of
+`white-whale:c346924` with production's 204 `WW_*` values including `WW_PREFIX_OWN_OUTPUT_KV=1`. Host check before every
+boot (`nr_dirty` 450–1,331 pages, IO pressure avg10 ≤ 0.05 %, Engram 100 % resident, no build); CPU cap 225 W, stock
+GPUs, unchanged; Xid 0 → 0; no image built, no flag changed.
+
+- **Cold prefill leads vLLM V1 on every row:** 60k / 196k / 505k 15.9k / 16.1k / 15.5k tok/s (TTFT −3.1 / −5.8 /
+  −8.6 %); six-client prime 155.7 against 195.1 s (−20.2 %); essays' cold prime 156.1 against 170.1 s (−8.2 %).
+- **Planning C3** 292.5 against 302.4 tok/s (−3.3 %; 2026-12-20 −19.1 %): 95 / 90 decode-KV restores per run, ~810k
+  prompt rows saved. C1 T = 1 seed 20261210 −7.3 %, default set T = 1 −7.1 %, T = 0 and seed 1000 level.
+- **Decode unchanged:** C1 / C6 404k +10.4 / +37.1 %; the matrix within −0.8 to +1.2 % of 2026-12-16 per cell, +25 to
+  +118 % over vLLM.
+- **Identity:** 23 / 23 single-shot hash fields = cmp-20261220 (both runs), matrix 345 / 345 rows = 2026-12-16;
+  multi-turn app texts differ by design, and at T = 1 also between N1 and N2 on 1–2 of 4 planning tasks (timing
+  between the idle replay's snapshot and the decode-written KV, not isolated).
+- **Quality:** GSM8K-200 99.0 %, HumanEval-164 98.2 %, item for item = 2026-12-20; image 4 / 4; needles 400k 5 / 5.
+- **Faults:** none; pooled-scratch recoveries 68 / 67 (2026-12-20 10,548 / 11,275); MoE OOM retries 201 / 211 lines,
+  all recovered (2026-12-20 64 / 74; open item).
+- **Aborted first start (02:14 – 02:17):** the new worktree lacked the `deploy/.env` bridge, so the idle check read
+  production's `/metrics` with no key (401, treated as idle); stopped before any request, bridge copied, restarted.
+- **Production:** restored by the driver at 04:54 – 04:56, `c346924`, environment equal to the pre-session record.
+
+[Report](reports/final-native-vs-vllm-20261221.md) · [Raw](results/agents/session-cmp-20261221/) · [Plan](harness/plans/cmp-20261221.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

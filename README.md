@@ -4,12 +4,11 @@
 
 White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Flash 1214, Diffbot EXL3 3bpw](https://huggingface.co/diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000), tuned for two NVIDIA RTX PRO 6000 Blackwell GPUs.
 
-- **Faster decode than vLLM:** on the same two GPUs and the same checkpoint, White Whale generates 25–118 % more tokens per
-  second than a tuned vLLM stack at every tested concurrency (1–6 sessions) and context (4k–400k tokens): 419–602 tok/s
-  for one session, 682–896 tok/s aggregate for six ([decode table](#headline-benchmarks)). Cached prompts also return
-  2–4x sooner. On v1.4.0, cold prefill is level with or ahead of vLLM at every size measured and the six-client cold
-  prime takes ~19 % less time ([v1.4.0 numbers](BENCHMARKS.md#since-the-comparison-v140)); vLLM still leads planning
-  decode, most at three clients ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
+- **Faster than vLLM:** on the same two GPUs and the same checkpoint, White Whale generates 25–118 % more tokens per
+  second than a tuned vLLM stack at every tested concurrency (1–6 sessions) and context (4k–400k tokens): 423–603 tok/s
+  for one session, 687–902 tok/s aggregate for six ([decode table](#headline-benchmarks)). Cold prefill is 3–9 % faster
+  and cached prompts return about 3x sooner; vLLM still leads planning decode by 3–7 % and the first client of a burst
+  ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, and RAM/disk KV offload.
 - **Image input:** the model's own vision encoder reads images sent as OpenAI, Anthropic or Responses image blocks;
@@ -37,44 +36,43 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 ## Headline benchmarks
 
 White Whale against the author's tuned vLLM stack for the same checkpoint on the same two GPUs, two fresh-boot runs per
-engine (mean); bold marks the leading engine. Method, per-run values and caveats: [BENCHMARKS.md](BENCHMARKS.md).
+engine (mean); bold marks the leading engine. White Whale measured 2026-12-21 on `white-whale:c346924` (v1.5.0); vLLM's
+numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values and caveats: [BENCHMARKS.md](BENCHMARKS.md).
 
-**Decode tok/s by concurrency and context** (aggregate over all clients; 2026-12-16, `white-whale:413f851`;
+**Decode tok/s by concurrency and context** (aggregate over all clients; vLLM 2026-12-16;
 [details](BENCHMARKS.md#decode-by-concurrency-and-context)):
 
 | Context (prompt tokens per client) | | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---|---:|---:|---:|---:|---:|---:|
-| ~4k (4,095) | White Whale | **419** | **596** | **722** | **786** | **847** | **896** |
+| ~4k (4,095) | White Whale | **423** | **598** | **717** | **796** | **856** | **902** |
 | | vLLM | 278 | 419 | 531 | 606 | 426 | 702 |
-| | Δ | **+51 %** | **+42 %** | **+36 %** | **+30 %** | **+99 %** | **+28 %** |
-| ~25k (25,629) | White Whale | **450** | **618** | **729** | **815** | **874** | **863** |
+| | Δ | **+52 %** | **+43 %** | **+35 %** | **+31 %** | **+101 %** | **+28 %** |
+| ~25k (25,629) | White Whale | **450** | **615** | **732** | **814** | **875** | **869** |
 | | vLLM | 276 | 422 | 506 | 578 | 405 | 642 |
-| | Δ | **+63 %** | **+47 %** | **+44 %** | **+41 %** | **+116 %** | **+35 %** |
-| ~32k (32,807) | White Whale | **602** | **634** | **682** | **752** | **806** | **811** |
+| | Δ | **+63 %** | **+46 %** | **+45 %** | **+41 %** | **+116 %** | **+35 %** |
+| ~32k (32,807) | White Whale | **603** | **634** | **683** | **749** | **800** | **811** |
 | | vLLM | 276 | 412 | 478 | 557 | 392 | 648 |
-| | Δ | **+118 %** | **+54 %** | **+43 %** | **+35 %** | **+106 %** | **+25 %** |
-| ~128k (131,129) | White Whale | **457** | **524** | **633** | **706** | **761** | **730** |
-| | vLLM | 261 | 380 | 466 | 519 | 371 | 572 |
-| | Δ | **+75 %** | **+38 %** | **+36 %** | **+36 %** | **+105 %** | **+28 %** |
-| ~400k (399,929) | White Whale | **424** | **496** | **594** | **663** | **689** | **682** |
+| | Δ | **+118 %** | **+54 %** | **+43 %** | **+35 %** | **+104 %** | **+25 %** |
+| ~128k (131,129) | White Whale | **456** | **524** | **632** | **706** | **760** | **728** |
+| | vLLM | 261 | 380 | 466 | 519 | 370 | 572 |
+| | Δ | **+75 %** | **+38 %** | **+36 %** | **+36 %** | **+105 %** | **+27 %** |
+| ~400k (399,929) | White Whale | **423** | **495** | **594** | **663** | **687** | **687** |
 | | vLLM | 265 | 341 | 437 | 460 | 331 | 507 |
-| | Δ | **+60 %** | **+45 %** | **+36 %** | **+44 %** | **+108 %** | **+34 %** |
+| | Δ | **+60 %** | **+45 %** | **+36 %** | **+44 %** | **+107 %** | **+36 %** |
 
-**Prefill, first tokens and other fixtures** (2026-12-20, `white-whale:3688164`; [details](BENCHMARKS.md#results)):
+**Prefill, first tokens and other fixtures** (vLLM 2026-12-20; [details](BENCHMARKS.md#results)):
 
 | Measure | White Whale | vLLM | Δ |
 |---|---:|---:|---:|
-| Cold single-prompt prefill rate, 60k / 196k / 505k tokens (vLLM: run V1) | 14.6k / 15.2k / **14.9k** tok/s | **15.4k** / 15.2k / 14.1k tok/s | −5 / 0 / +6 % |
-| Cold six-client 404k prime, to the last first token (vLLM: run V1) | 225.8 s | **195.1 s** | +16 % |
-| Warm exact-repeat TTFT, 60k / 196k / 505k | **0.091** / **0.078** / **0.108** s | 0.172 / 0.257 / 0.399 s | −47 / −70 / −73 % |
-| Agent turns, median TTFT: tool / user | 0.175 / **0.199** s | 0.178 / 0.249 s | −2 / −20 % |
-| Planning C3, T = 1, aggregate | 245 tok/s | **302 tok/s** | −19 % |
+| Cold single-prompt prefill rate, 60k / 196k / 505k tokens (vLLM: run V1) | **15.9k** / **16.1k** / **15.5k** tok/s | 15.4k / 15.2k / 14.1k tok/s | +3 / +6 / +9 % |
+| Cold six-client 404k prime, to the last first token (vLLM: run V1) | **155.7 s** | 195.1 s | −20 % |
+| Warm exact-repeat TTFT, 60k / 196k / 505k | **0.058** / **0.083** / **0.123** s | 0.172 / 0.257 / 0.399 s | −66 / −68 / −69 % |
+| Agent turns, median TTFT: tool / user | **0.144** / **0.193** s | 0.178 / 0.249 s | −19 / −22 % |
+| Planning C3, T = 1, aggregate | 292.5 tok/s | **302.4 tok/s** | −3 % |
 | GSM8K-200 / HumanEval-164 (greedy, thinking off) | 99.0 / 98.2 % | 98.5 / 97.6 % | |
 
-- **v1.4.0** (`white-whale:522d84e`) prefills cold 196k prompts at 16.0–16.1k tok/s and reaches the six-client prime's
-  last first token at 157.0 s, against vLLM V1's 15.2k tok/s and 195.1 s ([Since the comparison: v1.4.0](BENCHMARKS.md#since-the-comparison-v140)).
-- **vLLM still leads** planning decode (C3 −19 %, C1 seed 20261210 −6 %) and the first client of a six-prompt burst
-  ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
+- **v1.5.0's decode-KV reuse** cut the planning C3 gap from −19 % (2026-12-20) to −3 % ([BENCHMARKS.md](BENCHMARKS.md#planning-set-white-whale-vs-vllm-same-drafter)).
+- **vLLM still leads** planning decode (−3 to −7 %) and a burst's first client ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
 - Earlier tables: [benchmark history](docs/notes/benchmark-history.md); terms: [glossary](docs/glossary.md).
 
 ## Showcase
