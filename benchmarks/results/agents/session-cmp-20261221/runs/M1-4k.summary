@@ -1,0 +1,6 @@
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c1.jsonl: waves [454, 391] mean 422.5 tok/s; hashes ['e3dd08ff', '01a56f20']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c2.jsonl: waves [626, 569] mean 597.5 tok/s; hashes ['e3dd08ff', 'ec66751b', '01a56f20', 'c0ccf70e']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c3.jsonl: waves [744, 694] mean 719.2 tok/s; hashes ['e3dd08ff', 'ec66751b', '8eaefb1d', '01a56f20']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c4.jsonl: waves [834, 754] mean 793.9 tok/s; hashes ['e3dd08ff', 'ec66751b', '8eaefb1d', 'b8e1d3c1']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c5.jsonl: waves [871, 842] mean 856.3 tok/s; hashes ['e3dd08ff', 'ec66751b', '8eaefb1d', 'b8e1d3c1']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/M1-4k-c6.jsonl: waves [937, 875] mean 905.7 tok/s; hashes ['e3dd08ff', 'ec66751b', '8eaefb1d', 'b8e1d3c1']

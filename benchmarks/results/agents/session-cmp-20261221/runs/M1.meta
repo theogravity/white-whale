@@ -1,0 +1,41 @@
+start 2026-12-21T03:17:49-08:00 label=M1 engine=native
+image=white-whale:c346924 image_id=sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 revision=c346924de8a6b65ff8b2980233d05df696b2ac51 args=native-flags.env(204 production flags) WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1 WW_PREFIX_OWN_OUTPUT_KV=1 WW_DEFAULT_MAX_TOKENS=65536 WW_MOE_STATS=0 WW_STEP_TIMING=1 harness=d8cd8160
+native_flags=/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/native-flags.env sha256=3f0e3afd4e1e606f cold_plan=WW_COLD_PLAN=/plans/cold-planning-1214.json
+contexts=4k:112 25k:700 32k:894 128k:3360 400k:10080
+xid_before=0
+boot_start 2026-12-21T03:17:49-08:00 home_free=905G
+env_unexpected_diff=> WW_ADAPTIVE_DRAFT_BUDGET=0 > WW_ADAPTIVE_DRAFT_BUDGET_TRACE=0 > WW_BATCH_DRAFT_BUDGET_PER_REQUEST= > WW_COLD_CTAS=0 > WW_COLD_RING=256 > WW_DEBUG_SYNC=0 > WW_DROP_UNSUPPORTED_TOOLS=0 > WW_EXPERT_STATS= > WW_FAULT_EXIT_SECONDS=30 > WW_HTTP_HEADER_TIMEOUT_S=30 > WW_HTTP_IDLE_TIMEOUT_S=600 > WW_HTTP_MAX_CONNECTIONS=1024 > WW_HTTP_WRITE_TIMEOUT_S=60 > WW_MODEL_ALIASES=deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner > WW_MOE_CUDA_GRAPH=0 > WW_MOE_CUDA_GRAPH_TRACE=0 > WW_PEER_REDUCE=1 > WW_PREFILL_SHARD_MIN_REMAINING=16384 > WW_PREFILL_TIMING=0 > WW_PREFIX_DISK_OPTIONAL= > WW_SHUTDOWN_DRAIN_S=120 > WW_SPEC_ACCEPT=exact > WW_STEP_HANG_S=300 
+serving 2026-12-21T03:19:09-08:00 home_free=905G
+engram_resident_serving=100.0%
+engram_read_s=3.471876919
+engram_resident_warm=100.0%
+vram_after_boot 1, 11150, 86192 2, 5392, 91950 
+phase_boot 2026-12-21T03:19:13-08:00 home_free=905G
+warmup 2026-12-21T03:19:14-08:00 home_free=905G
+ctx_4k_start 2026-12-21T03:19:14-08:00 home_free=905G
+ctx_4k_rc=0 functions=112 2026-12-21T03:21:28-08:00
+phase_ctx-4k 2026-12-21T03:21:28-08:00 home_free=905G
+engram_resident_ctx-4k=100.0%
+ctx_25k_start 2026-12-21T03:21:28-08:00 home_free=905G
+ctx_25k_rc=0 functions=700 2026-12-21T03:23:58-08:00
+phase_ctx-25k 2026-12-21T03:23:58-08:00 home_free=904G
+engram_resident_ctx-25k=100.0%
+ctx_32k_start 2026-12-21T03:23:59-08:00 home_free=904G
+ctx_32k_rc=0 functions=894 2026-12-21T03:26:19-08:00
+phase_ctx-32k 2026-12-21T03:26:19-08:00 home_free=904G
+engram_resident_ctx-32k=100.0%
+ctx_128k_start 2026-12-21T03:26:19-08:00 home_free=904G
+ctx_128k_rc=0 functions=3360 2026-12-21T03:29:35-08:00
+phase_ctx-128k 2026-12-21T03:29:35-08:00 home_free=899G
+engram_resident_ctx-128k=100.0%
+ctx_400k_start 2026-12-21T03:29:36-08:00 home_free=899G
+ctx_400k_rc=0 functions=10080 2026-12-21T03:34:16-08:00
+phase_ctx-400k 2026-12-21T03:34:16-08:00 home_free=889G
+engram_resident_ctx-400k=100.0%
+phase_final 2026-12-21T03:34:17-08:00 home_free=889G
+engram_resident_final=100.0%
+16G	/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/runs/prefix-scratch
+cores_copied=0
+fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=25 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0
+xid_after=0
+rc=0 end 2026-12-21T03:34:29-08:00 home_free=905G
