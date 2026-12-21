@@ -261,7 +261,10 @@ compose() {
 # Identity pin: WW_IDLE_OWN_OUTPUT=0. Production replays its own output since session S (2026-12-12); its end clips give
 # multi-turn prompts another cold schedule under turn steps, so BOOT_ENV=WW_PREFIX_TURN_STEPS=1 runs would miss the
 # turn1 references (A1_TURN1, planning 04b240a7b7a0). turn_ttft.sh arms E / KE / Es pass it explicitly.
-HARNESS_PINS=(WW_THINK_STYLE=none WW_PREFIX_TURN_STEPS=0 WW_IDLE_OWN_OUTPUT=0 WW_DEFAULT_MAX_TOKENS=)
+# Identity pin: WW_PREFIX_OWN_OUTPUT_KV=0. Decode-KV reuse (2026-12-20, docs/notes/reuse-decode-kv-2026-12-20.md) restores
+# the KV a decode step wrote for the engine's own previous answer: a new output class, never what a cold prefill gives.
+# Every identity reference runs with it off; an arm that turns it on compares quality and speed, not hashes.
+HARNESS_PINS=(WW_THINK_STYLE=none WW_PREFIX_TURN_STEPS=0 WW_IDLE_OWN_OUTPUT=0 WW_PREFIX_OWN_OUTPUT_KV=0 WW_DEFAULT_MAX_TOKENS=)
 # Hang-capture boots (code review API pass 4, P1): a boot that runs hang/hang_watchdog.sh or arms GPU cores passes
 # these. With WW_FAULT_EXIT_SECONDS=0 the engine still marks itself down on a step hang (WW_STEP_HANG_S) or a fault,
 # answers /health 503 and refuses admissions, but never exits on its own: its fault exit (about 95 s after a step

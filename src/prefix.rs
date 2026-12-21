@@ -641,6 +641,11 @@ pub(crate) mod grid {
         /// `WW_PREFIX_OWN_OUTPUT_KV`: a decode-KV snapshot (log label only;
         /// counted in `own_output`, never in `prefix_grid`).
         OwnKv,
+        /// `WW_PREFIX_OWN_OUTPUT_KV`: a derived-domain snapshot (the
+        /// `last_prefix` of an earlier derived request) after every
+        /// own-output snapshot missed (log label only; counted in
+        /// `own_output`).
+        OwnDerived,
     }
     impl Kind {
         pub(crate) fn label(self) -> &'static str {
@@ -652,6 +657,7 @@ pub(crate) mod grid {
                 Kind::Turn => "turn",
                 Kind::OwnExact => "own-output-exact",
                 Kind::OwnKv => "own-output-kv",
+                Kind::OwnDerived => "own-output-derived",
             }
         }
     }
@@ -665,7 +671,7 @@ pub(crate) mod grid {
     /// the furthest legacy checkpoint present below it (grid restores), or
     /// minus the furthest grid candidate present below it (turn restores).
     pub(crate) fn record(kind: Kind, rows_saved: usize, idle: bool) {
-        if kind == Kind::OwnKv {
+        if matches!(kind, Kind::OwnKv | Kind::OwnDerived) {
             return;
         }
         if matches!(kind, Kind::Turn | Kind::OwnExact) {
@@ -680,7 +686,7 @@ pub(crate) mod grid {
             Kind::Pow2 => 1,
             Kind::LastCompute => 2,
             Kind::LastPrefix => 3,
-            Kind::Turn | Kind::OwnExact | Kind::OwnKv => unreachable!(),
+            Kind::Turn | Kind::OwnExact | Kind::OwnKv | Kind::OwnDerived => unreachable!(),
         };
         COUNTS[base + slot].fetch_add(1, Relaxed);
         COUNTS[base + 4].fetch_add(rows_saved as u64, Relaxed);
@@ -754,6 +760,20 @@ pub(crate) enum PinKind {
     /// The prompt's final checkpoint (`last_prefix`): what an identical
     /// re-send restores. Dropped first at the cap.
     Final,
+}
+
+/// `WW_PREFIX_OWN_OUTPUT_KV`: an own-output snapshot rebuilt for a prompt
+/// (`PrefixCache::restore_own`).
+pub(crate) struct OwnRestore {
+    /// The tokens it covers (the finished response's last fed position).
+    pub n: usize,
+    pub state: AttentionState,
+    /// The decode-time DSpark window at `n` (sidecar layout; may be empty).
+    pub window: Vec<u8>,
+    /// The parent snapshot the delta was spliced onto.
+    pub parent: Option<(usize, Key)>,
+    /// `own_output::Entry::first_decode`.
+    pub first_decode: usize,
 }
 
 pub struct PrefixCache {
@@ -2579,6 +2599,7 @@ impl PrefixCache {
         n: usize,
         span: usize,
         parent: Option<(usize, Key)>,
+        first_decode: usize,
         image: Vec<u8>,
     ) -> Result<bool> {
         if self.ram_limit == 0 || image.len() > self.ram_limit {
@@ -2597,7 +2618,7 @@ impl PrefixCache {
             return Ok(false);
         }
         let tail = crate::model::own_output::fingerprint(tokens, n);
-        self.own.push_back(crate::model::own_output::Entry { key, n, span, tail, parent });
+        self.own.push_back(crate::model::own_output::Entry { key, n, span, tail, parent, first_decode });
         while self.own.len() > crate::model::own_output::ENTRIES {
             self.own.pop_front();
         }
@@ -2609,14 +2630,13 @@ impl PrefixCache {
     /// rebuilt from its parent and delta (`AttentionState::splice_delta`).
     /// `None` when there is none, when the exact restore reaches the entry's
     /// 64-token block (an exact snapshot wins: `own_output::kv_prefer_exact`),
-    /// or when the parent snapshot is gone. Returns `(n, state, DSpark
-    /// window bytes, parent)` (the window may be empty).
+    /// or when the parent snapshot is gone. The DSpark window may be empty.
     pub(crate) fn restore_own(
         &mut self,
         tokens: &[u32],
         exact: usize,
         span: usize,
-    ) -> Result<Option<(usize, AttentionState, Vec<u8>, Option<(usize, Key)>)>> {
+    ) -> Result<Option<OwnRestore>> {
         use crate::model::own_output;
         if self.own.is_empty() {
             return Ok(None);
@@ -2659,9 +2679,55 @@ impl PrefixCache {
             };
             let full = AttentionState::splice_delta(&parent, parent_pos, delta, n)?;
             let state = AttentionState::decode_snapshot(&full, n)?;
-            return Ok(Some((n, state, draft.to_vec(), e.parent)));
+            return Ok(Some(OwnRestore { n, state, window: draft.to_vec(), parent: e.parent, first_decode: e.first_decode }));
         }
         Ok(None)
+    }
+    /// `WW_PREFIX_OWN_OUTPUT_KV`, review H1 fix: the furthest 64-token block
+    /// in `(exact, last]` of `tokens` that holds a derived-domain snapshot
+    /// (the `last_prefix` a derived request stored), or 0. A probe only: no
+    /// counters, no LRU move (`restore_derived` restores it). A prompt that
+    /// misses every own-output snapshot (an unclean finish, an evicted image, a
+    /// restart) resumes from its chain's newest derived point instead of the
+    /// exact domain's last point, which may lie many turns back. Every derived
+    /// snapshot holds a decode-written row (`Model::start_request` stores one
+    /// only above its session's `first_decode`), so a prompt without any of
+    /// the engine's generated tokens never matches one.
+    pub(crate) fn derived_present<'t>(
+        &mut self,
+        tokens: impl Into<KeyIds<'t>>,
+        exact: usize,
+        last: usize,
+        span: usize,
+    ) -> Result<usize> {
+        let tokens: KeyIds = tokens.into();
+        let first = (exact / PREFIX_BLOCK_TOKENS + 1) * PREFIX_BLOCK_TOKENS;
+        if first > last || last > tokens.len() {
+            return Ok(0);
+        }
+        let at: Vec<usize> = (first..=last).step_by(PREFIX_BLOCK_TOKENS).collect();
+        self.land(true);
+        let was = std::mem::replace(&mut self.derived, true);
+        let out = self.best_present(tokens, &at, span);
+        self.derived = was;
+        out
+    }
+    /// `derived_present`'s point `at`, restored from the derived domain, with
+    /// its key; `None` when it is gone or unreadable.
+    pub(crate) fn restore_derived<'t>(
+        &mut self,
+        tokens: impl Into<KeyIds<'t>>,
+        at: usize,
+        span: usize,
+    ) -> Result<Option<(AttentionState, Key)>> {
+        let tokens: KeyIds = tokens.into();
+        let was = std::mem::replace(&mut self.derived, true);
+        let out = (|| -> Result<Option<(AttentionState, Key)>> {
+            let key = self.key_at(tokens, at, span)?;
+            Ok(self.restore_at(tokens, &[at], span)?.map(|(_, state, _)| (state, key)))
+        })();
+        self.derived = was;
+        out
     }
     /// An entry's bytes by key: from RAM (moved to the newest end), else the
     /// disk file of a snapshot at `pos` (kept in RAM afterwards). `None` when
@@ -3550,12 +3616,15 @@ mod tests {
         let state = AttentionState::decode_snapshot(&full, n)?;
         let delta = state.encode_snapshot_from(n, parent_at)?;
         let image = crate::model::own_output::encode_image(n, parent_at, &delta, &[3; 16]);
-        assert!(c.store_own(&tokens, n, 128, Some((parent_at, parent_key)), image)?);
+        assert!(c.store_own(&tokens, n, 128, Some((parent_at, parent_key)), n - 40, image)?);
         assert_eq!(c.own_entries().len(), 1);
         let next: Vec<u32> = tokens.iter().copied().chain([5, 6, 7]).collect();
-        let (at, restored, window, from) = c.restore_own(&next, 0, 128)?.expect("own-output hit");
-        assert_eq!((at, window, from), (n, vec![3; 16], Some((parent_at, parent_key))));
-        assert_eq!(restored.encode_snapshot(n)?, full);
+        let hit = c.restore_own(&next, 0, 128)?.expect("own-output hit");
+        assert_eq!(
+            (hit.n, hit.window, hit.parent, hit.first_decode),
+            (n, vec![3; 16], Some((parent_at, parent_key)), n - 40)
+        );
+        assert_eq!(hit.state.encode_snapshot(n)?, full);
         // The exact restore reaches n's block (192): it wins.
         assert!(c.restore_own(&next, 192, 128)?.is_none());
         assert!(c.restore_own(&next, 191, 128)?.is_some());
@@ -3572,10 +3641,47 @@ mod tests {
         assert!(c.restore_own(&next, 0, 128)?.is_none());
         // A delta from 0 needs no parent.
         let image = crate::model::own_output::encode_image(n, 0, &state.encode_snapshot_from(n, 0)?, &[]);
-        assert!(c.store_own(&tokens, n, 128, None, image)?);
-        let (_, restored, window, from) = c.restore_own(&next, 0, 128)?.expect("hit");
-        assert_eq!((window.len(), from), (0, None));
-        assert_eq!(restored.encode_snapshot(n)?, full);
+        assert!(c.store_own(&tokens, n, 128, None, n - 40, image)?);
+        let hit = c.restore_own(&next, 0, 128)?.expect("hit");
+        assert_eq!((hit.window.len(), hit.parent), (0, None));
+        assert_eq!(hit.state.encode_snapshot(n)?, full);
+        c.check_invariants();
+        Ok(())
+    }
+
+    /// `WW_PREFIX_OWN_OUTPUT_KV`, review H1 fix: a derived-domain snapshot
+    /// is found at a 64-token block above the exact restore, up to `last`;
+    /// never through an exact lookup, never at or below the exact restore,
+    /// never for other tokens; the tier is back in the exact domain after.
+    #[test]
+    fn derived_points_restore_above_the_exact_restore() -> Result<()> {
+        use crate::attention::snapshot_synthetic_image;
+        let n = 256;
+        let mut c = PrefixCache::ram_only_for_tests(1 << 30);
+        let tokens: Vec<u32> = (0..n as u32 + 50).map(|i| 2000 + i).collect();
+        let image = snapshot_synthetic_image(192, 0x22)?;
+        c.set_derived(true);
+        let key = c.key_at(&tokens, 192, 128)?;
+        c.save(key, image.clone(), true);
+        c.set_derived(false);
+        // The exact domain never sees it.
+        assert!(c.restore_at(&tokens, &[192], 128)?.is_none());
+        assert_eq!(c.derived_present(&tokens, 0, 256, 128)?, 192);
+        assert!(!c.derived, "back in the exact domain");
+        let (state, k) = c.restore_derived(&tokens, 192, 128)?.expect("derived hit");
+        assert_eq!(k, key);
+        assert_eq!(state.encode_snapshot(192)?, image);
+        assert!(!c.derived, "back in the exact domain");
+        // Above an exact restore below it; not at or above it; not past `last`.
+        assert_eq!(c.derived_present(&tokens, 191, 256, 128)?, 192);
+        assert_eq!(c.derived_present(&tokens, 192, 256, 128)?, 0);
+        assert_eq!(c.derived_present(&tokens, 0, 128, 128)?, 0);
+        // Other tokens below the point, another span.
+        let mut other = tokens.clone();
+        other[10] = 1;
+        assert_eq!(c.derived_present(&other, 0, 256, 128)?, 0);
+        assert!(c.restore_derived(&other, 192, 128)?.is_none());
+        assert_eq!(c.derived_present(&tokens, 0, 256, 64)?, 0);
         c.check_invariants();
         Ok(())
     }
@@ -4938,7 +5044,7 @@ mod tests {
         let k = c.chunk_keys(&p7, &[6_312], 128)?[0];
         assert!(!c.is_protected(&k) && c.superseded.len() == before, "share points are outside the chain");
         // An own-output image (RAM-only): inserted.
-        assert!(c.store_own(&p7, 6_350, 128, None, vec![0; 3_000])?);
+        assert!(c.store_own(&p7, 6_350, 128, None, 6_300, vec![0; 3_000])?);
         c.check_invariants();
         Ok(())
     }

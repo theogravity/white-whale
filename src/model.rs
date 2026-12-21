@@ -865,6 +865,7 @@ impl Restore {
                     Kind::Turn => "turn",
                     Kind::OwnExact => "own-output-exact",
                     Kind::OwnKv => "own-output-kv",
+                    Kind::OwnDerived => "own-output-derived",
                 },
                 label: k.label(),
                 rows: saved as u64,
@@ -1096,8 +1097,14 @@ pub(crate) struct Session {
     /// domain (`Model::with_domain`), never in the exact one.
     own_derived: bool,
     /// A derived session's parent for its own finish snapshot when it stores
-    /// no newer point: the parent of the own-output snapshot it restored.
+    /// no newer point: the parent of the own-output snapshot it restored
+    /// (or the derived point it restored).
     own_parent: Option<(usize, crate::prefix::Key)>,
+    /// The lowest position whose KV row a decode step wrote in this state:
+    /// the prompt length for a session restored from prefill snapshots only,
+    /// the restored image's bound for a derived one
+    /// (`own_output::Entry::first_decode`).
+    own_first_decode: usize,
     /// `WW_IDLE_OWN_OUTPUT`: the conversation this prompt continues
     /// (`own_output::Conversations`, matched at admission); its finish
     /// records the next prediction under it.
@@ -2047,6 +2054,11 @@ impl Model {
         limit: usize,
         donor: &Session,
     ) -> usize {
+        // A derived donor publishes only in the derived domain, which no
+        // entrant's exact lookup reads (own-output review L2).
+        if donor.own_derived {
+            return 0;
+        }
         let limit = limit.min(self.max_ctx.saturating_sub(ids.len()));
         let needs_draft = self.spec_k > 0 && limit > 2;
         let points = self.foreground_points(ids.len(), limit);
@@ -2260,18 +2272,42 @@ impl Model {
         // on here. A session restored from one is derived: it stores only its
         // `last_prefix`, in the derived domain, and shares nothing.
         let own_kv = !self.idle_admission && !points.is_empty() && images.is_empty() && own_output::kv_on();
-        let mut own_hit = None;
+        let last_prefix = (prompt_len - 1) / PREFIX_BLOCK_TOKENS * PREFIX_BLOCK_TOKENS;
+        // `(DSpark window, parent for the finish snapshot, first decode row)`
+        // of a derived admission: an own-output snapshot (window from it), or
+        // (review H1 fix) a derived-domain snapshot past the exact restore
+        // (no window: the sidecar of the derived point is read below).
+        let mut own_hit: Option<(Option<Vec<u8>>, Option<(usize, crate::prefix::Key)>, usize)> = None;
         if own_kv {
-            if let Some((n, state, window, parent)) =
-                cached(self.prefix.restore_own(&ids, pos, span), "own-output restore").flatten()
+            // Review H1 fix: the furthest derived point above the exact
+            // restore (a probe), then an own-output snapshot past both; the
+            // furthest of the three wins.
+            let derived =
+                cached(self.prefix.derived_present(key_ids, pos, last_prefix, span), "derived probe").unwrap_or(0);
+            if let Some(hit) =
+                cached(self.prefix.restore_own(&ids, pos.max(derived), span), "own-output restore").flatten()
             {
-                let saved = n - pos;
-                own_output::kv_restored(saved);
+                let saved = hit.n - pos;
+                own_output::kv_restored(saved, hit.n - hit.first_decode.max(pos).min(hit.n));
                 restore_line = Some((Kind::OwnKv, saved));
-                pos = n;
-                cache = state;
+                pos = hit.n;
+                cache = hit.state;
                 timing = None;
-                own_hit = Some((window, parent));
+                own_hit = Some((Some(hit.window), hit.parent, hit.first_decode));
+            } else if derived > pos {
+                if let Some((state, key)) =
+                    cached(self.prefix.restore_derived(key_ids, derived, span), "derived restore").flatten()
+                {
+                    // Every derived point holds a decode-written row below
+                    // it, so `derived - 1` bounds this lineage's first one.
+                    let saved = derived - pos;
+                    own_output::kv_derived_restored(saved);
+                    restore_line = Some((Kind::OwnDerived, saved));
+                    pos = derived;
+                    cache = state;
+                    timing = None;
+                    own_hit = Some((None, Some((derived, key)), derived - 1));
+                }
             }
         }
         if let Some((kind, saved)) = restore_line {
@@ -2285,9 +2321,11 @@ impl Model {
                 if self.idle_admission { " idle" } else { "" }
             );
         }
-        let last_prefix = (prompt_len - 1) / PREFIX_BLOCK_TOKENS * PREFIX_BLOCK_TOKENS;
-        if own_hit.is_some() {
-            points.retain(|&at| at == last_prefix && at > pos);
+        if let Some(&(_, _, first_decode)) = own_hit.as_ref() {
+            // A derived session stores only its `last_prefix`, and only when
+            // that holds a decode-written row (so a prompt without generated
+            // tokens never restores a derived point).
+            points.retain(|&at| at == last_prefix && at > pos && at > first_decode);
         } else if ends.is_some() && !self.idle_admission {
             // `WW_IDLE_OWN_OUTPUT`: the end clips this prompt passes are store
             // points (a next turn restores there when the idle replay of its
@@ -2318,7 +2356,10 @@ impl Model {
         // the clip come only from the sidecar (stored with the previous
         // request's `last_prefix`): read it, as at a legacy point.
         let grid_only = pos > 0 && !points.contains(&pos) && !clips.contains(&pos);
-        if let Some((window, _)) = own_hit.as_ref().filter(|_| draft.is_some()) {
+        let own_window = own_hit.as_ref().and_then(|(window, _, _)| window.as_ref());
+        // A derived-domain restore reads its point's sidecar in that domain.
+        let derived_sidecar = own_hit.is_some() && own_window.is_none();
+        if let Some(window) = own_window.filter(|_| draft.is_some()) {
             // The decode-time DSpark window stored with the own-output snapshot.
             if !window.is_empty() {
                 match DraftState::restore(&mut self.rt, pos, window) {
@@ -2331,9 +2372,10 @@ impl Model {
                     }
                 }
             }
-        } else if pos > 0 && draft.is_some() && !grid_only {
-            let (sidecar, read_time) =
-                timed(timing.is_some(), || self.prefix.read_draft(key_ids, pos, span));
+        } else if pos > 0 && draft.is_some() && (!grid_only || derived_sidecar) {
+            let (sidecar, read_time) = self.with_domain(derived_sidecar, |m| {
+                timed(timing.is_some(), || m.prefix.read_draft(key_ids, pos, span))
+            });
             if let Some(profile) = &mut timing {
                 profile.draft_read(read_time);
             }
@@ -2425,7 +2467,8 @@ impl Model {
             final_token: None,
             own_kv,
             own_derived: own_hit.is_some(),
-            own_parent: own_hit.and_then(|(_, parent)| parent),
+            own_first_decode: own_hit.as_ref().map_or(prompt_len, |&(_, _, first)| first),
+            own_parent: own_hit.and_then(|(_, parent, _)| parent),
             own_conv,
             restore: Restore {
                 disk_us: restore_disk.map(|d| d.as_micros() as u64),
@@ -2684,7 +2727,8 @@ impl Model {
         };
         let image = own_output::encode_image(n, from, &delta, &window);
         let bytes = image.len();
-        if self.prefix.store_own(&session.ids[..n], n, span, parent, image)? {
+        let first_decode = if session.own_derived { session.own_first_decode } else { session.prompt_len };
+        if self.prefix.store_own(&session.ids[..n], n, span, parent, first_decode, image)? {
             own_output::kv_stored(bytes, started.elapsed());
         }
         Ok(())
@@ -5768,6 +5812,7 @@ mod tests {
             own_kv: false,
             own_derived: false,
             own_parent: None,
+            own_first_decode: 0,
             own_conv: None,
             restore: Restore::default(),
             images: Default::default(),
@@ -6737,6 +6782,143 @@ mod tests {
         let reset = flip(None);
         rf::DECODE_GRAPH.set(None);
         result.and(reset)
+    }
+
+    /// `WW_PREFIX_OWN_OUTPUT_KV` end to end on the checkpoint
+    /// (docs/notes/reuse-decode-kv-2026-12-20.md): greedy thinking-off
+    /// requests on one model (RAM prefix tier, `WW_PREFIX_RAM_MIB` default).
+    /// 1. A prompt that extends no earlier answer is bit-identical with the
+    ///    flag on: arms off / on / off of the same request commit the same
+    ///    tokens and leave the same attention snapshot.
+    /// 2. With the flag on, a finished response stores its decode-written
+    ///    state; a next prompt that extends prompt + output restores it at the
+    ///    last fed position N, and the restored state equals the finished
+    ///    session's live state at N byte for byte (attention and DSpark
+    ///    window): the reused KV is the decode-written KV.
+    /// 3. That derived session stores its `last_prefix` in the derived
+    ///    domain; a prompt that shares it but not the derived response (no
+    ///    own-output snapshot matches) restores the derived point (review H1
+    ///    fix), not the exact domain's older point.
+    #[test]
+    #[ignore = "requires WW_TEST_PACK and both inference GPUs (tools/test_gpu.sh cuda_e2e_reuse_decode_kv)"]
+    fn cuda_e2e_reuse_decode_kv() -> Result<()> {
+        use crate::runtime_flags as rf;
+        ensure!(
+            crate::env::var("CUDA_VISIBLE_DEVICES")?.split(',').count() == 2,
+            "mask both inference GPUs"
+        );
+        let pack = std::path::PathBuf::from(crate::env::var("WW_TEST_PACK")?);
+        let tok = Tokenizer::from_file(pack.join("tokenizer.json")).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut plain = tok.clone();
+        plain.with_added_vocabulary(tokenizers::AddedVocabulary::new());
+        let render = |text: String| -> Result<Vec<u32>> {
+            let req = serde_json::json!({
+                "messages": [{"role": "user", "content": text}],
+                "chat_template_kwargs": {"thinking": false}
+            });
+            let (chat, _, _) = crate::chat::render(&req)?;
+            chat.encode(&tok, &plain, None)
+        };
+        let notes = |n: usize, colour: &str| -> String {
+            (0..n)
+                .map(|i| format!("Note {i}: the {colour} train {i} leaves platform {} at {}:{:02}. ", i % 9 + 1, 6 + i % 14, (i * 7) % 60))
+                .collect()
+        };
+        let p = render(format!("{}\nList every train that leaves platform 3, one per line, with its time.", notes(160, "red")))?;
+        let q = render(format!("{}\nWhich platform has the most departures? Explain briefly.", notes(140, "blue")))?;
+        let extra = |text: &str| -> Result<Vec<u32>> {
+            Ok(plain.encode(text, false).map_err(|e| anyhow::anyhow!("{e}"))?.get_ids().to_vec())
+        };
+        let more = extra(&"Now repeat the list sorted by departure time and add the platform of each train. ".repeat(12))?;
+        ensure!(more.len() >= 128, "continuation of {} tokens (want >= 128)", more.len());
+        let mut model = Model::open(&pack, &tok, [0, 1], 40_960, 2048)?;
+        ensure!(model.prefix.ram_tier(), "the test needs the RAM prefix tier (WW_PREFIX_RAM_MIB > 0)");
+        let run = |model: &mut Model, ids: &[u32], limit: usize| -> Result<(Session, Vec<u32>)> {
+            let mut s = model.start_request(ids.to_vec(), limit, 0.)?;
+            let mut out = Vec::new();
+            while !s.finished {
+                let step = model.step_batch(&mut [&mut s]).pop().context("missing step")??;
+                out.extend(step.tokens);
+            }
+            Ok((s, out))
+        };
+        let finish = |model: &mut Model, s: Session| {
+            model.finished_response(s, Finished { tool: false, clean: true, others: false, tools: false })
+        };
+        let stats = || crate::model::own_output::stats().unwrap_or_default();
+        let result = (|| -> Result<()> {
+            // 1. Non-extending identity (one discarded pass first: the first
+            // request after `Model::open` runs without the boot warm-up).
+            rf::PREFIX_OWN_OUTPUT_KV.set(Some(0));
+            let (s, _) = run(&mut model, &q, 256)?;
+            finish(&mut model, s);
+            let mut control = None;
+            for on in [0u64, 1, 0] {
+                rf::PREFIX_OWN_OUTPUT_KV.set(Some(on));
+                let (s, out) = run(&mut model, &q, 256)?;
+                let snapshot = s.cache.encode_snapshot(s.pos)?;
+                ensure!(s.restore.kind != "own-output-kv" && s.restore.kind != "own-output-derived", "q restored {}", s.restore.kind);
+                finish(&mut model, s);
+                let (c_out, c_snap) = control.get_or_insert_with(|| (out.clone(), snapshot.clone()));
+                ensure!(out == *c_out, "flag {on}: tokens differ (first at {:?})", out.iter().zip(c_out.iter()).position(|(a, b)| a != b));
+                ensure!(snapshot == *c_snap, "flag {on}: attention snapshot differs");
+            }
+            // 2. The decode-written state at N, restored byte for byte.
+            rf::PREFIX_OWN_OUTPUT_KV.set(Some(1));
+            let before = stats();
+            let (a, out_a) = run(&mut model, &p, 512)?;
+            let n = a.pos;
+            ensure!(n >= p.len() + 64, "only {} tokens generated", out_a.len());
+            let live = a.cache.encode_snapshot(n)?;
+            let window = match a.draft.as_ref().filter(|d| d.ready(n)) {
+                Some(d) => Some(d.snapshot(&mut model.rt, n)?),
+                None => None,
+            };
+            let mut next = a.ids[..n].to_vec();
+            finish(&mut model, a);
+            ensure!(stats().kv_stores == before.kv_stores + 1, "no own-output snapshot stored");
+            next.extend(&more);
+            let b = model.start_request(next.clone(), 128, 0.)?;
+            ensure!(b.restore.kind == "own-output-kv" && b.pos == n, "restore {} at {} (want own-output-kv at {n})", b.restore.kind, b.pos);
+            ensure!(b.cache.encode_snapshot(n)? == live, "the reused KV differs from the decode-written KV");
+            if let Some(window) = window {
+                let restored = b.draft.as_ref().context("no DSpark state after the restore")?.snapshot(&mut model.rt, n)?;
+                ensure!(restored == window, "the reused DSpark window differs from the decode-written one");
+            }
+            let after = stats();
+            ensure!(after.kv_restores == before.kv_restores + 1, "kv_restores did not move");
+            ensure!(
+                after.kv_reused_decode_rows - before.kv_reused_decode_rows == (n - p.len()) as u64,
+                "kv_reused_decode_rows moved by {} (want {})",
+                after.kv_reused_decode_rows - before.kv_reused_decode_rows,
+                n - p.len()
+            );
+            // 3. B runs to its end: its last_prefix lands in the derived domain.
+            let mut b = b;
+            while !b.finished {
+                model.step_batch(&mut [&mut b]).pop().context("missing step")??;
+            }
+            let last_prefix = (next.len() - 1) / PREFIX_BLOCK_TOKENS * PREFIX_BLOCK_TOKENS;
+            ensure!(last_prefix > n, "B's last_prefix {last_prefix} is not above N {n}");
+            finish(&mut model, b);
+            let mut fork = next[..last_prefix + 8].to_vec();
+            fork.extend(extra("Ignore that; instead count the trains per platform.")?);
+            let c = model.start_request(fork, 64, 0.)?;
+            ensure!(
+                c.restore.kind == "own-output-derived" && c.pos == last_prefix,
+                "fork restored {} at {} (want own-output-derived at {last_prefix})",
+                c.restore.kind,
+                c.pos
+            );
+            ensure!(stats().kv_derived_restores == after.kv_derived_restores + 1, "kv_derived_restores did not move");
+            let mut c = c;
+            while !c.finished {
+                model.step_batch(&mut [&mut c]).pop().context("missing step")??;
+            }
+            Ok(())
+        })();
+        rf::PREFIX_OWN_OUTPUT_KV.set(None);
+        result
     }
 
     /// `WW_PDL` end to end on the checkpoint (docs/notes/pdl-decode-2026-12-12.md

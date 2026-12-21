@@ -78,11 +78,16 @@ class PlanTests(unittest.TestCase):
         w = " | ".join(p["warnings"])
         self.assertIn("T: WW_THINK_STYLE=terse changes the rendered prompts", w)
         self.assertNotIn("N:", w)
-        self.assertEqual(wb.IDENTITY_PINS, {"WW_THINK_STYLE": "none"})
+        self.assertEqual(wb.IDENTITY_PINS, {"WW_THINK_STYLE": "none", "WW_PREFIX_OWN_OUTPUT_KV": "0"})
         with tempfile.TemporaryDirectory() as t:
             text = wb.gate_script(Path(t) / "sess", [("GT", {"WW_THINK_STYLE": "terse"})], "img:x", str(wb.REPO))
         self.assertIn("WW_STEP_TIMING=1,WW_THINK_STYLE=none", text)
-        self.assertIn("WW_THINK_STYLE=none,WW_THINK_STYLE=terse", text)  # the arm's own value comes after the pin
+        self.assertIn("WW_THINK_STYLE=none,WW_PREFIX_OWN_OUTPUT_KV=0,WW_THINK_STYLE=terse", text)  # the arm's value last
+
+    def test_decode_kv_reuse_arm_warns(self):
+        p = wb.parse_plan(["C", "X:WW_PREFIX_OWN_OUTPUT_KV=1", "C"])
+        w = " | ".join(p["warnings"])
+        self.assertIn("X: WW_PREFIX_OWN_OUTPUT_KV=1 restores decode-written KV", w)
 
     def test_warnings_for_unbracketed_and_session_wide(self):
         p = wb.parse_plan(["X1:WW_A=1", "C", "X2:WW_STEP_TIMING=0"])

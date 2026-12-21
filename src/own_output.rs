@@ -66,6 +66,16 @@
 //!   (`DERIVED_NAMESPACE`), so no exact lookup ever restores it. Read at
 //!   admission (lookup, and whether the finish stores), so it switches at
 //!   runtime without an idle engine.
+//!
+//!   2026-12-20 (review H1, docs/notes/reuse-decode-kv-2026-12-20.md): a
+//!   prompt that misses every own-output snapshot restores the furthest
+//!   derived-domain point above its exact restore
+//!   (`PrefixCache::restore_derived`), so a broken chain (an unclean finish,
+//!   an evicted image, a restart) recomputes one turn instead of every turn
+//!   since the chain began. A derived session stores its `last_prefix` only
+//!   above the first decode-written row of its state (`Entry::first_decode`),
+//!   so every derived point holds generated tokens and a prompt without any
+//!   never restores one.
 use anyhow::{bail, ensure, Context, Result};
 use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
@@ -1043,6 +1053,13 @@ pub(crate) struct Entry {
     /// The prefill snapshot the delta extends: its position and full key
     /// (exact or derived domain). `None`: the delta starts at 0.
     pub parent: Option<(usize, Key)>,
+    /// The lowest position whose KV row a decode step wrote, in the stored
+    /// state (the storing request's prompt length, or the bound its own
+    /// restore carried). Rows `[max(first_decode, exact), n)` of a restore are
+    /// the reused decode rows (`kv_reused_decode_rows`); a derived session
+    /// stores only above it (`Model::start_request`), so every derived
+    /// snapshot holds at least one decode-written row.
+    pub first_decode: usize,
 }
 
 /// FNV-1a over the (up to) 64 tokens before `n`.
@@ -1121,7 +1138,10 @@ const WAIT_MAX_US: usize = 31;
 const PROMPT_PROOFS: usize = 32;
 const RESENDS_NEUTRAL: usize = 33;
 const YIELDS: usize = 34;
-const COUNTERS: usize = 35;
+const KV_DERIVED_RESTORES: usize = 35;
+const KV_DERIVED_ROWS: usize = 36;
+const KV_REUSED_DECODE_ROWS: usize = 37;
+const COUNTERS: usize = 38;
 static COUNTS: [AtomicU64; COUNTERS] = [const { AtomicU64::new(0) }; COUNTERS];
 
 fn add(i: usize, n: u64) {
@@ -1219,9 +1239,16 @@ pub(crate) fn kv_stored(bytes: usize, elapsed: std::time::Duration) {
     add(KV_STORE_BYTES, bytes as u64);
     add(KV_STORE_US, elapsed.as_micros() as u64);
 }
-pub(crate) fn kv_restored(rows_saved: usize) {
+pub(crate) fn kv_restored(rows_saved: usize, decode_rows: usize) {
     add(KV_RESTORES, 1);
     add(KV_RESTORE_ROWS, rows_saved as u64);
+    add(KV_REUSED_DECODE_ROWS, decode_rows as u64);
+}
+/// Review H1 fix: an admission restored a derived-domain snapshot (the
+/// `last_prefix` of an earlier derived request) past the exact restore.
+pub(crate) fn kv_derived_restored(rows_saved: usize) {
+    add(KV_DERIVED_RESTORES, 1);
+    add(KV_DERIVED_ROWS, rows_saved as u64);
 }
 pub(crate) fn kv_prefer_exact() {
     add(KV_PREFER_EXACT, 1)
@@ -1293,8 +1320,8 @@ pub(crate) struct Stats {
     /// `WW_PREFIX_OWN_OUTPUT_KV`: in effect now; decode-KV snapshots stored,
     /// their bytes and host time; restores (`prefix grid
     /// restore=own-output-kv`) and the rows they skipped beyond the exact
-    /// restore; matches not used because an exact restore reached the same
-    /// block (prefer_exact) or the parent snapshot was gone.
+    /// restore; matches not used because an exact (or a derived) restore
+    /// reached the same block (prefer_exact) or the parent snapshot was gone.
     pub kv: bool,
     pub kv_stores: u64,
     pub kv_store_bytes: u64,
@@ -1303,6 +1330,14 @@ pub(crate) struct Stats {
     pub kv_restore_rows_saved: u64,
     pub kv_prefer_exact: u64,
     pub kv_parent_missing: u64,
+    /// Of `kv_restore_rows_saved`, the rows a decode step wrote (the reused
+    /// generated tokens, `[max(first_decode, exact restore), n)`).
+    pub kv_reused_decode_rows: u64,
+    /// Review H1 fix: admissions that missed every own-output snapshot and
+    /// restored a derived-domain snapshot past the exact restore (`prefix
+    /// grid restore=own-output-derived`), and the rows they skipped beyond it.
+    pub kv_derived_restores: u64,
+    pub kv_derived_rows_saved: u64,
 }
 
 /// `/metrics` `own_output.skipped_by_reason` (`Skip`).
@@ -1376,6 +1411,9 @@ pub(crate) fn stats() -> Option<Stats> {
         kv_restore_rows_saved: c(KV_RESTORE_ROWS),
         kv_prefer_exact: c(KV_PREFER_EXACT),
         kv_parent_missing: c(KV_PARENT_MISSING),
+        kv_reused_decode_rows: c(KV_REUSED_DECODE_ROWS),
+        kv_derived_restores: c(KV_DERIVED_RESTORES),
+        kv_derived_rows_saved: c(KV_DERIVED_ROWS),
     })
 }
 

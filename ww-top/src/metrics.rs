@@ -191,6 +191,7 @@ pub fn restore_short(kind: &str) -> &str {
         "none" | "" => "-",
         "own-output-exact" => "own-exact",
         "own-output-kv" => "own-kv",
+        "own-output-derived" => "own-drv",
         k => k,
     }
 }

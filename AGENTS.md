@@ -136,6 +136,7 @@ ones that produced wrong conclusions when skipped (details in FINDINGS.md, "Trap
 |---|---|
 | Write the plan (`benchmarks/harness/plans/<name>.md`) before GPU time: arms, gates, commands, time budget | GPU hours are the scarce resource |
 | Identity gate on every arm: greedy outputs hash-identical to the reference (the 1214 pack since 2026-12-14: `61da3309f2d4` planning, the `warm_bracket.py` references for the standard fixtures; both with `WW_PREFIX_TURN_STEPS=0`, which the harness pins: turn steps give planning `04b240a7b7a0`; [session pack-1214](benchmarks/reports/session-pack-1214-20261214.md)) | A speed lever that changes text is a defect, not a result |
+| Identity references run with decode-KV reuse off: the harness pins `WW_PREFIX_OWN_OUTPUT_KV=0` (`lib.sh` `HARNESS_PINS`, `warm_bracket.py` `IDENTITY_PINS`). An arm that turns it on is quality-gated, not hash-gated ([note](docs/notes/reuse-decode-kv-2026-12-20.md)) | It restores the KV decode wrote for the engine's previous answer: a new output class, never a cold prefill's bits |
 | Two samples max per measurement; at temperature 1 the repeats use **different `--seed-base` values** | A seeded T=1 run with one client is near-deterministic: one seed base is one sample |
 | Compare drafters across engines only on identical text (teacher-forced) | Acceptance per round depends on the text being drafted |
 | Multi-client greedy references need `WW_HEAD_PARALLEL_MIXED=1` and a stated regime (fresh vs replayed prefixes) | The prompt-attention path used to depend on concurrent decode |

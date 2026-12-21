@@ -103,7 +103,9 @@ RECOVERY = re.compile(r"MoE allocation OOM|recovery=exhausted|scratch recovery|s
 # Identity pins on top of production.env (lib.sh HARNESS_PINS, warm_bracket.sh SESSION_ENV, the cold gate's arm
 # settings): production injects the terse reasoning style (WW_THINK_STYLE=terse, API.md "Reasoning style"), which
 # changes every thinking prompt; pinned to none, controls stay comparable to the stored reference hashes.
-IDENTITY_PINS = {"WW_THINK_STYLE": "none"}
+# WW_PREFIX_OWN_OUTPUT_KV=0 (2026-12-20): decode-KV reuse restores the KV decode wrote for the engine's own previous
+# answer (a new output class, docs/notes/reuse-decode-kv-2026-12-20.md); later turns of the app fixture change.
+IDENTITY_PINS = {"WW_THINK_STYLE": "none", "WW_PREFIX_OWN_OUTPUT_KV": "0"}
 FLAG_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 CONTROL_RE = re.compile(r"^C\d*$")
@@ -279,7 +281,8 @@ def parse_plan(specs, phases="c6,c1,25k") -> dict[str, Any]:
                                     "metrics get no verdict")
         for k, v in a["set"].items():
             if k in IDENTITY_PINS and v != IDENTITY_PINS[k]:
-                warnings.append(f"{a['name']}: {k}={v} changes the rendered prompts, so its greedy hashes differ from the"
+                why = "changes the rendered prompts" if k == "WW_THINK_STYLE" else "restores decode-written KV"
+                warnings.append(f"{a['name']}: {k}={v} {why}, so its greedy hashes differ from the"
                                 " references by design (identity marks the arm invalid; compare tok/s and the app's"
                                 " ~style hashes instead)")
             if k in SESSION_WIDE:

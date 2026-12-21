@@ -490,6 +490,7 @@ does not publish yet.
   | `grid`, `turn`, `share`, `exact` | as is |
   | `own-output-exact` | `own-exact` |
   | `own-output-kv` | `own-kv` |
+  | `own-output-derived` | `own-drv` |
   | `none` | `-` |
 
   An engine before `/metrics` v3 has no `restore_kind`: a restored row shows `n/a` (the details pane says
@@ -727,8 +728,8 @@ Additive, like v2: no existing field changed. The gaps the paged `ww-top` (`feat
 | Field | Type | Kind | Meaning | Source |
 |---|---|---|---|---|
 | `requests[].decode_ms` | f64 or null | | Ms from the first generated token to the last (to the latest step while generating), resident time only (swapped-out spans excluded); null until the first token. A finished request's average tok/s = `generated_tokens / (decode_ms / 1000)` (replaces `(finished_at - started_at - ttft_ms)`, which counted swapped time) | `Track` spans in src/api/live.rs: opened at the first token and at each resume, closed at each suspension; folded per step |
-| `requests[].restore_kind` | string | | The request's last prefix restore: `none`, `grid`, `turn`, `own-output-exact`, `own-output-kv`, `share`, `exact` (a legacy checkpoint, or any restore with `WW_PREFIX_GRID` off) | `Restore` on the session (src/model.rs), set from the admission's `prefix grid restore=` kind; a later `prefix share restore` makes it `share` |
-| `requests[].restore_label` | string | | The log label: `restore=` of the `prefix grid` line (`grid`, `pow2`, `last_compute`, `last_prefix`, `turn`, `own-output-exact`, `own-output-kv`), else `share`, `exact` (grid off: no line) or `none` | Same |
+| `requests[].restore_kind` | string | | The request's last prefix restore: `none`, `grid`, `turn`, `own-output-exact`, `own-output-kv`, `own-output-derived`, `share`, `exact` (a legacy checkpoint, or any restore with `WW_PREFIX_GRID` off) | `Restore` on the session (src/model.rs), set from the admission's `prefix grid restore=` kind; a later `prefix share restore` makes it `share` |
+| `requests[].restore_label` | string | | The log label: `restore=` of the `prefix grid` line (`grid`, `pow2`, `last_compute`, `last_prefix`, `turn`, `own-output-exact`, `own-output-kv`, `own-output-derived`), else `share`, `exact` (grid off: no line) or `none` | Same |
 | `requests[].restore_rows` | u64 | | `rows_saved` of the request's restore lines, summed (0 for `exact` and `none`). The restored rows themselves stay `restored_prefix_tokens` | The same values `prefix_grid.rows_saved` / `turn_rows_saved`, `own_output.restore_exact_rows_saved` / `kv_restore_rows_saved` and `prefix_share` count |
 | `spec.learned`, `spec.lookup` | `{proposed, accepted, rounds}` u64 | C | Draft tokens proposed and accepted and verified rounds by proposal source since boot; `learned + lookup` = `draft_proposed` / `draft_accepted` | The per-request `DraftStats` behind the `speculative source=learned\|lookup` log lines, folded per step like the totals |
 | `spec.step.learned`, `spec.step.lookup` | `{proposed, accepted, rounds}` u64 | G | The same split for the last engine step alone (zero for a step without drafts) | Growth folded by the step's `record()` |
