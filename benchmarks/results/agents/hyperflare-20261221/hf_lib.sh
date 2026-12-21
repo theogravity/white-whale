@@ -11,6 +11,11 @@
 #   - port 8001 on 127.0.0.1 only (the harness port), bearer auth via --api-key-file (the harness key, from a 0600
 #     file outside the repository), --served-model-name "DeepSeek V4.1 Flash" (the harness model id), --no-advertise
 #     (mDNS cannot cross the bridge);
+#   - --bypass-performance-check: flare refuses TP>1 on this host otherwise; its PCIe preflight (flare-doctor.txt) wants
+#     NVIDIA module options this workstation does not set (EnablePCIERelaxedOrderingMode=1, EnableResizableBar=1,
+#     RegistryDwords ForceP2P=0x11;RMForceP2PType=1;RMPcieP2PType=2;GrdmaPciTopoCheckOverride=1). Changing them needs a
+#     driver reload under production, so White Whale and vLLM ran without them and so does Hyperflare; GPU 1 <-> 2
+#     peer reads report OK (nvidia-smi topo -p2p r), IOMMU is off;
 #   - the container runs as the invoking user with HOME=/home/flare on a bind-mounted directory (trust store,
 #     scheduler cost cache), so the key file and the core stay owner-only; publisher trust: the core's publisher.json
 #     (identical to the repository's main-branch file), accepted unattended for the namespace and the fingerprint
@@ -19,6 +24,8 @@ HF_IMAGE=${HF_IMAGE:-ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6
 HF_CORE=${HF_CORE:-/mnt/models/dsv41-flash-1214-trellismx-2.65-flare}
 HF_STATE=${HF_STATE:-$HOME/.cache/flare-hyperflare}
 HF_NAME=hyperflare
+# signing key of the core (flare inspect --publisher-keys: "local-inference-lab (signatures verified)", "published key")
+FLARE_FPR=${FLARE_FPR:-937c0143f6856d3ee8ad164f62e3d804bd825d7a8750d0accb9a5849f703a8c1}
 HF_ENGRAM=("$HF_CORE"/weights/shard-0*/engram-*-weights.safetensors "$HF_CORE"/weights/shard-0*/engram-*-scales.safetensors)
 HF_ARGS=(--deployment gb202-tp2-pool
          --gpus 0,1 --max-concurrency 16 --mtp-draft-tokens 7
@@ -26,7 +33,8 @@ HF_ARGS=(--deployment gb202-tp2-pool
          --mtp-adaptive-verification-alpha 1.0 --scheduler-policy balanced
          --pool-vram 76G --pool-ram 24G
          --embedding-table-storage disk --embedding-table-cache-size 16G
-         --prefix-cache-memory 12G --kv-cache-limit memory)
+         --prefix-cache-memory 12G --kv-cache-limit memory
+         --bypass-performance-check)
 HF_FATAL_RE='panicked|CUDA_ERROR|illegal memory|Xid|fatal error|FATAL|out of memory|SIGSEGV|core dumped'
 
 hf_key_file() { # the harness key into a 0600 file outside the repository (never on a command line)

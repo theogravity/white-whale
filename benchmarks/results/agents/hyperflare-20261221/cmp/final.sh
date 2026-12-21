@@ -87,7 +87,9 @@ host_state() { # host_state TAG: page-cache residency of the core's Engram files
     } > "$O/host-state-$label-$1.txt" 2>&1
     echo "engram_resident_$1=$(hf_resident)" >> "$O/$label.meta"
 }
-CTK='{"thinking": true, "reasoning_effort": "high"}'
+# Hyperflare's DeepSeek encoder rejects chat_template_kwargs.thinking (HTTP 400, probe P0) and takes enable_thinking
+# (probe P1); the vLLM arms sent {"thinking": true, "reasoning_effort": "high"}
+CTK='{"enable_thinking": true, "reasoning_effort": "high"}'
 H1=plan-configurator-state,plan-fastapi-review
 H2=plan-rust-async,plan-dashboard-spec
 rm -f "$O/DONE-$label" "$O/FAULT-$label" "$O/HANG-$label"
@@ -96,7 +98,7 @@ auth_header_file
 UV="env -C $REPO/tools uv run -q --with tokenizers==0.22.2 python"
 stamp() { echo "$1 $(date -Is) home_free=$(df --output=avail -BG /home | tail -1 | tr -d ' ')" >> "$O/$label.meta"; }
 # the vLLM arm's client flags; long_decode.py without vLLM's Prometheus checks
-EXT="--external --external-metrics none"; BASE_=--baseline; NM=--no-metrics; WARMX=; APPX=(--chat-template-kwargs "$CTK")
+EXT=(--external --external-metrics none --tokenize-kwargs '{"enable_thinking": false}'); BASE_=--baseline; NM=--no-metrics; WARMX=; APPX=(--chat-template-kwargs "$CTK")
 snap() {
     ww_curl -s -m 20 http://127.0.0.1:8001/metrics | grep -E '^flare_' > "$O/$label.prom-$1.txt"
     ww_curl -s -m 20 'http://127.0.0.1:8001/metrics?format=json' > "$O/$label.metrics-$1.json"
@@ -157,8 +159,8 @@ if [ $up = 1 ] && [ $rc = 0 ]; then
     t=$(date +%s.%N)
     run prime $UV six_streams.py $BASE_ --seed 26611502719397 --input 404000 --output 128 --rounds 1 > "$O/$label.prime.jsonl" 2> "$O/$label.prime.err"
     echo "prime_wall_s=$(echo "$(date +%s.%N) - $t" | bc)" >> "$O/$label.meta"; snap prime; host_state prime
-    ok && { run coding $UV long_decode.py $EXT --histories "$HIST" --clients 6 --output 768 --rounds 2 > "$O/$label.jsonl" 2> "$O/$label.err"; snap coding; }
-    ok && { run c1 $UV long_decode.py $EXT --histories "$HIST" --clients 1 --output 768 --rounds 2 > "$O/$label-c1.jsonl" 2> "$O/$label-c1.err"; snap c1; }
+    ok && { run coding $UV long_decode.py "${EXT[@]}" --histories "$HIST" --clients 6 --output 768 --rounds 2 > "$O/$label.jsonl" 2> "$O/$label.err"; snap coding; }
+    ok && { run c1 $UV long_decode.py "${EXT[@]}" --histories "$HIST" --clients 1 --output 768 --rounds 2 > "$O/$label-c1.jsonl" 2> "$O/$label-c1.err"; snap c1; }
     ok && { run 25k env -u SHELLOPTS WW_GPUS=1,2 SERVER=external CLIENTS="6 1" WAVES=2 VARY=7 bash $H/decode.sh "$label-c6-25k" > "$O/$label-c6-25k.summary" 2>&1; snap final25k; }
     ok && { run nhash python3 -I $O/needle_hash.py --seed 3901 --words 32000 --depths 0.3,0.95 > "$O/$label-nhash.jsonl" 2> "$O/$label-nhash.err"; snap nhash; }
     if ok; then
@@ -188,17 +190,35 @@ if [ $up = 1 ] && [ $rc = 0 ]; then
     app plan-c3-t1-s1000 --tasks planning --clients 3 --temperature 1 --seed-base 1000
     snap final
     host_state final
+    if [ "${LLMBENCH:-0}" = 1 ] && ok; then
+        # local-inference-lab/llm-inference-bench, the commands session llm-inference-bench-20261221 ran against White
+        # Whale and vLLM (its WW_COMMAND.txt / WW_GSM8K_COMMAND.txt; tool commit 13ffdf5, its venv); only --output
+        # differs. The key goes through the environment (LLM_BENCH_API_KEY), never argv.
+        LB=/home/theo/src/llm-inference-bench; LBO=$S/llmbench; mkdir -p "$LBO"
+        echo "llmbench_tool=$(git -C $LB rev-parse --short HEAD)" >> "$O/$label.meta"
+        export LLM_BENCH_API_KEY=$API_KEY   # exported, not on a command line
+        snap llmbench-before
+        run llmbench_decode $LB/.venv/bin/python -I $LB/llm_decode_bench.py --host http://127.0.0.1 --port 8001 --model 'DeepSeek V4.1 Flash' --concurrency 1,2,4,6 --contexts 0,65536,131072 --duration 30 --max-tokens 2048 --display-mode plain --output "$LBO/$label-decode.json" --no-resume --no-calibration-cache --hw-monitor-interval 2 --standalone-prefill --prefill-contexts 32768,131072 --prefill-duration 20 > "$LBO/$label-console.log" 2>&1
+        snap llmbench-decode
+        run llmbench_gsm8k $LB/.venv/bin/python -I $LB/llm_decode_bench.py --host http://127.0.0.1 --port 8001 --model 'DeepSeek V4.1 Flash' --test-profile gsm8k --profile-runs 200 --profile-concurrency 6 --display-mode plain --output "$LBO/$label-gsm8k.json" --no-resume > "$LBO/$label-gsm8k-console.log" 2>&1
+        snap llmbench-gsm8k
+        scrub_key "$LBO/$label"-*
+    fi
     if [ "${QUALITY:-0}" = 1 ] && ok; then   # not timed: correctness only
         stamp quality_start
-        ( cd /tmp && PORT=8001 SERVED_MODEL="DeepSeek V4.1 Flash" OUT="$O/$label-quality-probe.jsonl" \
+        # the probe's scripts (and tools/needles.py) send chat_template_kwargs.thinking, which Hyperflare rejects: they
+        # go through ctk_proxy.py on :8002 (rewrites that key to enable_thinking; untimed phase only)
+        harness_bg python3 -I "$S/ctk_proxy.py" 8002 http://127.0.0.1:8001 "$O/$label-ctk-proxy.log"; px=$HARNESS_BG_PID; sleep 1
+        ( cd /tmp && PORT=8002 SERVED_MODEL="DeepSeek V4.1 Flash" OUT="$O/$label-quality-probe.jsonl" \
             timeout 7200 env -u SHELLOPTS bash "$VR/bench/run_quality.sh" ) > "$O/$label-quality.txt" 2>&1
         echo "quality_rc=$? $(grep -E 'GSM8K|HumanEval' "$O/$label-quality.txt" | tr '\n' ' ')" >> "$O/$label.meta"
         for nd in "100k:--seed 3901 --words 32000" "400k:--seed 4102 --words 127000" "100k-2k:--seed 3901 --words 32000 --max-tokens 2000"; do
             ok || break
             # shellcheck disable=SC2086
-            timeout 3600 python3 "$REPO/tools/needles.py" --base http://127.0.0.1:8001 ${nd#*:} > "$O/$label-qneedles-${nd%%:*}.jsonl" 2>&1
+            timeout 3600 python3 "$REPO/tools/needles.py" --base http://127.0.0.1:8002 ${nd#*:} > "$O/$label-qneedles-${nd%%:*}.jsonl" 2>&1
             echo "qneedles_${nd%%:*}=$(grep summary "$O/$label-qneedles-${nd%%:*}.jsonl" | tr '\n' ' ')" >> "$O/$label.meta"
         done
+        bgkill "$px"
         stamp quality_end
     fi
 else rc=1; echo "boot failed" >> "$O/$label.meta"; fi

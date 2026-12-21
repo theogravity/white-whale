@@ -189,6 +189,16 @@ class ExternalWaveTests(unittest.TestCase):
         self.assertRegex(str(exc), "1 preemptions")
         self.assertEqual((len(record["rows"]), record["preemptions"], rates), (2, 1, []))
 
+    def test_tokenize_kwargs_default_and_override(self):
+        sent = []
+        def fake_query(base, path, key, body):
+            sent.append(body["chat_template_kwargs"])
+            return {"tokens": [1, 2], "count": 2}
+        with patch.object(long_decode, "query", side_effect=fake_query):
+            long_decode.tokenize_ids("", "", [])
+            long_decode.tokenize_ids("", "", [], {"enable_thinking": False})
+        self.assertEqual(sent, [{"thinking": False}, {"enable_thinking": False}])
+
     def test_no_metrics_mode_skips_prometheus_keeps_output_checks(self):
         # --external-metrics none: a server without vLLM's metric names (Hyperflare); a preemption the scrape would
         # report is not seen, the wave is valid on its output checks alone

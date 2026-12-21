@@ -1,0 +1,10 @@
+start 2026-12-21T15:10:46-08:00 xid_before=0 engram_resident_before_boot=0.0%
+up=0 boot_to_serving_s=5
+index, memory.used [MiB], memory.free [MiB]
+1, 20 MiB, 97321 MiB
+2, 20 MiB, 97321 MiB
+               total        used        free      shared  buff/cache   available
+Mem:             246          12         120           0         115         233
+Swap:             39           9          30
+hyperflare 0B / 0B
+xid_after=0 end 2026-12-21T15:10:51-08:00

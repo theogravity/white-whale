@@ -21,7 +21,7 @@ echo "up=$up boot_to_serving_s=$(( $(date +%s) - t0 ))" >> "$O/$label.meta"
 nvidia-smi --query-gpu=index,memory.used,memory.free --format=csv -i 1,2 >> "$O/$label.meta"
 free -g >> "$O/$label.meta"; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' hyperflare >> "$O/$label.meta" 2>&1
 if [ $up = 1 ]; then
-    API_KEY=$API_KEY timeout 1800 python3 -I "$S/probe_api.py" > "$O/$label.probe.jsonl" 2> "$O/$label.probe.err"
+    API_KEY=$API_KEY timeout 1800 python3 -I "$S/${PROBE_SCRIPT:-probe_api.py}" > "$O/$label.probe.jsonl" 2> "$O/$label.probe.err"
     echo "probe_rc=$?" >> "$O/$label.meta"
     ww_curl -s -m 20 http://127.0.0.1:8001/metrics > "$O/$label.metrics.prom"
     ww_curl -s -m 20 'http://127.0.0.1:8001/metrics?format=json' > "$O/$label.metrics.json"

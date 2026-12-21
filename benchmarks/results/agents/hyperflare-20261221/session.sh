@@ -93,7 +93,7 @@ for run in $RUNS; do
     hostcheck "$run"
     case $run in
         P*) log "probe $run"; env -u SHELLOPTS bash "$S/probe.sh" "$run" > "$S/probe-$run.out" 2>&1; rc=$? ;;
-        H1) log "arm H1 hyperflare"; env -u SHELLOPTS bash "$S/arm.sh" H1 hyperflare > "$S/arm-H1.out" 2>&1; rc=$? ;;
+        H1) log "arm H1 hyperflare LLMBENCH=1"; env -u SHELLOPTS bash "$S/arm.sh" H1 hyperflare LLMBENCH=1 > "$S/arm-H1.out" 2>&1; rc=$? ;;
         H2) log "arm H2 hyperflare QUALITY=1"; env -u SHELLOPTS bash "$S/arm.sh" H2 hyperflare QUALITY=1 > "$S/arm-H2.out" 2>&1; rc=$? ;;
         HM*) log "matrix $run hyperflare"; env -u SHELLOPTS bash "$S/matrix.sh" "$run" hyperflare > "$S/matrix-$run.out" 2>&1; rc=$?
             log "matrix $run end rc=$rc fault=$([ -e "$S/runs/FAULT-$run" ] && echo 1 || echo 0) $(grep -E 'client_failures|xid_after|engram_resident|boot_to_serving|_incomplete|ctx_.*_rc' "$S/runs/$run.meta" | tr '\n' ' ')"
