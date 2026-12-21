@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **Turn rows: a smaller start gap for turn clips: shown, not merged (added 2026-12-20, [note](../docs/notes/turn-rows-2026-12-20.md), [session turn-rows](reports/turn-rows-20261220.md)).** Planning C3 requests compute 2.1–3.8k prompt rows against vLLM's 0.92–0.97k: the previous response re-sent by the client (55–60 % of later requests' rows; decode KV is not cold-exact, so nothing restores it), grid crossings (20–25 %; exact only with clips in every chunk), turn clips the 1,024-row gap rejects (7–16 %). `WW_PREFIX_TURN_MIN_GAP=256` + `WW_PREFIX_TURN_END_GAP=1024` (new, branch `experiment/turn-rows`, image `white-whale:20e42c1`): rows per later request p50 −53 / −56 %, same-chunk follow-up TTFT −20 / −21 %, restored = cold 3 / 3; aggregate and per-client inside the text noise. Before a promotion: the cold multi-turn cost (up to 47 clip steps per cold prompt at 256, 11 at 1,024): six-client cold prime with turn steps on and a cold long tool loop, 256 against 512 and 1,024.
 - **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
 - **Deferred store-point decoder passes: promoted 2026-12-20 as `white-whale:5f06f3b` ([session request-fixed-cost §8–§9](reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)); left: the six-client prime and C6 guards (the lever never applies with two prompts; expected flat, not run) and the 60k remainder below.** Original item: `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
@@ -2420,6 +2421,33 @@ stock GPU clocks; Xid 0 → 0; production restored and healthy.
   ~4.6 %, aggregate +14–18 %); the held-boot part keeps that record.
 
 [Report](reports/mixed-step-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/mixed-step/benchmarks/results/agents/mixed-step-20261220/) · [Plan](harness/plans/mixed-step.md) · [Note](../docs/notes/mixed-step-2026-12-20.md)
+
+**Session turn-rows: computed prompt rows per agent turn, and a smaller start gap for turn clips (2026-12-20 17:55 – 19:46 PST).**
+Branch `experiment/turn-rows` from `main` `ba57774a`; image `white-whale:20e42c1`; CPU cap 225 W, stock GPU clocks;
+Xid 0 → 0; production restored and healthy.
+
+- **CPU measurement** (cmp-20261220 N1 / N2, mixed-step fresh runs): 2,124–3,767 computed rows per request against
+  vLLM's 915–966; prefill seconds per later request = 0.163 + 0.102 ms × rows (half the stall is per request). Causes:
+  previous output 37–60 % of all rows, first requests 0–43 %, grid crossings 8–25 %, min gap 8–17 %, new tokens ~1 %.
+- **Lever:** `WW_PREFIX_TURN_END_GAP` (runtime, idle-only; unset = the start gap, keys unchanged): assistant-end clips
+  keep their own gap, so a small start gap adds no step per tool call.
+- **Bracket** (planning C3 T = 1, one cold boot per arm, production's turn steps and own-output reuse; X = start gap
+  256, end gap 1,024):
+
+  | X against the C mean | Seed 1000 | Seed 20261210 |
+  |---|---:|---:|
+  | Rows / later request, p50 | −53 % | −56 % |
+  | TTFT, same-chunk follow-ups (mean) | −20 % | −21 % |
+  | Aggregate tok/s | +9.0 % | +1.2 % |
+  | Per-client tok/s | −3.3 % | −1.0 % |
+
+- **Identity:** plan1 `621a01bf3ed2` on every boot; 3 / 3 X requests restored at clips the default gap cannot select
+  give the same output as a cold prefill on a fresh boot.
+- **Guards flat:** closed-loop TTFT (0.09 / 0.20 s), VRAM floor, tier bytes (23.0–23.8 GB), cold 60k (inert).
+- **Verdict:** shown on rows and TTFT, aggregate inside the noise; candidate, not merged, not rolled. Open: the cold
+  multi-turn prompt cost.
+
+[Report](reports/turn-rows-20261220.md) · [Raw](results/agents/turn-rows-20261220/) · [Plan](harness/plans/turn-rows.md) · [Note](../docs/notes/turn-rows-2026-12-20.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

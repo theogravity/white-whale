@@ -1,0 +1,20 @@
+2026-12-20T19:28:03-08:00 part 2 start: image white-whale:20e42c1 xid 0
+2026-12-20T19:28:03-08:00 boot A (held cold boot, fresh tier)
+2026-12-20T19:29:53-08:00 cold-C1 rc=0 "prompt_tokens": 60050 "ttft_s": 5.480921948998002 
+2026-12-20T19:29:59-08:00 cold-X rc=0 "prompt_tokens": 60010 "ttft_s": 4.187983892014017 
+2026-12-20T19:30:06-08:00 cold-C2 rc=0 "prompt_tokens": 60063 "ttft_s": 3.923326485994039 
+2026-12-20T19:30:12-08:00 cold-X2 rc=0 "prompt_tokens": 60039 "ttft_s": 3.8755623050092254 
+2026-12-20T19:39:11-08:00 g3-X rc=0
+2026-12-20T19:39:11-08:00 A tier: 12879673152 bytes
+2026-12-20T19:39:28-08:00 warm_bracket exit rc=0
+2026-12-20T19:39:48-08:00 boot K0 (held cold boot, fresh tier)
+2026-12-20T19:41:34-08:00 K0 resend rc=0
+2026-12-20T19:41:51-08:00 warm_bracket exit rc=0
+2026-12-20T19:42:11-08:00 boot K1 (held cold boot, fresh tier)
+2026-12-20T19:43:55-08:00 K1 resend rc=0
+2026-12-20T19:44:13-08:00 warm_bracket exit rc=0
+2026-12-20T19:44:33-08:00 boot K2 (held cold boot, fresh tier)
+2026-12-20T19:46:12-08:00 K2 resend rc=0
+2026-12-20T19:46:21-08:00 warm_bracket exit rc=0
+2026-12-20T19:46:21-08:00 part 2 end xid 0
+production: up

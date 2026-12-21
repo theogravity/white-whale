@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """resend.py: the exactness check of session turn-rows (plan §3, step K).
 
-  resend.py pick SRC_JSONL OUT_JSON [N]
-      From a greedy closed-loop run on the X arm (WW_PREFIX_TURN_MIN_GAP=256, WW_PREFIX_TURN_END_GAP=1024): per task,
-      the first request that restored exactly the previous request's last_prefix (floor64(prev prompt - 1)) while that
-      point lies less than 1,024 rows above the previous request's restore point, i.e. a turn clip the default gap
-      (1,024) cannot select. At most N picks (default 2), one per task.
-  resend.py send PICKS_JSON TRANSCRIPTS_DIR OUT_JSONL [--base URL]
+  resend.py pick SRC_JSONL OUT_JSON [N] [--log ENGINE_LOG]
+      From a greedy run on the X arm (WW_PREFIX_TURN_MIN_GAP=256, WW_PREFIX_TURN_END_GAP=1024): per task, the first
+      request restored at a turn clip (the engine's `prefix grid restore=turn` line for its prompt, with --log; else
+      the previous request's last_prefix) that lies less than 1,024 rows above the previous request's restore point:
+      two clips of one prompt closer than 1,024 rows, which the default gap cannot select. At most N picks (default
+      2), one per task.
+  resend.py send PICKS_JSON TRANSCRIPTS_DIR OUT_JSONL [--base URL] [--index I]
       Re-send each pick verbatim (the transcript's messages up to that request) as a cold request on a fresh tier of
       the same schedule; record restored tokens, output sha256 and compare with the warm run's request sha256.
 """
@@ -28,7 +29,22 @@ def f64(x):
     return x // 64 * 64
 
 
-def pick(src, out, n=2):
+def turn_restores(log):
+    """{(prompt, restored)} of the `prefix grid restore=turn` lines of an engine log (.gz accepted)."""
+    import gzip
+    import re
+    opener = gzip.open if str(log).endswith(".gz") else open
+    out = set()
+    with opener(log, "rt", errors="replace") as f:
+        for line in f:
+            m = re.search(r"prefix grid restore=turn tokens=(\d+) prompt=(\d+)", line)
+            if m:
+                out.add((int(m[2]), int(m[1])))
+    return out
+
+
+def pick(src, out, n=2, log=None):
+    turns = turn_restores(log) if log else None
     picks = []
     for line in open(src):
         t = json.loads(line)
@@ -39,7 +55,8 @@ def pick(src, out, n=2):
             R = r.get("restored") or 0
             if prev is not None:
                 plp, pR = f64(prev["prompt_tokens"] - 1), prev.get("restored") or 0
-                if R == plp and 0 < R - pR < 1024:
+                at_clip = (r["prompt_tokens"], R) in turns if turns is not None else R == plp
+                if at_clip and 0 < R - pR < 1024:
                     picks.append(dict(task=t["task"], project=t["project"], index=i, turn=r["turn"],
                                       request=r["request"], prompt=r["prompt_tokens"], restored=R, prev_restored=pR,
                                       sha256=r["sha256"], settings=t.get("settings") or {}))
@@ -52,11 +69,13 @@ def pick(src, out, n=2):
     return 0 if picks else 1
 
 
-def send(picks_json, tr_dir, out, base):
+def send(picks_json, tr_dir, out, base, index=None):
     picks = json.loads(Path(picks_json).read_text())
+    if index is not None:
+        picks = picks[index:index + 1]
     key = ww_env.client_key(base)
     ok = True
-    with open(out, "w") as f:
+    with open(out, "a") as f:
         for p in picks:
             tr = json.loads((Path(tr_dir) / f"{p['project']}.json").read_text())
             messages = prefix_grid.request_messages(tr["messages"], p["index"], p["project"])
@@ -80,9 +99,17 @@ def send(picks_json, tr_dir, out, base):
 if __name__ == "__main__":
     cmd, *a = sys.argv[1:]
     if cmd == "pick":
-        sys.exit(pick(a[0], a[1], int(a[2]) if len(a) > 2 else 2))
+        log = None
+        if "--log" in a:
+            log = a[a.index("--log") + 1]
+            a = a[:a.index("--log")]
+        sys.exit(pick(a[0], a[1], int(a[2]) if len(a) > 2 else 2, log))
     base = ww_env.base_url()
+    index = None
+    if "--index" in a:
+        index = int(a[a.index("--index") + 1])
+        a = a[:a.index("--index")]
     if "--base" in a:
         base = a[a.index("--base") + 1]
         a = a[:a.index("--base")]
-    sys.exit(send(a[0], a[1], a[2], base))
+    sys.exit(send(a[0], a[1], a[2], base, index))

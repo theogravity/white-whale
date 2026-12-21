@@ -1,0 +1,19 @@
+2026-12-20T17:19:56-08:00 session.sh 645709: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 638217 (nvidia-smi), pid 638218 (bash), pid 645235 (sleep)
+2026-12-20T17:24:56-08:00 session.sh 690616: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 638217 (nvidia-smi), pid 638218 (bash), pid 650192 (python3)
+2026-12-20T17:29:57-08:00 session.sh 732535: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 708925 (nvidia-smi), pid 708926 (bash), pid 721719 (python3)
+2026-12-20T17:34:57-08:00 session.sh 776102: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 708925 (nvidia-smi), pid 708926 (bash), pid 721719 (python3)
+2026-12-20T17:39:57-08:00 session.sh 819086: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 781075 (nvidia-smi), pid 781076 (bash), pid 793102 (python3)
+2026-12-20T17:44:57-08:00 session.sh 860753: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 851160 (nvidia-smi), pid 851161 (bash), pid 860609 (sleep)
+2026-12-20T17:49:57-08:00 session.sh 906066: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 636694 (bash), pid 851160 (nvidia-smi), pid 851161 (bash), pid 863515 (python3)
+2026-12-20T17:54:57-08:00 stop_production: stopping white-whale; session marker /home/theo/src/ww-turnrows/benchmarks/results/agents/turn-rows-20261220/run/production-stopped
+2026-12-20T19:21:24-08:00 session.sh 943632: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T19:21:24-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T19:22:45-08:00 session.sh 943632: restore outcome: production running
+2026-12-20T19:22:45-08:00 session.sh 943632: post-check production: up

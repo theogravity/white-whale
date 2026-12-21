@@ -1,0 +1,1 @@
+{"arm": "armX", "generation": 6, "changed": {"WW_PREFIX_TURN_STEPS": "1", "WW_PREFIX_TURN_MIN_GAP": "256", "WW_PREFIX_TURN_END_GAP": "1024", "WW_IDLE_OWN_OUTPUT": "1"}, "unset": []}

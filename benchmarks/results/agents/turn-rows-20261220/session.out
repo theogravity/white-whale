@@ -1,7 +1,33 @@
-2026-12-20T17:09:54-08:00 session start: image white-whale:20e42c1 xid 0 power_cap 225000000 steps [QC1 QX QC2 K]
-2026-12-20T17:09:54-08:00 boot C1 (held cold boot, fresh tier)
-2026-12-20T17:11:34-08:00 C1 holding
-2026-12-20T17:12:55-08:00 plan1-C1 rc=0 s=81 decode 176.2 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.02/0.92 s out 11463 sha dd2b3c97a903
-2026-12-20T17:15:26-08:00 flip C1:WW_PREFIX_TURN_STEPS=1,WW_IDLE_OWN_OUTPUT=1 failed: flip: 'C1:WW_PREFIX_TURN_STEPS=1,WW_IDLE_OWN_OUTPUT=1': bad arm name 'C1' (letters, digits, _ . -; C<n> is reserved for controls)
-2026-12-20T17:15:26-08:00 warm_bracket exit rc=127
+2026-12-20T17:55:07-08:00 session start: image white-whale:20e42c1 xid 0 power_cap 225000000 steps [QC1 QX QC2 K]
+2026-12-20T17:55:07-08:00 boot C1 (held cold boot, fresh tier)
+2026-12-20T17:56:47-08:00 C1 holding
+2026-12-20T17:58:07-08:00 plan1-C1 rc=0 s=80 decode 179.7 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.03/0.91 s out 11463 sha dd2b3c97a903
+2026-12-20T18:07:33-08:00 c3-C1a rc=0 s=565 per-client 110.7 agg 239.3 overlap 5.9 % rows/req 2486 (later 1581) TTFT tool/user med 0.28/0.32 s out 135124 sha 4c1897d8a07f
+2026-12-20T18:17:33-08:00 c3-C1b rc=0 s=600 per-client 109.9 agg 285.8 overlap 5.4 % rows/req 2636 (later 2987) TTFT tool/user med 0.28/0.99 s out 171225 sha 0a1907d34d31
+2026-12-20T18:21:33-08:00 ud1-C1 rc=0 s=240 decode 173.4 tok/s rows/req 336 (later 383) TTFT tool/user med 0.09/0.20 s out 37050 sha a53acd6861f4
+2026-12-20T18:21:33-08:00 cold-C1 rc=1 
+2026-12-20T18:21:33-08:00 C1 tier: 23529069808 bytes in /home/theo/src/ww-turnrows/benchmarks/results/agents/turn-rows-20261220/run/W-C1-20261220T175507/prefix-scratch
+2026-12-20T18:21:43-08:00 warm_bracket exit rc=0
+2026-12-20T18:22:03-08:00 boot X (held cold boot, fresh tier)
+2026-12-20T18:23:43-08:00 X holding
+2026-12-20T18:25:02-08:00 plan1-X rc=0 s=79 decode 181.8 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.04/0.92 s out 11463 sha dd2b3c97a903
+2026-12-20T18:36:14-08:00 c3-Xa rc=0 s=670 per-client 105.4 agg 260.0 overlap 4.5 % rows/req 2882 (later 1985) TTFT tool/user med 0.22/0.26 s out 174245 sha 218d4fe3bea6
+2026-12-20T18:46:09-08:00 c3-Xb rc=0 s=595 per-client 103.3 agg 278.8 overlap 4.5 % rows/req 2295 (later 2611) TTFT tool/user med 0.23/0.98 s out 165771 sha 50a28c96cbc2
+2026-12-20T18:49:59-08:00 ud1-X rc=0 s=230 decode 196.3 tok/s rows/req 317 (later 362) TTFT tool/user med 0.09/0.20 s out 40566 sha 94485328e9b1
+2026-12-20T18:49:59-08:00 cold-X rc=1 
+2026-12-20T18:49:59-08:00 X tier: 23022383264 bytes in /home/theo/src/ww-turnrows/benchmarks/results/agents/turn-rows-20261220/run/W-X-20261220T182203/prefix-scratch
+2026-12-20T18:50:11-08:00 warm_bracket exit rc=0
+2026-12-20T18:50:31-08:00 boot C2 (held cold boot, fresh tier)
+2026-12-20T18:52:11-08:00 C2 holding
+2026-12-20T18:53:30-08:00 plan1-C2 rc=0 s=79 decode 181.7 tok/s rows/req 13262 (later 10176) TTFT tool/user med 1.02/0.91 s out 11463 sha dd2b3c97a903
+2026-12-20T19:04:26-08:00 c3-C2a rc=0 s=655 per-client 107.3 agg 237.7 overlap 4.4 % rows/req 2752 (later 1869) TTFT tool/user med 0.27/0.32 s out 155723 sha e6c04dc80c3f
+2026-12-20T19:15:19-08:00 c3-C2b rc=0 s=651 per-client 98.8 agg 265.2 overlap 4.6 % rows/req 2749 (later 3133) TTFT tool/user med 0.29/1.05 s out 172864 sha f1a36316b942
+2026-12-20T19:18:59-08:00 ud1-C2 rc=0 s=220 decode 190.9 tok/s rows/req 336 (later 383) TTFT tool/user med 0.09/0.19 s out 37050 sha a53acd6861f4
+2026-12-20T19:19:00-08:00 cold-C2 rc=1 
+2026-12-20T19:19:00-08:00 C2 tier: 23762048592 bytes in /home/theo/src/ww-turnrows/benchmarks/results/agents/turn-rows-20261220/run/W-C2-20261220T185031/prefix-scratch
+2026-12-20T19:19:13-08:00 warm_bracket exit rc=0
+2026-12-20T19:19:33-08:00 boot K (held cold boot, fresh tier)
+2026-12-20T19:21:13-08:00 K holding
+2026-12-20T19:21:14-08:00 K: no picks
+2026-12-20T19:21:14-08:00 warm_bracket exit rc=127
 production: up

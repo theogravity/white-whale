@@ -58,3 +58,18 @@ python3 summ.py --table run > run/table.md
 ```
 
 ~25 min per Q arm (boot ~5, plan1 ~2, two C3 runs ~6 each, ud1 ~4, cold ~1), ~8 min for K: ~85 min.
+
+## 6. Amendment (2026-12-20 19:25 PST): part 2
+
+`session.sh` ran Q C1 / X / C2 as planned. Two steps failed without touching the bracket:
+
+- the cold ~60k step: `python3 -I` hides `tools/six_streams.py` from `tools/cold_prefill.py`;
+- step K found no pick: at C1 with a 2 s user delay the idle own-output replays restored every X turn, so no request
+  restored at a new-gap clip.
+
+`part2.sh` (one GPU lock):
+
+| Boot | What |
+|---|---|
+| A | Runtime arms C1 / X / C2 / X2 on one held boot: 5k warm-up and one cold ~60k prompt each (own seed); then on X the planning set greedy at C3 (`g3-X`, `WW_HEAD_PARALLEL_MIXED=1` as production) with transcripts; `resend.py pick --log`: up to 3 requests restored at a turn clip less than 1,024 rows above the previous restore |
+| K0–K2 | One fresh X boot per pick: the pick re-sent verbatim as the first request; restored 0, same prompt length and output hash |
