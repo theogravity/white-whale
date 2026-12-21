@@ -39,6 +39,8 @@ White Whale against the author's tuned vLLM stack for the same checkpoint on the
 engine (mean); bold marks the leading engine. White Whale measured 2026-12-21 on `white-whale:c346924` (v1.5.0); vLLM's
 numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values and caveats: [BENCHMARKS.md](BENCHMARKS.md).
 
+![White Whale v1.5.0 against vLLM: decode at ~400k context for 1 to 6 sessions (+36 to +108 %) and cold single-prompt prefill at 60k / 196k / 505k (+3 / +6 / +9 %), with headline tiles](docs/images/benchmarks-v1.5.0.png)
+
 **Decode tok/s by concurrency and context** (aggregate over all clients; vLLM 2026-12-16;
 [details](BENCHMARKS.md#decode-by-concurrency-and-context)):
 
