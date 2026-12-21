@@ -1,0 +1,16 @@
+2026-12-21T02:14:53-08:00 session start (pid 1442102); Xid 0; cpu cap 225000000 uW; /home free 905G; harness d8cd8160; image white-whale:c346924 (sha256:29469fd857ad); runs N1 M1 N2 M2
+2026-12-21T02:14:54-08:00 production idle
+2026-12-21T02:14:54-08:00 production before: white-whale:latest sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 healthy 2026-12-21T09:59:04.097276248Z; native flags 204; WW_PREFIX_OWN_OUTPUT_KV=1
+2026-12-21T02:14:54-08:00 model-cli llm stop
+2026-12-21T02:15:03-08:00 model-cli stop rc=0
+2026-12-21T02:15:04-08:00 host check N1: nr_dirty=4261 io_some_avg10=0.00 engram_resident=100.0% builds now: may run builds: none 
+2026-12-21T02:15:04-08:00 arm N1 native
+2026-12-21T02:15:04-08:00 begin N1 native [WW_IMAGE=white-whale:c346924]; gpu1/2 apps: [] home_free=905G xid=0
+2026-12-21T02:15:46-08:00 signal: stopping
+2026-12-21T02:15:46-08:00 white-whale-bench still present: stop + rm
+white-whale-bench
+Error response from daemon: removal of container white-whale-bench is already in progress
+2026-12-21T02:15:50-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T02:15:51-08:00 model-cli switch rc=0
+2026-12-21T02:17:06-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T02:17:06-08:00 end: Xid 0 (X0 0); /home free 905G; host settings unchanged

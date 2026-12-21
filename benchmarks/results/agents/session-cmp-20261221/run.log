@@ -1,0 +1,12 @@
+2026-12-21T02:17:43-08:00 session start (pid 1465168); Xid 0; cpu cap 225000000 uW; /home free 905G; harness d8cd8160; image white-whale:c346924 (sha256:29469fd857ad); runs N1 M1 N2 M2
+2026-12-21T02:17:43-08:00 production idle
+2026-12-21T02:17:43-08:00 production before: white-whale:latest sha256:29469fd857ade64957d317f7c33a64c0cba9c014e0d98ca6152cad792f61e8e2 healthy 2026-12-21T10:15:50.88982902Z; native flags 204; WW_PREFIX_OWN_OUTPUT_KV=1
+2026-12-21T02:17:43-08:00 model-cli llm stop
+2026-12-21T02:17:52-08:00 model-cli stop rc=0
+2026-12-21T02:17:53-08:00 host check N1: nr_dirty=452 io_some_avg10=0.05 engram_resident=100.0% builds now: may run builds: none 
+2026-12-21T02:17:53-08:00 arm N1 native
+2026-12-21T02:17:53-08:00 begin N1 native [WW_IMAGE=white-whale:c346924]; gpu1/2 apps: [] home_free=905G xid=0
+2026-12-21T03:17:48-08:00 end N1 rc=0 fault=0 env_unexpected_diff=> WW_ADAPTIVE_DRAFT_BUDGET=0 > WW_ADAPTIVE_DRAFT_BUDGET_TRACE=0 > WW_BATCH_DRAFT_BUDGET_PER_REQUEST= > WW_COLD_CTAS=0 > WW_COLD_RING=256 > WW_DEBUG_SYNC=0 > WW_DROP_UNSUPPORTED_TOOLS=0 > WW_EXPERT_STATS= > WW_FAULT_EXIT_SECONDS=30 > WW_HTTP_HEADER_TIMEOUT_S=30 > WW_HTTP_IDLE_TIMEOUT_S=600 > WW_HTTP_MAX_CONNECTIONS=1024 > WW_HTTP_WRITE_TIMEOUT_S=60 > WW_MODEL_ALIASES=deepseek-flash,deepseek-v4-flash,deepseek-chat,deepseek-reasoner > WW_MOE_CUDA_GRAPH=0 > WW_MOE_CUDA_GRAPH_TRACE=0 > WW_PEER_REDUCE=1 > WW_PREFILL_SHARD_MIN_REMAINING=16384 > WW_PREFILL_TIMING=0 > WW_PREFIX_DISK_OPTIONAL= > WW_SHUTDOWN_DRAIN_S=120 > WW_SPEC_ACCEPT=exact > WW_STEP_HANG_S=300  engram_resident_serving=100.0% engram_resident_warm=100.0% prime_wall_s=157.211471122 engram_resident_prime=100.0% engram_resident_prompts=100.0% engram_resident_final=100.0% fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=201 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0  home_free=905G
+2026-12-21T03:17:48-08:00 run N1 rc=0
+2026-12-21T03:17:49-08:00 host check M1: nr_dirty=789 io_some_avg10=0.00 engram_resident=100.0% builds now: may run builds: none 
+2026-12-21T03:17:49-08:00 matrix M1 native

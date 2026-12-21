@@ -1,0 +1,1 @@
+Terminated                 env -u SHELLOPTS bash "$S/arm.sh" N1 native WW_IMAGE="$IMG" > "$S/arm-N1.out" 2>&1

@@ -1,0 +1,11 @@
+# host check before N1 (2026-12-21T02:17:53-08:00)
+nr_dirty 450
+nr_writeback 0
+--- /proc/pressure/io
+some avg10=0.05 avg60=5.53 avg300=4.83 total=13621481424
+full avg10=0.05 avg60=5.40 avg300=4.69 total=12876097752
+engram_resident=100.0%
+builds now: may run builds: none 
+ 02:17:53 up 2 days, 14:22,  1 user,  load average: 2.69, 3.04, 2.68
+               total        used        free      shared  buff/cache   available
+Mem:             246          12         105           0         131         234

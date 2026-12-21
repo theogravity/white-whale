@@ -1,0 +1,2 @@
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/cmp/N1-c6-25k-c1.jsonl: waves [455] mean 454.5 tok/s; hashes ['f89dd5f7']
+/home/theo/src/ww-cmp3/benchmarks/results/agents/session-cmp-20261221/cmp/N1-c6-25k-c6.jsonl: waves [883] mean 883.1 tok/s; hashes ['f89dd5f7', 'a49cc1e1', 'a5c00a12', 'a90fc817']
