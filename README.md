@@ -17,6 +17,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 - [Run](#run)
   - [Run without cloning](#run-without-cloning)
   - [Run from a clone](#run-from-a-clone)
+  - [Hosts with 192 or 128 GB RAM](#hosts-with-192-or-128-gb-ram)
   - [Live dashboard](#live-dashboard)
   - [Next steps](#next-steps)
   - [Images](#images)
@@ -92,13 +93,15 @@ Apps the model wrote on White Whale, each with its verbatim prompt, the engine v
 | GPUs | **2 × NVIDIA RTX PRO 6000 Blackwell (96 GB, sm_120)**, enforced at startup; other GPUs on the host are fine (`WW_GPUS` picks the two) |
 | Driver / CUDA | Driver 615.71.09 tested (reports CUDA 13.4; the CUDA 13.5 runtime runs on it) |
 | Docker + NVIDIA toolkit | Docker 29.10.1 + Compose v5.8.0, NVIDIA Container Toolkit 1.20.2 with the `nvidia` runtime registered (tested) |
-| Host RAM | 256 GB tested; less was not tested |
+| Host RAM | 256 GB tested; 192 GB and 128 GB (slower) with a settings file, not benchmarked ([smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb)) |
 | Storage | NVMe: ~328 GiB model pack + ~192 GiB prefix and live-swap tiers |
 | Model | [`diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000`](https://huggingface.co/diffbot/DeepSeek-V4.1-Flash-1214-EXL3-3bpw-2x-RTX-PRO-6000), revision `aae4c056` (the 1214 pack only; 1017: [requirements](docs/requirements.md#model-pack)) |
 
 CPU, build toolchain, fixed sizing, the memory budget and platform caveats (PCIe lanes, x8 + x8 boards): [docs/requirements.md](docs/requirements.md).
 
 ## Run
+
+The default configuration assumes a host with **256 GB RAM**; hosts with 192 or 128 GB add two or three lines ([below](#hosts-with-192-or-128-gb-ram)).
 
 Most installations run the published image `ghcr.io/theogravity/white-whale:<version>`. It is self-contained: the CUDA runtime is bundled, and only the NVIDIA driver comes from the host. Full walk-through, logs, upgrade and rollback: [Setup, Run the published image](docs/setup.md#run-the-published-image).
 
@@ -397,6 +400,18 @@ AUTH=$(mktemp); printf 'Authorization: Bearer %s\n' "$WW_API_KEY" > "$AUTH"   # 
 curl -fsS http://127.0.0.1:8001/v1/models -H @"$AUTH"
 docker exec -it white-whale white-whale top
 ```
+
+### Hosts with 192 or 128 GB RAM
+
+Add these lines to the same `.env` (run without cloning) or `deploy/.env` (run from a clone) before `up`; a clone
+can instead pass the ready file after its `.env`: `--env-file deploy/.env --env-file deploy/ram-192gb.env`.
+
+| Host RAM | Lines to add | Expect |
+|---|---|---|
+| 192 GB | `WW_SWAP_RAM_MIB=8192` | Close to the published numbers |
+| 128 GB | `WW_SWAP_RAM_MIB=2048` and `WW_PREFIX_RAM_MIB=4096` | Slower prefill and some decode loss at long contexts |
+
+Neither was benchmarked; budget and trade-offs: [smaller hosts](docs/requirements.md#smaller-hosts-192-gb-and-128-gb).
 
 ### Live dashboard
 
