@@ -1456,6 +1456,10 @@ pub struct Model {
     /// finished responses are replayed at idle (src/own_output.rs). Changes
     /// with `turn`, between admissions (`sync_turn_steps`).
     turn_ends: bool,
+    /// `WW_PREFIX_TURN_END_GAP` in effect with `turn_ends`: the end-clip gap
+    /// when it differs from the start gap `turn` (`None` = one gap). Keyed
+    /// with it (`PrefixCache::set_turn_end_gap`); changes with `turn`.
+    turn_end_gap: Option<usize>,
     /// The chat-template tokens own-output reuse renders with.
     own_tokens: own_output::Tokens,
     /// The prompt step in flight is an own-output replay step (the
@@ -1621,6 +1625,7 @@ impl Model {
             share: None,
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             own_tokens: own_output::Tokens::of(tok),
             own_step: false,
             own_convs: Default::default(),
@@ -2073,7 +2078,7 @@ impl Model {
         let ends = if self.turn_ends { self.own_tokens.eos } else { None };
         let clips = match (self.turn, self.assistant) {
             (Some(gap), Some(assistant)) if !points.is_empty() => {
-                prefix_turn::clips_with(ids, self.chunk, gap, assistant, ends)
+                prefix_turn::clips_gaps(ids, self.chunk, gap, self.end_gap(gap), assistant, ends)
             }
             _ => Vec::new(),
         };
@@ -2436,6 +2441,13 @@ impl Model {
         })
     }
 
+    /// The gap an assistant-end clip needs above the previous step end, for a
+    /// schedule with start gap `start` (`WW_PREFIX_TURN_END_GAP`, else
+    /// `start`).
+    fn end_gap(&self, start: usize) -> usize {
+        self.turn_end_gap.unwrap_or(start)
+    }
+
     /// `WW_PREFIX_TURN_STEPS` / `WW_PREFIX_TURN_MIN_GAP`: adopt the value in
     /// effect (environment, or a runtime change through `/admin/flags`) when
     /// it differs from the one this model runs. Called at every admission and
@@ -2458,7 +2470,12 @@ impl Model {
         let ends = want.is_some()
             && self.own_tokens.complete()
             && own_output::replay_mode() != own_output::Replay::Off;
-        if want == self.turn && ends == self.turn_ends {
+        // `WW_PREFIX_TURN_END_GAP`: only end clips use it.
+        let end_gap = match want {
+            Some(gap) if ends => prefix_turn::distinct_end_gap(gap, prefix_turn::requested_end_gap()),
+            _ => None,
+        };
+        if want == self.turn && ends == self.turn_ends && end_gap == self.turn_end_gap {
             return;
         }
         let (interrupted, dropped) = self.idle.schedule_changed(ends);
@@ -2468,11 +2485,15 @@ impl Model {
         self.own_convs.clear();
         self.own_budget.clear();
         let (turn_changed, ends_changed) = (want != self.turn, ends != self.turn_ends);
+        let end_gap_changed = end_gap != self.turn_end_gap;
         self.turn = want;
         self.turn_ends = ends;
+        self.turn_end_gap = end_gap;
         self.prefix.set_turn(want);
         self.prefix.set_turn_ends(ends);
+        self.prefix.set_turn_end_gap(end_gap);
         prefix_turn::publish(want);
+        prefix_turn::publish_end_gap(end_gap);
         own_output::publish_ends(ends);
         if turn_changed {
             eprintln!(
@@ -2484,6 +2505,16 @@ impl Model {
                     ),
                     None => "off (snapshots in the grid namespace)".to_string(),
                 }
+            );
+        }
+        if end_gap_changed && ends {
+            eprintln!(
+                "prefix turn end gap: {} (snapshots in {} namespace)",
+                match end_gap {
+                    Some(g) => format!("{g} rows for assistant-end clips"),
+                    None => "the start gap".to_string(),
+                },
+                if end_gap.is_some() { "an end-gap" } else { "the one-gap" }
             );
         }
         if ends_changed {
@@ -2880,7 +2911,7 @@ impl Model {
                 own_output::skipped(own_output::Skip::Watermark, 1);
                 return Ok(None);
             }
-            let end_clip = self.turn.is_some_and(|gap| own_output::end_is_clip(last, self.chunk, &w.clips, gap));
+            let end_clip = self.turn.is_some_and(|gap| own_output::end_is_clip(last, self.chunk, &w.clips, self.end_gap(gap)));
             own_output::replay_started(end_clip);
             eprintln!(
                 "own-output replay tokens={last} from={} rows={} end_clip={}",

@@ -655,6 +655,8 @@ pub(crate) static TOKENIZER: Override = Override::new();
 /// `WW_PREFIX_TURN_STEPS` / `WW_PREFIX_TURN_MIN_GAP` (src/prefix_turn.rs).
 pub(crate) static PREFIX_TURN_STEPS: Override = Override::new();
 pub(crate) static PREFIX_TURN_MIN_GAP: Override = Override::new();
+/// `WW_PREFIX_TURN_END_GAP` (src/prefix_turn.rs): 0 = follow the start gap.
+pub(crate) static PREFIX_TURN_END_GAP: Override = Override::new();
 /// `WW_IDLE_OWN_OUTPUT` (0 off, 1 any, 2 solo), `WW_IDLE_OWN_OUTPUT_MAX_ROWS`
 /// and `WW_PREFIX_OWN_OUTPUT_KV` (src/own_output.rs).
 pub(crate) static IDLE_OWN_OUTPUT: Override = Override::new();
@@ -918,7 +920,7 @@ fn ws_value(v: Option<&str>, unset: i32) -> u64 {
 
 /// Every class-A flag; the classification and the per-flag safety argument
 /// are in docs/notes/runtime-flags-2026-12-07.md.
-pub(crate) static FLAGS: [Flag; 112] = [
+pub(crate) static FLAGS: [Flag; 113] = [
     // Native kernel selection (force cells in the .cu files).
     Flag { name: "WW_FAST_ATTN_V2", accepts: "0 or 1", valid: bool01, encode: enc_one,
            target: Target::Native(ds_set_flag_fast_attn_v2), idle_only: false },
@@ -1105,6 +1107,9 @@ pub(crate) static FLAGS: [Flag; 112] = [
     Flag { name: "WW_PREFIX_TURN_MIN_GAP", accepts: "128..=16384",
            valid: crate::model::prefix_turn::valid_gap, encode: crate::model::prefix_turn::encode_gap,
            target: Target::Cell(&PREFIX_TURN_MIN_GAP), idle_only: true },
+    Flag { name: "WW_PREFIX_TURN_END_GAP", accepts: "empty (the start gap) or 128..=16384",
+           valid: crate::model::prefix_turn::valid_end_gap, encode: crate::model::prefix_turn::encode_end_gap,
+           target: Target::Cell(&PREFIX_TURN_END_GAP), idle_only: true },
     // Own-output reuse (src/own_output.rs). The exact idle replay adds end
     // clips to the cold schedule and its key namespace: idle engine only, the
     // model adopts it with the turn-step value at its next admission. The row

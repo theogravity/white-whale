@@ -3368,6 +3368,15 @@ source = "src/prefix_turn.rs"
 doc = "WW_PREFIX_TURN_STEPS: the least rows between consecutive turn-boundary step ends (and from the last full chunk to the first). Smaller values make more previous-request snapshots restorable at the cost of more, smaller cold steps in a multi-turn last chunk (at most (chunk - 64) / gap extra steps per cold prompt, ~0.1 s each: 11 at 1024, 23 at 512, 95 at 128 with chunk 12288)."
 note = "128..=16384, else boot fails (parse_gap, src/prefix_turn.rs@@pub(crate) fn parse_gap(v: Option<&str>) -> Result<usize> {@@); empty = 1024. Part of the snapshot namespace (a different gap never restores another gap's snapshots). A runtime change needs an idle engine, as for WW_PREFIX_TURN_STEPS."
 
+[flags.WW_PREFIX_TURN_END_GAP]
+group = "prefix"
+kind = "int"
+default = "unset (the WW_PREFIX_TURN_MIN_GAP value)"
+status = "experimental"
+source = "src/prefix_turn.rs"
+doc = "WW_PREFIX_TURN_STEPS with WW_IDLE_OWN_OUTPUT (end clips in effect): the least rows from the previous step end to an assistant-end clip. Lets the start gap (WW_PREFIX_TURN_MIN_GAP) be small, so the previous request's snapshot stays restorable through a run of short tool calls, without a cold step at every assistant end (a short output plus its tool result would otherwise cost one more narrow step per request)."
+note = "Empty or unset = the start gap, with unchanged keys and clips; else 128..=16384 (parse_end_gap, src/prefix_turn.rs@@pub(crate) fn parse_end_gap(v: Option<&str>) -> Result<Option<usize>> {@@). A value that differs from the start gap is part of the snapshot namespace (prefix_turn::end_gap_namespace); inert, and outside the key, without end clips. The greedy clip rule stays prefix-stable (each decision depends only on the tokens before the candidate), so a restore at a clip equals cold prefill of the same schedule. A runtime change needs an idle engine, as for WW_PREFIX_TURN_STEPS. /metrics prefix_grid.turn_end_gap (0 = the start gap). Measured in session turn-rows (branch experiment/turn-rows, docs/notes/turn-rows-2026-12-20.md)."
+
 [flags.WW_PREFIX_WAIT_MS]
 group = "scheduler"
 kind = "int"

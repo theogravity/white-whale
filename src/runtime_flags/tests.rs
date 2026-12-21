@@ -285,6 +285,7 @@ fn every_flag_accepts_unset_and_its_documented_values_only() {
         ("WW_THINK_STYLE", &["none", "terse"]),
         ("WW_TOKENIZER", &["hf", "fast", "parallel"]),
         ("WW_PREFIX_TURN_MIN_GAP", &["128", "1024", "4097", "16384"]),
+        ("WW_PREFIX_TURN_END_GAP", &["128", "1024", "16384"]),
         ("WW_CONFIDENCE_POLICY", &["none", "cap:5", "fixed:0.4+survival:0.2/fixed:0.5+survival:0.2"]),
         ("WW_CONFIDENCE_POLICY_SOLO", &["none", "cap:3", "fixed:0.4+survival:0.2"]),
         ("WW_IDLE_TOOL_PREFILL_MAX_TOKENS", &["0", "1", "4096", "4097", "524288"]),
@@ -440,6 +441,9 @@ fn encodings_match_the_boot_readers() {
     assert_eq!(code("WW_PREFIX_TURN_STEPS", Some("1")), 1);
     assert_eq!(code("WW_PREFIX_TURN_MIN_GAP", None), 1024);
     assert_eq!(code("WW_PREFIX_TURN_MIN_GAP", Some("512")), 512);
+    assert_eq!(code("WW_PREFIX_TURN_END_GAP", None), 0);
+    assert_eq!(code("WW_PREFIX_TURN_END_GAP", Some("")), 0);
+    assert_eq!(code("WW_PREFIX_TURN_END_GAP", Some("1024")), 1024);
     assert_eq!(code("WW_IDLE_OWN_OUTPUT", None), 0);
     assert_eq!(code("WW_IDLE_OWN_OUTPUT", Some("1")), 1);
     assert_eq!(code("WW_IDLE_OWN_OUTPUT", Some("solo")), 2);
@@ -562,7 +566,7 @@ fn without_changes_the_effective_values_are_the_environment() {
         &IDLE_TOOL_PREFILL_MAX_TOKENS, &PROMPT_LOOKUP, &LOOKUP_K, &ADAPTIVE_LOOKUP, &OUTPUT_LOOKUP,
         &C1_OUTPUT_CONSENSUS, &EXTEND_REPETITION, &HEAD_PARALLEL_PREFILL, &HEAD_PARALLEL_MIXED, &PREFIX_SHARE,
         &PREFIX_SHARE_WINDOW_MS, &PREFIX_SHARE_MIN_TOKENS,
-        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &COLD_RESIDENT_FIRST, &PROMPT_FUSE_CHAIN, &FETCH_EARLY, &FETCH_LATE_ONE,
+        &PREFIX_TURN_STEPS, &PREFIX_TURN_MIN_GAP, &PREFIX_TURN_END_GAP, &COLD_RESIDENT_FIRST, &PROMPT_FUSE_CHAIN, &FETCH_EARLY, &FETCH_LATE_ONE,
         &IDLE_OWN_OUTPUT, &IDLE_OWN_OUTPUT_MAX_ROWS, &PREFIX_OWN_OUTPUT_KV,
         &IDLE_OWN_OUTPUT_FIRST, &IDLE_OWN_OUTPUT_STEP_ROWS, &IDLE_OWN_OUTPUT_RAM_WATERMARK, &PDL, &DECODE_FUSE,
         &EXPERT_BALANCE, &EXPERT_BALANCE_BIAS, &EXPERT_BALANCE_TIMING, &DECODE_GRAPH, &RESIDENT_DISPATCH,

@@ -716,6 +716,9 @@ pub(crate) mod grid {
         pub idle_restores_turn: u64,
         pub idle_turn_rows_saved: u64,
         pub turn_clips: u64,
+        /// `WW_PREFIX_TURN_END_GAP`: the assistant-end clip gap in effect when
+        /// it differs from `turn_min_gap` (0 = the same gap, or no end clips).
+        pub turn_end_gap: u64,
     }
 
     /// `/metrics` `prefix_grid`: present whenever `WW_PREFIX_GRID` is set.
@@ -740,6 +743,7 @@ pub(crate) mod grid {
             idle_restores_turn: c(12),
             idle_turn_rows_saved: c(13),
             turn_clips: crate::model::prefix_turn::clips_run(),
+            turn_end_gap: crate::model::prefix_turn::active_end_gap(),
         })
     }
 }
@@ -799,6 +803,11 @@ pub struct PrefixCache {
     /// clips at assistant ends; a second key component after the turn one
     /// (`prefix_turn::ENDS_NAMESPACE`). Only with `turn`; set with it.
     turn_ends: bool,
+    /// `WW_PREFIX_TURN_END_GAP` (src/prefix_turn.rs): the end-clip gap when
+    /// it differs from the start gap (`prefix_turn::distinct_end_gap`); a
+    /// third key component (`prefix_turn::end_gap_namespace`). Only with
+    /// `turn_ends`; `None` leaves the keys as they were. Set with `turn`.
+    turn_end_gap: Option<usize>,
     /// `WW_PREFIX_OWN_OUTPUT_KV` (src/own_output.rs): key in the
     /// own-output-derived domain (`own_output::DERIVED_NAMESPACE`). Set only
     /// around the stores and pins of a session whose state descends from a
@@ -1072,6 +1081,7 @@ impl PrefixCache {
             file_prefix: if grid { grid::FILE_PREFIX } else { "" },
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -1157,6 +1167,12 @@ impl PrefixCache {
     /// without `set_turn(Some(_))`.
     pub(crate) fn set_turn_ends(&mut self, ends: bool) {
         self.turn_ends = ends;
+    }
+    /// `WW_PREFIX_TURN_END_GAP`: the end-clip gap when it differs from the
+    /// start gap (its own key component), else `None`. Inert without
+    /// `set_turn_ends(true)`.
+    pub(crate) fn set_turn_end_gap(&mut self, end_gap: Option<usize>) {
+        self.turn_end_gap = end_gap;
     }
     /// `WW_PREFIX_OWN_OUTPUT_KV`: key the following stores, pins and probes in
     /// the own-output-derived domain (`true`) or the exact one (`false`, the
@@ -1453,6 +1469,9 @@ impl PrefixCache {
             state.update(crate::model::prefix_turn::namespace(gap));
             if self.turn_ends {
                 state.update(crate::model::prefix_turn::ENDS_NAMESPACE);
+                if let Some(end_gap) = self.turn_end_gap {
+                    state.update(crate::model::prefix_turn::end_gap_namespace(end_gap));
+                }
             }
         }
         state
@@ -3115,6 +3134,7 @@ impl PrefixCache {
             file_prefix: "",
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -3532,6 +3552,30 @@ mod tests {
         Ok(())
     }
 
+    /// `WW_PREFIX_TURN_END_GAP`: a distinct end gap is its own key component
+    /// under end clips; `None`, or no end clips, leaves the keys unchanged.
+    #[test]
+    fn end_gap_keys_live_in_their_own_namespace() -> Result<()> {
+        let mut c = PrefixCache::ram_only_for_tests(1 << 20);
+        let tokens: Vec<u32> = (0..200).collect();
+        let key = |c: &PrefixCache| c.keys_at(&tokens, &[128], 128).unwrap()[0].1;
+        c.set_turn(Some(256));
+        let turn = key(&c);
+        c.set_turn_end_gap(Some(1024));
+        assert_eq!(key(&c), turn, "inert without end clips");
+        c.set_turn_end_gap(None);
+        c.set_turn_ends(true);
+        let ends = key(&c);
+        c.set_turn_end_gap(Some(1024));
+        let end_gap = key(&c);
+        assert!(end_gap != ends && end_gap != turn);
+        c.set_turn_end_gap(Some(2048));
+        assert_ne!(key(&c), end_gap, "the value is in the key");
+        c.set_turn_end_gap(None);
+        assert_eq!(key(&c), ends, "None: the one-gap keys");
+        Ok(())
+    }
+
     /// `WW_PREFIX_OWN_OUTPUT_KV`: an own-output snapshot (a delta over a
     /// parent prefill snapshot) restores to the full state at `n` for a
     /// longer prompt with the same first `n` tokens; an exact restore that
@@ -3661,6 +3705,7 @@ mod tests {
             file_prefix: prefix,
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -3729,6 +3774,7 @@ mod tests {
             file_prefix: "",
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -3836,6 +3882,7 @@ mod tests {
             file_prefix: "",
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -3937,6 +3984,7 @@ mod tests {
             file_prefix: "",
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),
@@ -4040,6 +4088,7 @@ mod tests {
             file_prefix: "",
             turn: None,
             turn_ends: false,
+            turn_end_gap: None,
             derived: false,
             own: VecDeque::new(),
             tags: HashMap::new(),

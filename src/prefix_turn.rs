@@ -61,6 +61,24 @@ pub(crate) fn parse_on(v: Option<&str>) -> Result<bool> {
     }
 }
 
+/// `WW_PREFIX_TURN_END_GAP`: `None` (unset or empty) = the end clips use the
+/// start gap (`WW_PREFIX_TURN_MIN_GAP`), as before the flag existed; else
+/// the least rows from the previous step end to an assistant-end clip.
+pub(crate) fn parse_end_gap(v: Option<&str>) -> Result<Option<usize>> {
+    match v.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) => {
+            ensure!(!v.starts_with('+'), "WW_PREFIX_TURN_END_GAP must be an integer, got {v:?}");
+            let n: usize = v.parse().with_context(|| format!("WW_PREFIX_TURN_END_GAP must be an integer, got {v:?}"))?;
+            ensure!(
+                (MIN_GAP_MIN..=MIN_GAP_MAX).contains(&n),
+                "WW_PREFIX_TURN_END_GAP must be between {MIN_GAP_MIN} and {MIN_GAP_MAX}, got {n}"
+            );
+            Ok(Some(n))
+        }
+    }
+}
+
 pub(crate) fn parse_gap(v: Option<&str>) -> Result<usize> {
     match v.map(str::trim).filter(|v| !v.is_empty()) {
         None => Ok(MIN_GAP_DEFAULT),
@@ -86,15 +104,24 @@ pub(crate) fn valid_gap(v: &str) -> bool {
 pub(crate) fn encode_gap(v: Option<&str>) -> u64 {
     parse_gap(v).unwrap_or(MIN_GAP_DEFAULT) as u64
 }
+/// `WW_PREFIX_TURN_END_GAP`: empty (follow the start gap) or a gap.
+pub(crate) fn valid_end_gap(v: &str) -> bool {
+    parse_end_gap(Some(v)).is_ok()
+}
+/// Cell code: 0 = follow the start gap, else the gap.
+pub(crate) fn encode_end_gap(v: Option<&str>) -> u64 {
+    parse_end_gap(v).ok().flatten().unwrap_or(0) as u64
+}
 
 /// The boot values (environment), parsed once.
-fn boot() -> (bool, usize) {
-    static BOOT: OnceLock<(bool, usize)> = OnceLock::new();
+fn boot() -> (bool, usize, Option<usize>) {
+    static BOOT: OnceLock<(bool, usize, Option<usize>)> = OnceLock::new();
     *BOOT.get_or_init(|| {
         let var = |name| crate::env::var(name).ok();
         (
             parse_on(var("WW_PREFIX_TURN_STEPS").as_deref()).unwrap_or(false),
             parse_gap(var("WW_PREFIX_TURN_MIN_GAP").as_deref()).unwrap_or(MIN_GAP_DEFAULT),
+            parse_end_gap(var("WW_PREFIX_TURN_END_GAP").as_deref()).unwrap_or(None),
         )
     })
 }
@@ -104,16 +131,45 @@ pub(crate) fn validate_env() -> Result<()> {
     let var = |name| crate::env::var(name).ok();
     parse_on(var("WW_PREFIX_TURN_STEPS").as_deref())?;
     parse_gap(var("WW_PREFIX_TURN_MIN_GAP").as_deref())?;
+    parse_end_gap(var("WW_PREFIX_TURN_END_GAP").as_deref())?;
     Ok(())
 }
 
 /// The requested setting now: `None` = off, else the minimum gap. A runtime
 /// change (`/admin/flags`) wins over the environment.
 pub(crate) fn requested() -> Option<usize> {
-    let (on, gap) = boot();
+    let (on, gap, _) = boot();
     let on = crate::runtime_flags::PREFIX_TURN_STEPS.flag().unwrap_or(on);
     let gap = crate::runtime_flags::PREFIX_TURN_MIN_GAP.get().map_or(gap, |v| v as usize);
     on.then_some(gap)
+}
+
+/// `WW_PREFIX_TURN_END_GAP` now: `None` = the end clips use the start gap.
+/// A runtime change (`/admin/flags`; cell 0 = follow) wins over the
+/// environment.
+pub(crate) fn requested_end_gap() -> Option<usize> {
+    let (_, _, end) = boot();
+    match crate::runtime_flags::PREFIX_TURN_END_GAP.get() {
+        Some(0) => None,
+        Some(v) => Some(v as usize),
+        None => end,
+    }
+}
+
+/// The end gap a schedule runs with: `requested` (the end-gap setting) when
+/// it differs from the start gap `min_gap`, else `None` (one gap, the keys
+/// and clips of the pre-flag schedule).
+pub(crate) fn distinct_end_gap(min_gap: usize, requested: Option<usize>) -> Option<usize> {
+    requested.filter(|&end| end != min_gap)
+}
+
+/// The snapshot-key component of an end gap that differs from the start gap
+/// (`distinct_end_gap`), appended after `ENDS_NAMESPACE`. Absent otherwise,
+/// so the keys of a one-gap schedule are unchanged.
+pub(crate) fn end_gap_namespace(end_gap: usize) -> Vec<u8> {
+    let mut out = b", end gap ".to_vec();
+    out.extend_from_slice(&(end_gap as u64).to_le_bytes());
+    out
 }
 
 /// The snapshot-key component of a turn-step schedule with gap `min_gap`
@@ -151,6 +207,24 @@ pub(crate) fn clips(ids: &[u32], chunk: usize, min_gap: usize, assistant: u32) -
 /// so the selection stays prefix-stable (each candidate depends only on the
 /// tokens before it). `end = None`: exactly `clips`.
 pub(crate) fn clips_with(ids: &[u32], chunk: usize, min_gap: usize, assistant: u32, end: Option<u32>) -> Vec<usize> {
+    clips_gaps(ids, chunk, min_gap, min_gap, assistant, end)
+}
+
+/// `clips_with` with its own gap for assistant-end candidates
+/// (`WW_PREFIX_TURN_END_GAP`): an assistant start is a clip at least
+/// `start_gap` above the previous clip (or `last_compute`), an assistant end
+/// at least `end_gap` above it. The greedy rule still runs over the one
+/// ascending candidate list, and each decision depends only on the tokens
+/// before the candidate and the clips selected before it, so the selection
+/// stays prefix-stable. `end_gap == start_gap`: exactly `clips_with`.
+pub(crate) fn clips_gaps(
+    ids: &[u32],
+    chunk: usize,
+    start_gap: usize,
+    end_gap: usize,
+    assistant: u32,
+    end: Option<u32>,
+) -> Vec<usize> {
     let len = ids.len();
     if len == 0 || chunk == 0 {
         return Vec::new();
@@ -168,7 +242,8 @@ pub(crate) fn clips_with(ids: &[u32], chunk: usize, min_gap: usize, assistant: u
         if at >= last_prefix {
             break;
         }
-        if at > last_compute && at >= previous + min_gap {
+        let gap = if id == assistant { start_gap } else { end_gap };
+        if at > last_compute && at >= previous + gap {
             out.push(at);
             previous = at;
         }
@@ -180,12 +255,21 @@ pub(crate) fn clips_with(ids: &[u32], chunk: usize, min_gap: usize, assistant: u
 /// effect (0 = off) and the clip steps cold prefill ran.
 static ACTIVE_GAP: AtomicU64 = AtomicU64::new(0);
 static CLIPS: AtomicU64 = AtomicU64::new(0);
+static ACTIVE_END_GAP: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn publish(gap: Option<usize>) {
     ACTIVE_GAP.store(gap.unwrap_or(0) as u64, Relaxed);
 }
 pub(crate) fn active_gap() -> u64 {
     ACTIVE_GAP.load(Relaxed)
+}
+/// `/metrics` `prefix_grid.turn_end_gap`: the distinct end gap in effect
+/// (0 = none).
+pub(crate) fn publish_end_gap(end_gap: Option<usize>) {
+    ACTIVE_END_GAP.store(end_gap.unwrap_or(0) as u64, Relaxed);
+}
+pub(crate) fn active_end_gap() -> u64 {
+    ACTIVE_END_GAP.load(Relaxed)
 }
 /// A prompt admitted with `n` clips above its restore point (the clip steps
 /// it will run).
@@ -281,6 +365,106 @@ mod tests {
                 assert_eq!(short, expect, "gap {gap} cut {cut}");
             }
         }
+    }
+
+    #[test]
+    fn parse_end_gap_values() {
+        assert_eq!(parse_end_gap(None).unwrap(), None);
+        assert_eq!(parse_end_gap(Some("")).unwrap(), None);
+        assert_eq!(parse_end_gap(Some(" ")).unwrap(), None);
+        assert_eq!(parse_end_gap(Some("1024")).unwrap(), Some(1024));
+        assert_eq!(parse_end_gap(Some("128")).unwrap(), Some(128));
+        for bad in ["127", "16385", "0", "-1", "+512", "1k"] {
+            assert!(parse_end_gap(Some(bad)).is_err(), "{bad}");
+            assert!(!valid_end_gap(bad), "{bad}");
+        }
+        assert!(valid_end_gap("") && valid_end_gap("4096"));
+        assert_eq!(encode_end_gap(None), 0);
+        assert_eq!(encode_end_gap(Some("")), 0);
+        assert_eq!(encode_end_gap(Some("2048")), 2048);
+        assert_eq!(distinct_end_gap(256, Some(1024)), Some(1024));
+        assert_eq!(distinct_end_gap(1024, Some(1024)), None, "equal gaps: the one-gap schedule");
+        assert_eq!(distinct_end_gap(1024, None), None);
+        assert_ne!(end_gap_namespace(1024), end_gap_namespace(2048));
+    }
+
+    const E: u32 = 9;
+
+    /// A prompt with assistant starts at `starts` and assistant ends (the
+    /// token after the end-of-sentence token) at `ends`.
+    fn prompt_ends(len: usize, starts: &[usize], ends: &[usize]) -> Vec<u32> {
+        let mut ids = prompt(len, starts);
+        for &e in ends {
+            ids[e - 1] = E;
+        }
+        ids
+    }
+
+    /// `clips_gaps` with equal gaps is `clips_with`; with a larger end gap a
+    /// short assistant message's end is no clip while every start is.
+    #[test]
+    fn end_gap_selects_starts_and_long_ends() {
+        let chunk = 12288;
+        // Tool loop in the last chunk: starts every 600 rows, ends 300 rows after each start.
+        let starts: Vec<usize> = (0..10).map(|i| 37_000 + 600 * i).collect();
+        let ends: Vec<usize> = starts.iter().map(|s| s + 300).collect();
+        let ids = prompt_ends(44_000, &starts, &ends);
+        for gap in [128, 256, 512, 1024] {
+            assert_eq!(clips_gaps(&ids, chunk, gap, gap, A, Some(E)), clips_with(&ids, chunk, gap, A, Some(E)));
+        }
+        let mixed = clips_gaps(&ids, chunk, 256, 1024, A, Some(E));
+        let start_blocks: Vec<usize> = starts.iter().map(|s| s / 64 * 64).collect();
+        assert!(mixed.iter().all(|c| start_blocks.contains(c)), "no short end is a clip: {mixed:?}");
+        // The one-gap rule at 256 clips ends as well (one more step per tool call).
+        let one = clips_with(&ids, chunk, 256, A, Some(E));
+        assert!(one.len() > mixed.len(), "{one:?} vs {mixed:?}");
+        // A long output (>= the end gap above the previous clip) still gets its end clip.
+        let long = prompt_ends(44_000, &[37_200, 39_500], &[38_600]);
+        assert_eq!(clips_gaps(&long, chunk, 256, 1024, A, Some(E)), [37_184, 38_592, 39_488]);
+    }
+
+    /// Prefix stability with two gaps: the clips of a longer prompt below any
+    /// position X are those of every prompt that shares its first X tokens
+    /// (X below its own `last_prefix`, same `last_compute`).
+    #[test]
+    fn clips_gaps_are_prefix_stable() {
+        let chunk = 12288;
+        let starts = [37_100, 37_300, 37_420, 38_500, 39_000, 40_000, 41_234, 41_500, 43_000, 47_000];
+        let ends = [37_250, 37_400, 38_300, 38_900, 39_900, 41_100, 41_480, 42_900, 46_000];
+        let long = prompt_ends(48_000, &starts, &ends);
+        for (gs, ge) in [(128, 1024), (256, 1024), (512, 2048), (1024, 128)] {
+            let full = clips_gaps(&long, chunk, gs, ge, A, Some(E));
+            for cut in (36_865..48_000).step_by(97) {
+                let short = clips_gaps(&long[..cut], chunk, gs, ge, A, Some(E));
+                let last_prefix = (cut - 1) / 64 * 64;
+                let expect: Vec<usize> = full.iter().copied().filter(|&c| c < last_prefix).collect();
+                assert_eq!(short, expect, "gaps {gs}/{ge} cut {cut}");
+            }
+        }
+    }
+
+    /// The chain with a small start gap: in a run of short tool calls, each
+    /// request's `last_prefix` is a clip of the next prompt (the next
+    /// request restores it), where the default gap restores an older one.
+    #[test]
+    fn small_start_gap_keeps_every_previous_last_prefix() {
+        let chunk = 12288;
+        let mut ids: Vec<u32> = (0..40_000u32).map(|i| 1000 + i % 5000).collect();
+        ids[39_999] = A;
+        let mut lps = Vec::new();
+        for _ in 0..6 {
+            lps.push((ids.len() - 1) / 64 * 64);
+            // Output (~180 tokens), its end, a ~120-token tool result, then the next generation prompt.
+            ids.extend((0..180).map(|i| 2000 + i));
+            ids.push(E);
+            ids.extend((0..120).map(|i| 3000 + i));
+            ids.push(A);
+            ids.push(11);
+            let small = clips_gaps(&ids, chunk, 256, 1024, A, Some(E));
+            assert!(small.contains(lps.last().unwrap()), "{small:?} misses {lps:?}");
+        }
+        let default = clips_with(&ids, chunk, 1024, A, Some(E));
+        assert!(lps.iter().filter(|lp| default.contains(lp)).count() < lps.len(), "{default:?}");
     }
 
     /// The chain the design relies on: P_k's `last_prefix` (its own last
