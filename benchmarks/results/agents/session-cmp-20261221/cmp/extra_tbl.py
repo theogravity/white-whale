@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Session cmp-20261220 extra rows (from runs.jsonl, final_tbl.py's output): cold prefill rates per run (prompt tokens /
+"""Session cmp-20261221: cmp-20261220's extra_tbl.py, bold = the leader against V1 only (higher rate, lower time; none
+when |Δ against V1| < 2 %). Session cmp-20261220 extra rows (from runs.jsonl, final_tbl.py's output): cold prefill rates per run (prompt tokens /
 TTFT, mean of seed sets a and b; old cmp-1214 rows used the same definition), and for every prefill-dominated row the
 Delta against vLLM run V1 alone (V2 ran with the Engram tables 40-43 % resident against V1's 71-73 %).
 Delta % = (White Whale mean - vLLM value) / vLLM value. Usage: python3 -I extra_tbl.py <dir>"""
@@ -26,5 +27,8 @@ for name, f, fmt in rows:
     except Exception as e:
         print(f"| {name} | n/a ({e}) |"); continue
     nm, vm = mean(n), mean(v)
-    print(f"| {name} | {' / '.join(fmt.format(x) for x in n)} | **{fmt.format(nm)}** | {' / '.join(fmt.format(x) for x in v)} | "
-          f"**{fmt.format(vm)}** | {100 * (nm - vm) / vm:+.1f} % | {100 * (nm - v[0]) / v[0]:+.1f} % |")
+    d1 = 100 * (nm - v[0]) / v[0]; rate = "tok/s" in name
+    lead = None if abs(d1) < 2 else ("ww" if (d1 > 0) == rate else "v")
+    fn = f"**{fmt.format(nm)}**" if lead == "ww" else fmt.format(nm); f1 = f"**{fmt.format(v[0])}**" if lead == "v" else fmt.format(v[0])
+    print(f"| {name} | {' / '.join(fmt.format(x) for x in n)} | {fn} | {f1} / {fmt.format(v[1])} | "
+          f"{fmt.format(vm)} | {100 * (nm - vm) / vm:+.1f} % | {d1:+.1f} % |")

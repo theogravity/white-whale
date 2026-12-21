@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Session V two-run table (2026-12-14: two runs per engine by the user's decision, N1 N2 / V1 V2).
+"""Session cmp-20261221 (2026-12-21): session V's two_run_tbl.py with the doc guidelines' bold rule: only the leading
+engine's mean is bold (higher rate, lower time), nothing when |Δ| < 2 % (BENCHMARKS.md noise). Session V two-run table (2026-12-14: two runs per engine by the user's decision, N1 N2 / V1 V2).
 Reads runs.jsonl (final_tbl.py) and app_runs.jsonl (app_tbl.py) and prints, per fixture: White Whale run 1 / run 2 and
 mean, vLLM run 1 / run 2 and mean, and Delta % = (White Whale mean - vLLM mean) / vLLM mean. For time rows a negative
 Delta means White Whale is faster; for rate rows a positive Delta means White Whale is faster.
@@ -111,4 +112,6 @@ for name, g, kind, nd in ROWS:
         print(f"| {name} | {' / '.join(f(x, nd) for x in a)} | - | {' / '.join(f(x, nd) for x in b)} | - | - |"); continue
     ma, mb = mean(a), mean(b)
     dlt = (ma - mb) / mb * 100 if mb else 0.0
-    print(f"| {name} | {f(a[0], nd)} / {f(a[1], nd)} | **{f(ma, nd)}** | {f(b[0], nd)} / {f(b[1], nd)} | **{f(mb, nd)}** | {dlt:+.1f} % |")
+    lead = None if abs(dlt) < 2 else ("ww" if (dlt > 0) == (kind == "r") else "v")
+    fa = f"**{f(ma, nd)}**" if lead == "ww" else f(ma, nd); fb = f"**{f(mb, nd)}**" if lead == "v" else f(mb, nd)
+    print(f"| {name} | {f(a[0], nd)} / {f(a[1], nd)} | {fa} | {f(b[0], nd)} / {f(b[1], nd)} | {fb} | {dlt:+.1f} % |")
