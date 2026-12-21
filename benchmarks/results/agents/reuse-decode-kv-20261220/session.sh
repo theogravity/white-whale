@@ -9,6 +9,10 @@
 #           ON: needles --own-turn, GSM8K + HumanEval, harness needles 400k / 100k; OFF: needles --own-turn, GSM8K +
 #           HumanEval.
 #   Q3      quality boot: chained GSM8K again with exemplars from item 1200, ON then OFF.
+#   R       real clients: held boot, production's schedule + the flag (and WW_DEFAULT_MAX_TOKENS=65536), Claude Code and
+#           omp through LiteLLM on one multi-turn tool task each (clients.sh), /metrics per client.
+#   Q4      chained GSM8K, more pairs (Q4_WINDOWS, default 1400 1600; GSM8K has 1,319 items, so 1400 and 1600 both
+#           mean no exemplars: run 4 used them, run 5 used 1100), ON then OFF.
 #   Q<arm>  held cold boot (fresh private tier, harness pins incl. WW_PREFIX_OWN_OUTPUT_KV=0, WW_STEP_TIMING=1);
 #           identity: plan1 greedy (pins; reference 621a01bf3ed2); flip to the arm: C = production's schedule
 #           (WW_PREFIX_TURN_STEPS=1 WW_IDLE_OWN_OUTPUT=1), X = C + WW_PREFIX_OWN_OUTPUT_KV=1; then, timed: planning C3
@@ -97,7 +101,7 @@ probe() {   # probe LABEL CMD...: one untimed quality probe, its engine log and 
 hold_boot() {   # hold_boot ARM: one held cold boot (fresh private tier), harness pins, step timing
     WD=$OUT/W-$1-$(date +%Y%m%dT%H%M%S)
     log "boot $1 (held cold boot, fresh tier)"
-    ( NO_RESTORE=1 HOLD=1 HOLD_MEASURE=0 PRIME=none WW_BENCH_OUT=$WD BOOT_ENV="WW_STEP_TIMING=1" \
+    ( NO_RESTORE=1 HOLD=1 HOLD_MEASURE=0 PRIME=none WW_BENCH_OUT=$WD BOOT_ENV="WW_STEP_TIMING=1${HB_ENV:+ $HB_ENV}" \
         env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" > "$WD.log" 2>&1 ) &
     WB=$!
     while [ ! -e "$WD/HOLDING" ]; do
@@ -180,6 +184,32 @@ for step in "$@"; do
             snap "q3$s"
         done
         tier Q3
+        release_hold
+        continue ;;
+    R)
+        # Real clients (coordinator check 1, 2026-12-21): production's settings + the flag, on the production port
+        # (LiteLLM's api_base); Claude Code and omp each run one multi-turn tool task (clients.sh).
+        HB_ENV="WW_DEFAULT_MAX_TOKENS=65536" hold_boot R
+        flip "armR:$X"
+        snap "R-before"
+        env -u SHELLOPTS bash "$D/clients.sh" "$OUT" "$BASE" >> "$OUT/session.log" 2>&1
+        snap "R-after"
+        fault R "$(date -u -d '-40 min' +%Y-%m-%dT%H:%M:%SZ)"
+        tier R
+        release_hold
+        continue ;;
+    Q4)
+        # Two more chained-GSM8K pairs (coordinator check 2): exemplars from items 1,400 and 1,600, ON then OFF
+        hold_boot Q4
+        for w in ${Q4_WINDOWS:-1400 1600}; do
+            for s in ON OFF; do
+                flip "q$s:WW_PREFIX_OWN_OUTPUT_KV=$([ $s = ON ] && echo 1 || echo 0)"
+                probe "chain$w-$s" python3 -I "$REPO/benchmarks/harness/quality_multiturn.py" --base "$BASE" \
+                    --out "$OUT/chain$w-$s.jsonl" --chain 4 --n 200 --exemplars 8 --exemplar-start "$w" --conc 4
+            done
+        done
+        snap "q4"
+        tier Q4
         release_hold
         continue ;;
     QC*) set_=$C ;;

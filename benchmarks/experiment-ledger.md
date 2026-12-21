@@ -14,15 +14,10 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
-<<<<<<< HEAD
-- **`wq_b` BF16 epilogue: promoted 2026-12-20 as `white-whale:522d84e` ([session prompt-small-levers §9–§10](reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)).** Promoted on the user's decision. Watch item: the decode-phase VRAM floor (one F5 boot 1,242 MiB against the control's 1,550 on GPU 2 with the 2 s sampler; four 250 ms boots: no consistent drop, one F5 boot's GPU 1 C6 floor 1,440 MiB, 6 MiB above 1.4 GiB); re-check it in the next decode session. Also open: the 60k fixture's first timed prompt (seed 602041) is bimodal across boots (3.79 or 4.07–4.21 s), which blurs every 60k bracket; the prime's coding pass dips below 1.4 GiB free on GPU 2 with and without the flag. The Engram early issue (`WW_ENGRAM_EARLY`, merged, off) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
-- **Turn rows: a smaller start gap for turn clips: shown, not merged (added 2026-12-20, [note](../docs/notes/turn-rows-2026-12-20.md), [session turn-rows](reports/turn-rows-20261220.md)).** Planning C3 requests compute 2.1–3.8k prompt rows against vLLM's 0.92–0.97k: the previous response re-sent by the client (55–60 % of later requests' rows; decode KV is not cold-exact, so nothing restores it), grid crossings (20–25 %; exact only with clips in every chunk), turn clips the 1,024-row gap rejects (7–16 %). `WW_PREFIX_TURN_MIN_GAP=256` + `WW_PREFIX_TURN_END_GAP=1024` (new, branch `experiment/turn-rows`, image `white-whale:20e42c1`): rows per later request p50 −53 / −56 %, same-chunk follow-up TTFT −20 / −21 %, restored = cold 3 / 3; aggregate and per-client inside the text noise. Before a promotion: the cold multi-turn cost (up to 47 clip steps per cold prompt at 256, 11 at 1,024): six-client cold prime with turn steps on and a cold long tool loop, 256 against 512 and 1,024.
-=======
 - **~400k decode 3 % below the 12-16 matrix: closed 2026-12-21, the host ([session decode-400k-bisect](reports/decode-400k-bisect-20261220.md), [clean re-run](reports/decode-400k-bisect-20261220.md#addendum-2026-12-21-0052--0112-pst-the-decode-check-on-a-clean-host)).** With a USB disk write running (26–35 GiB dirty, IO pressure ~25 %), `413f851` and `522d84e` both gave ~411 tok/s at ~400k C1; after it ended, two `522d84e` boots match the 12-16 matrix in every cell (−0.5 to +0.8 %, ~400k C1 423.5 against 423.7). Rule: record nr_dirty and IO pressure before a decode boot and do not measure beside a bulk writer.
 - **`wq_b` BF16 epilogue: promoted 2026-12-20 as `white-whale:522d84e` ([session prompt-small-levers §9–§10](reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)).** Promoted on the user's decision. Watch item: the decode-phase VRAM floor (one F5 boot 1,242 MiB against the control's 1,550 on GPU 2 with the 2 s sampler; four 250 ms boots: no consistent drop, one F5 boot's GPU 1 C6 floor 1,440 MiB, 6 MiB above 1.4 GiB); re-check it in the next decode session. Re-checked 2026-12-20 ([session decode-check](reports/decode-check-20261220.md#decode-phase-vram-floor)): decode floors 988–1,438 MiB flags on, 1,278–1,430 flags off; every boot below 1.4 GiB at C5–C6; still open (one run). Also open: the 60k fixture's first timed prompt (seed 602041) is bimodal across boots (3.79 or 4.07–4.21 s), which blurs every 60k bracket; the prime's coding pass dips below 1.4 GiB free on GPU 2 with and without the flag. The Engram early issue (`WW_ENGRAM_EARLY`, merged, off) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
 - **Decode-KV reuse (`WW_PREFIX_OWN_OUTPUT_KV=1`): promotion candidate, not merged, the user decides (added 2026-12-20, [note](../docs/notes/reuse-decode-kv-2026-12-20.md), [session reuse-decode-kv](reports/reuse-decode-kv-20261220.md)).** Branch `experiment/reuse-decode-kv` (own-output option (a) + the review-H1 fix, image `white-whale:c346924`): planning C3 T = 1 aggregate +15.8 / +10.3 % over the controls' mean, later requests 211 / 217 rows instead of 1,665–2,902, quality equal (chained GSM8K 392 vs 394 of 400, flips 3:1 on 4; everything else equal or bit-identical). A new output class. Before a promotion: real clients' re-send (Claude Code, omp; review G-b1); optional own-vs-derived same-block fix (≤ 63 rows).
 - **Turn rows: a smaller start gap for turn clips: not promoted (added 2026-12-20, [note](../docs/notes/turn-rows-2026-12-20.md), [session turn-rows](reports/turn-rows-20261220.md)).** Planning C3 requests compute 2.1–3.8k prompt rows against vLLM's 0.92–0.97k: the previous response re-sent by the client (55–60 % of later requests' rows; decode KV is not cold-exact), grid crossings (20–25 %; exact only with clips in every chunk), turn clips the 1,024-row gap rejects (7–16 %). `WW_PREFIX_TURN_MIN_GAP=256` + `WW_PREFIX_TURN_END_GAP=1024` (branch `experiment/turn-rows`, image `white-whale:20e42c1`): rows per later request p50 −53 / −56 %, same-chunk follow-up TTFT −20 / −21 %, restored = cold 3 / 3; aggregate inside the noise. Cold guards: prime and 25.6k edits flat and identical, but a cold ~97k multi-turn prompt +13.2 % (12 clip steps against 6): not promoted. Reopen: start gap 512 (half the extra cold clips), or cheaper cold clip steps.
->>>>>>> origin/main
 - **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
 - **Deferred store-point decoder passes: promoted 2026-12-20 as `white-whale:5f06f3b` ([session request-fixed-cost §8–§9](reports/request-fixed-cost-20261220.md#8-addendum-2026-12-20-1155--1235-pst-is-it-only-moving-work-past-the-first-token)); left: the six-client prime and C6 guards (the lever never applies with two prompts; expected flat, not run) and the 60k remainder below.** Original item: `WW_DEFER_CHECKPOINT_DECODER=1` (branch `experiment/request-fixed-cost`, image `white-whale:9cf33cb`): cold TTFT 60k −4.5 %, 196k −2.0 to −2.2 % against both controls, identical outputs and snapshots, decode guard flat. Before a promotion: merge, an image of the merged head, a six-client cold prime and C6 guard (the lever never applies with two prompts, so expected flat), and a whole-response time check (the second token waits ~0.1–0.3 s for the passes). Left after it at 60k: the last step's decoder pass and the tail (~100–140 ms, both feed the first token) and the first-of-size store-slot growth (up to 50 / 155 ms on the first 60k / 196k prompt after a boot; pre-sizing the pinned slots is the lever).
 - **Six-client cold prefill regression: closed 2026-12-20 ([session prime-regression](reports/prime-regression-20261220.md)).** Cause: `WW_PROMPT_SYNC_DIET` + `WW_PROMPT_FUSE_CHAIN` together; diet chunks freed the pooled transients at every expert upload. Fixed in `white-whale:2b0892a` (production): prime 224–227 → 160.2 s, essays' cold prime 226.7 → 159.4 s, decode and plan1 flat, hashes identical. Left: a six-client cold gate for future prompt-path levers; why production's first prime under the harness settings did not fall into the storm (160.7 s) while it did with production's own flags.
@@ -2519,14 +2514,70 @@ Xid 0 → 0; production restored and healthy.
 
 [Report](reports/turn-rows-20261220.md) · [Raw](https://github.com/theogravity/white-whale/tree/experiment/turn-rows/benchmarks/results/agents/turn-rows-20261220/) · [Plan](harness/plans/turn-rows.md) · [Note](../docs/notes/turn-rows-2026-12-20.md)
 
-<<<<<<< HEAD
-=======
+**Session decode-check: decode C1–C6 at ~25k and ~400k on `white-whale:522d84e` (2026-12-20 19:49 – 20:41 PST).**
+Matrix fixture, two fresh boots N1 / N2 with production's settings (flags and F5 on), one attribution boot O1 with the
+seven flags off; baseline the 2026-12-16 decode matrix (`413f851`); 225 W, stock clocks, Xid 0 → 0; every row hash
+equal across N1, N2, O1 and 12-16. ~25k: −1.5 to +0.6 % (C1 / C2 −1.5 / −1.1 %, also with the flags off). ~400k:
+−3.0 to −5.8 % flags on, −1.8 to −3.0 % flags off; C1 −3.0 % in both (spread 0.2 %): an older change or the host, not
+the new flags; N2 alone was 2.8–8.4 % below N1 at 400k C3–C6 and N1 equals O1 there. Decode-phase free-VRAM floor
+(250 ms): flags on 988 MiB (GPU 2, N2 400k C6) and 1,158–1,438 otherwise, flags off 1,278; every boot dips below
+1.4 GiB at C5–C6. Production unchanged (`522d84e`), restored after each part.
+
+[Report](reports/decode-check-20261220.md) · [Raw](results/agents/decode-check-20261220/) · [Plan](harness/plans/decode-check-20261220.md)
+
+**Session decode-400k-bisect: where ~400k decode lost ~3 % (2026-12-20 20:58 – 21:51 PST).**
+The check's fixture and driver, one fresh boot per run, the seven prompt-path flags off; 225 W, stock clocks (busy SM
+median 2,730–2,745 MHz), Xid 0 → 0, every row hash equal to the check's N1.
+
+| Run | Image | ~400k C1 tok/s | Engram resident, lowest (GiB) | Major faults/s, C1–C6 |
+|---|---|---:|---:|---:|
+| 12-16 matrix | `413f851` | 423.7 | 100 % at the end of the call | not recorded |
+| A | `413f851` | 411.5 | 99.5 | 77 |
+| Q (12-16 context order) | `413f851` | 410.5 | 95.7 | 52 |
+| R (Engram re-read after the prime) | `413f851` | 407.1 | 63.8 | 308 |
+| P | `522d84e` | 384.0 | 40.0 | 1,871 |
+
+- Verdict: the host, not the engine and not the context order; the image bisect stops at its first step (`cca4636`,
+  `c39f589` not booted).
+- Same as 12-16: kernel, driver, BIOS, power profile, CPU and GPU caps. New: a 4 TB USB disk written since 2026-12-19
+  (26–35 GiB dirty, IO pressure 18–29 %, kswapd ~130 MB/s), uptime 2.4 days, 8 GiB swap.
+- The slow outliers are Engram page-cache collapses: P, and the check's N2 (61.6 % resident at the end of its ~400k
+  call, N1 99.1 %). N2's expert cache equals N1's (misses 26,918 / 26,888, capacity 12,902 both).
+- A and Q hold the Engram cache and still lose ~3 %: that steady part is not separated.
+- Production unchanged (`522d84e`), restored after each of the three sessions.
+
+[Report](reports/decode-400k-bisect-20261220.md) · [Raw](results/agents/decode-400k-bisect-20261220/) · [Plan](harness/plans/decode-400k-bisect-20261220.md)
+
+**Session reuse-decode-kv: reusing the KV decode wrote for the engine's previous answer (2026-12-20 22:27 – 2026-12-21 01:19 PST).**
+Branch `experiment/reuse-decode-kv` from `main` `ef085b4e`; image `white-whale:c346924`; CPU cap 225 W, stock GPU
+clocks; Xid 0 → 0; production restored and healthy.
+
+- **Code:** the existing own-output option (a) (`WW_PREFIX_OWN_OUTPUT_KV`, runtime, default off) with review H1 fixed
+  (a prompt that misses every own-output image restores the furthest derived-domain point above its exact restore),
+  derived stores only above the first decode-written row, L2 fixed, counters `kv_reused_decode_rows`,
+  `kv_derived_restores`; harness identity pin `WW_PREFIX_OWN_OUTPUT_KV=0`. No new flag name.
+- **Bracket** (planning C3 T = 1, one cold boot per arm, production's schedule; X = + the flag):
+
+  | X against the C mean | Seed 1000 | Seed 20261210 |
+  |---|---:|---:|
+  | Aggregate tok/s | +15.8 % | +10.3 % |
+  | Per-client tok/s | −3.4 % | +9.9 % |
+  | Others prefilling | 5.7 → 2.1 % | 4.8 → 1.9 % |
+  | TTFT of later requests (mean) | −56 % | −64 % |
+
+- **Guards flat:** closed loop (wall 208.6 against 212.6 / 207.1 s), C1 planning decode (180.8 against 181.3 / 185.4),
+  25.6k edits (798.5 against 812.8 / 829.9, one wave, hashes equal), VRAM floor.
+- **Identity:** plan1 `621a01bf3ed2` on every boot; GPU test `cuda_e2e_reuse_decode_kv` passes; 364 probe items and the
+  400k needles bit-identical with the flag on.
+- **Quality:** chained GSM8K 392 against 394 of 400 (two samples, flips 3:1 on 4), own_recall 80 / 80 both, own-turn
+  needles 3 / 5 both, app transcripts equal (0 bad tool arguments, 15 / 20 `.py` files parse).
+- **Verdict:** promotion candidate (a new output class); not merged, not rolled.
+
 [Report](reports/reuse-decode-kv-20261220.md) · [Raw](results/agents/reuse-decode-kv-20261220/) · [Plan](harness/plans/reuse-decode-kv.md) · [Note](../docs/notes/reuse-decode-kv-2026-12-20.md)
 
 **Session decode-clean: the decode check on a clean host (2026-12-21 00:52 – 01:12 PST).** Two fresh boots of `522d84e` with production's settings, the check's fixture; before each boot nr_dirty 284 / 446 pages, IO pressure 0.00 %, Engram cache full; Xid 0 → 0; hashes equal to 12-16. Every cell −0.5 to +0.8 % of the 12-16 matrix (~400k C1 423.3 / 423.8 against 423.7; ~400k C6 686.8 against 681.6): no engine regression, the check's ~3 % was the USB write. Decode VRAM floor 1,046–1,358 MiB (watch item stays open). Production unchanged (`522d84e`), restored at 01:12.
 
 [Report addendum](reports/decode-400k-bisect-20261220.md#addendum-2026-12-21-0052--0112-pst-the-decode-check-on-a-clean-host) · [Raw](results/agents/decode-clean-20261220/) · [Plan](harness/plans/decode-clean-20261220.md)
->>>>>>> origin/main
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 
