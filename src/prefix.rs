@@ -772,8 +772,9 @@ pub(crate) struct OwnRestore {
     pub window: Vec<u8>,
     /// The parent snapshot the delta was spliced onto.
     pub parent: Option<(usize, Key)>,
-    /// `own_output::Entry::first_decode`.
+    /// `own_output::Entry::first_decode` and `decode_from`.
     pub first_decode: usize,
+    pub decode_from: usize,
 }
 
 pub struct PrefixCache {
@@ -2599,7 +2600,7 @@ impl PrefixCache {
         n: usize,
         span: usize,
         parent: Option<(usize, Key)>,
-        first_decode: usize,
+        (first_decode, decode_from): (usize, usize),
         image: Vec<u8>,
     ) -> Result<bool> {
         if self.ram_limit == 0 || image.len() > self.ram_limit {
@@ -2618,7 +2619,7 @@ impl PrefixCache {
             return Ok(false);
         }
         let tail = crate::model::own_output::fingerprint(tokens, n);
-        self.own.push_back(crate::model::own_output::Entry { key, n, span, tail, parent, first_decode });
+        self.own.push_back(crate::model::own_output::Entry { key, n, span, tail, parent, first_decode, decode_from });
         while self.own.len() > crate::model::own_output::ENTRIES {
             self.own.pop_front();
         }
@@ -2679,7 +2680,14 @@ impl PrefixCache {
             };
             let full = AttentionState::splice_delta(&parent, parent_pos, delta, n)?;
             let state = AttentionState::decode_snapshot(&full, n)?;
-            return Ok(Some(OwnRestore { n, state, window: draft.to_vec(), parent: e.parent, first_decode: e.first_decode }));
+            return Ok(Some(OwnRestore {
+                n,
+                state,
+                window: draft.to_vec(),
+                parent: e.parent,
+                first_decode: e.first_decode,
+                decode_from: e.decode_from,
+            }));
         }
         Ok(None)
     }
@@ -3616,13 +3624,13 @@ mod tests {
         let state = AttentionState::decode_snapshot(&full, n)?;
         let delta = state.encode_snapshot_from(n, parent_at)?;
         let image = crate::model::own_output::encode_image(n, parent_at, &delta, &[3; 16]);
-        assert!(c.store_own(&tokens, n, 128, Some((parent_at, parent_key)), n - 40, image)?);
+        assert!(c.store_own(&tokens, n, 128, Some((parent_at, parent_key)), (n - 50, n - 40), image)?);
         assert_eq!(c.own_entries().len(), 1);
         let next: Vec<u32> = tokens.iter().copied().chain([5, 6, 7]).collect();
         let hit = c.restore_own(&next, 0, 128)?.expect("own-output hit");
         assert_eq!(
-            (hit.n, hit.window, hit.parent, hit.first_decode),
-            (n, vec![3; 16], Some((parent_at, parent_key)), n - 40)
+            (hit.n, hit.window, hit.parent, hit.first_decode, hit.decode_from),
+            (n, vec![3; 16], Some((parent_at, parent_key)), n - 50, n - 40)
         );
         assert_eq!(hit.state.encode_snapshot(n)?, full);
         // The exact restore reaches n's block (192): it wins.
@@ -3641,7 +3649,7 @@ mod tests {
         assert!(c.restore_own(&next, 0, 128)?.is_none());
         // A delta from 0 needs no parent.
         let image = crate::model::own_output::encode_image(n, 0, &state.encode_snapshot_from(n, 0)?, &[]);
-        assert!(c.store_own(&tokens, n, 128, None, n - 40, image)?);
+        assert!(c.store_own(&tokens, n, 128, None, (n - 40, n - 40), image)?);
         let hit = c.restore_own(&next, 0, 128)?.expect("hit");
         assert_eq!((hit.window.len(), hit.parent), (0, None));
         assert_eq!(hit.state.encode_snapshot(n)?, full);
@@ -5044,7 +5052,7 @@ mod tests {
         let k = c.chunk_keys(&p7, &[6_312], 128)?[0];
         assert!(!c.is_protected(&k) && c.superseded.len() == before, "share points are outside the chain");
         // An own-output image (RAM-only): inserted.
-        assert!(c.store_own(&p7, 6_350, 128, None, 6_300, vec![0; 3_000])?);
+        assert!(c.store_own(&p7, 6_350, 128, None, (6_300, 6_300), vec![0; 3_000])?);
         c.check_invariants();
         Ok(())
     }

@@ -2288,7 +2288,7 @@ impl Model {
                 cached(self.prefix.restore_own(&ids, pos.max(derived), span), "own-output restore").flatten()
             {
                 let saved = hit.n - pos;
-                own_output::kv_restored(saved, hit.n - hit.first_decode.max(pos).min(hit.n));
+                own_output::kv_restored(saved, hit.n - hit.decode_from.max(pos).min(hit.n));
                 restore_line = Some((Kind::OwnKv, saved));
                 pos = hit.n;
                 cache = hit.state;
@@ -2728,7 +2728,7 @@ impl Model {
         let image = own_output::encode_image(n, from, &delta, &window);
         let bytes = image.len();
         let first_decode = if session.own_derived { session.own_first_decode } else { session.prompt_len };
-        if self.prefix.store_own(&session.ids[..n], n, span, parent, first_decode, image)? {
+        if self.prefix.store_own(&session.ids[..n], n, span, parent, (first_decode, session.prompt_len), image)? {
             own_output::kv_stored(bytes, started.elapsed());
         }
         Ok(())

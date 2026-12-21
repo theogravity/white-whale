@@ -1053,13 +1053,16 @@ pub(crate) struct Entry {
     /// The prefill snapshot the delta extends: its position and full key
     /// (exact or derived domain). `None`: the delta starts at 0.
     pub parent: Option<(usize, Key)>,
-    /// The lowest position whose KV row a decode step wrote, in the stored
-    /// state (the storing request's prompt length, or the bound its own
-    /// restore carried). Rows `[max(first_decode, exact), n)` of a restore are
-    /// the reused decode rows (`kv_reused_decode_rows`); a derived session
-    /// stores only above it (`Model::start_request`), so every derived
-    /// snapshot holds at least one decode-written row.
+    /// An upper bound of the lowest position whose KV row a decode step
+    /// wrote, in the stored state (the storing request's prompt length, or
+    /// the bound its own restore carried). A derived session stores only
+    /// above it (`Model::start_request`), so every derived snapshot holds at
+    /// least one decode-written row.
     pub first_decode: usize,
+    /// The storing request's prompt length: rows `[max(decode_from, exact),
+    /// n)` of a restore are the generated tokens it reuses
+    /// (`kv_reused_decode_rows`).
+    pub decode_from: usize,
 }
 
 /// FNV-1a over the (up to) 64 tokens before `n`.
