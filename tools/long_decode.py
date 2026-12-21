@@ -298,7 +298,13 @@ def main():
                              "the frozen prompt digests, an idle server before each wave, zero preemptions and exactly "
                              "one length stop per client from Prometheus /metrics; record per-source prefix reuse, "
                              "DSpark acceptance, usage prompt sizes and cross-wave output identity")
+    parser.add_argument("--external-metrics", choices=("vllm", "none"), default="vllm",
+                        help="with --external: `none` skips the vLLM Prometheus checks (idle server, preemptions, "
+                             "finish reasons, prefix reuse, DSpark) for servers without vLLM's metric names (e.g. "
+                             "Hyperflare); the /tokenize digest, output length, finish-reason and overlap checks stay")
     args = parser.parse_args()
+    if args.external_metrics != "vllm" and not args.external:
+        parser.error("--external-metrics needs --external")
     if args.external and args.sample_steady:
         parser.error("--sample-steady needs the native /metrics endpoint")
     if args.rounds < 1 or args.output < 2 or args.chunk_size < 1:
@@ -375,15 +381,21 @@ def main():
 def ext_wave(args, key, prompts, stream_args, gate, wave, identities, rates, wall_rates, expected_reuse):
     """One wave against a vLLM-style server: same clients, timing and output checks as the native path,
     plus Prometheus idle, preemption and finish-reason checks. Output identity is recorded, not required."""
-    before, error = prom_counters(args.base, key)
-    require_idle(before, error, wave)
+    vllm_metrics = getattr(args, "external_metrics", "vllm") == "vllm"
+    if vllm_metrics:
+        before, error = prom_counters(args.base, key)
+        require_idle(before, error, wave)
     start = monotonic()
     with ThreadPoolExecutor(args.clients) as pool:
         futures = [pool.submit(stream, stream_args, key, msg, receipts, gate, i)
                    for i, (msg, receipts, _) in enumerate(prompts)]
         rows = [future.result() for future in futures]
-    after, error = settle(args.base, key, before, args.clients)
-    metrics, errors = wave_checks(before, after, error, args.clients, expected_reuse)
+    if vllm_metrics:
+        after, error = settle(args.base, key, before, args.clients)
+        metrics, errors = wave_checks(before, after, error, args.clients, expected_reuse)
+    else:
+        metrics, errors = dict(metrics_error="not collected (--external-metrics none)", counters_delta=None,
+                               prefix=None, dspark=None), []
     valid = all(row["exact"] and row["output"] == args.output and row["finish"] == "length" for row in rows)
     overlap = min(r["last"] for r in rows) - max(r["first"] for r in rows)
     # A cold warm-up wave may prefill the prompts one after another (vLLM serialises 404k prefills), so

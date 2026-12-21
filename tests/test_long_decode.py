@@ -158,14 +158,14 @@ class PrometheusTests(unittest.TestCase):
 
 
 class ExternalWaveTests(unittest.TestCase):
-    def run_wave(self, after_text, identities, wave=1, serial=False):
+    def run_wave(self, after_text, identities, wave=1, serial=False, metrics="vllm"):
         import io
         import json
         from contextlib import redirect_stdout
         from types import SimpleNamespace
         rows = [dict(stream_id=f"s{i}", exact=True, output=4, finish="length", prompt=100 + i, sha256=f"h{i}",
                      first=1.0 + i * (3 if serial else 0.1), last=3.0 + i / 10, end=4.5) for i in range(2)]
-        args = SimpleNamespace(base="", output=4, clients=2)
+        args = SimpleNamespace(base="", output=4, clients=2, external_metrics=metrics)
         prompts = [([], [], 100), ([], [], 999)]
         scrapes = [(long_decode.parse_prom(prom(length=1)), None), (long_decode.parse_prom(after_text), None)]
         rates, out = [], io.StringIO()
@@ -188,6 +188,17 @@ class ExternalWaveTests(unittest.TestCase):
         record, rates, exc = self.run_wave(prom(length=3, preempt=1), [])
         self.assertRegex(str(exc), "1 preemptions")
         self.assertEqual((len(record["rows"]), record["preemptions"], rates), (2, 1, []))
+
+    def test_no_metrics_mode_skips_prometheus_keeps_output_checks(self):
+        # --external-metrics none: a server without vLLM's metric names (Hyperflare); a preemption the scrape would
+        # report is not seen, the wave is valid on its output checks alone
+        record, rates, exc = self.run_wave(prom(length=3, preempt=1), [], metrics="none")
+        self.assertIsNone(exc)
+        self.assertEqual((record["counters_delta"], record["prefix"], record["dspark"], len(rates)), (None, None, None, 1))
+        summary = long_decode.ext_summary([record])
+        self.assertEqual((summary["reused_tokens"], summary["dspark_accepted_per_draft"]), ([None], [None]))
+        record, rates, exc = self.run_wave(prom(length=3), [], wave=1, serial=True, metrics="none")
+        self.assertRegex(str(exc), "overlap=")
 
     def test_serial_cold_warmup_is_recorded_not_rejected(self):
         record, rates, exc = self.run_wave(prom(length=3), [], wave=0, serial=True)
