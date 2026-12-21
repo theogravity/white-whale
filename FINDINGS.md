@@ -1216,6 +1216,8 @@ branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/
 
 - The fix halves the median rows a later request computes and cuts its TTFT ~20 %, restored = cold; the C3 aggregate
   stays inside the noise.
+- Not promoted: a cold ~97k multi-turn prompt ran 12 clip steps instead of 6 and was 13.2 % slower (prime and edits
+  flat). The gap trades ~45 ms per warm follow-up against ~0.16 s per extra clip on every cold multi-turn prefill.
 - Lesson: a prefill step's cost is half per request (0.163 s) and half per row (0.102 ms), so rows alone do not
   close the C3 gap; vLLM's ~1k rows per request come mostly from reusing decode KV, which exactness rules out.
 
