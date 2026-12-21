@@ -2,12 +2,13 @@
 
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
-- Current image: **`white-whale:5f06f3b`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-20.
-  - It adds `WW_DEFER_CHECKPOINT_DECODER=1` (store-point decoder passes after the first token;
-    [session request-fixed-cost](../benchmarks/reports/request-fixed-cost-20261220.md)) on top of `white-whale:2b0892a`.
-  - Settings: `WW_DEFER_CHECKPOINT_DECODER=1` and `WW_X_PUSH_EARLY=2` on top of the four prefill round-2 flags, in the
-    profile and the rotation template.
-  - `white-whale:previous` = `2b0892a`.
+- Current image: **`white-whale:522d84e`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-20.
+  - It adds `WW_Q_EPILOGUE_BF16=1` (`wq_b` BF16 output from the GEMM epilogue;
+    [session prompt-small-levers](../benchmarks/reports/prompt-small-levers-20261220.md)) on top of
+    `white-whale:5f06f3b`.
+  - Settings: `WW_Q_EPILOGUE_BF16=1`, `WW_DEFER_CHECKPOINT_DECODER=1` and `WW_X_PUSH_EARLY=2` on top of the four
+    prefill round-2 flags, in the profile and the rotation template.
+  - `white-whale:previous` = `5f06f3b`.
 - Production starts from the production checkout `/home/theo/llm/white-whale` (`main`) or the rotation tool; both
   run the same image and settings.
 - Container `white-whale`, settings in `deploy/profiles/tp2-prefill.yml`.

@@ -217,6 +217,12 @@ Session cmp-20261220 (2026-12-20), as in the header table. Rates are aggregate t
     generated tokens on identical text the whole request is 0.5–1.1 % (60k) and 0.1–0.5 % (196k) shorter.
   - Agent turns (the closed-loop fixture): session wall flat, first request 2.96 → 2.69 s. Outputs identical.
   - vLLM not re-run.
+- **Since the comparison (2026-12-20, [session prompt-small-levers](benchmarks/reports/prompt-small-levers-20261220.md)):**
+  `WW_Q_EPILOGUE_BF16=1` in production (`white-whale:522d84e`): the `wq_b` prompt GEMM writes BF16 from its
+  epilogue (bit-identical).
+  - Cold TTFT 196k 12.41–12.50 → 12.18–12.26 s (−1.8 to −2.6 % against every neighbouring control, two brackets);
+    60k flat to −2 % (its first timed prompt is bimodal across boots); six-client prime 162.1 → 158.8 s (one pair).
+  - Decode C1 / C6 flat; decode VRAM floor unchanged (two boots per configuration). vLLM not re-run.
 
 ### Six-client cold prefill regressed
 

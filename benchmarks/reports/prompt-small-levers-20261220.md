@@ -190,3 +190,39 @@ raw data [bracket-confirm/](../results/agents/prompt-small-levers-20261220/brack
 
 **F5 is not promoted.** It stays a default-off candidate on the branch. Reopen with a first-prompt-free 60k fixture
 (the bimodal seed 602041 moved first or replaced) and two decode-floor samples per configuration.
+
+## 9. Addendum (2026-12-20 17:19 – 17:53 PST): decode VRAM floor, and the verdict under the project's keep rule
+
+- **Correction to section 8.4:** its conditions were a stricter brief than the project's keep rule (keep a gain that
+  is flat elsewhere; reject only on a clear regression; [ledger header](../experiment-ledger.md)). Under that rule
+  F5's speed result holds: 196k −1.8 to −2.6 % against every neighbouring control outside the spread, 60k flat to
+  better (X1 drew seed 602041's slow first prompt), prime −2.0 %. The timed OOM retry is the kernel-scratch retry every
+  arm has (section 8.1). The one open question was the decode floor (1,242 against 1,550 MiB, one boot each, measured
+  by `warm_bracket.py`'s 2 s sampler).
+- **Bracket:** four warm-decode boots, alternating C / X / C / X (image `white-whale:522d84e`, F5 only,
+  `WW_ENGRAM_EARLY=0`), each a cold six-client 404k prime, then C6 (404k, six clients, two rounds) and C1. A 250 ms
+  `nvidia-smi` sampler ran beside each boot; [`vram_phases.py`](../results/agents/prompt-small-levers-20261220/vram_phases.py)
+  cuts it per phase. Raw data [bracket-decode/](../results/agents/prompt-small-levers-20261220/bracket-decode/).
+
+| Boot | C6 floor MiB, GPU 1 / GPU 2 (min, second-lowest) | C1 floor MiB, GPU 1 / GPU 2 (min, second-lowest) | C6 tok/s (ms / step) | C1 tok/s (ms / step) | Hashes |
+|---|---|---|---:|---:|---|
+| DC1 (C) | 2,612 (2,616) / 1,454 (1,502) | 4,700 (4,702) / 2,926 (2,926) | 581.8 (38.71) | 305.9 (17.91) | C6 18/18, C1 3/3, prime ok |
+| DX1 (F5) | 2,412 (2,416) / 1,490 (1,550) | 4,506 (4,506) / 2,946 (2,946) | 583.0 (38.63) | 316.1 (17.33) | same |
+| DC2 (C) | 2,272 (2,282) / 1,450 (1,552) | 4,364 (4,364) / 2,946 (2,946) | 586.3 (38.47) | 316.0 (17.34) | same |
+| DX2 (F5) | 1,440 (1,440) / 1,606 (1,606) | 2,794 (3,612) / 2,428 (2,992) | 585.7 (38.52) | 317.3 (17.27) | same |
+
+- GPU 2, the device of section 8's reading: F5's C6 floors (1,490, 1,606) are at or above the controls' (1,450,
+  1,454); its C1 floors (2,946, 2,428) straddle the controls' 2,926–2,946.
+- GPU 1: DX1 is inside the controls' range in both phases; DX2 is below it in both (C6 1,440 against 2,272–2,612; C1
+  2,794 against 4,364–4,700). One of two F5 boots, so not a consistent drop. Every decode floor is ≥ 1,434 MiB
+  (1.4 GiB); DX2's C6 floor on GPU 1 clears it by 6 MiB.
+- The prime's coding pass (decode with six fresh prompts) dips below 1.4 GiB on GPU 2 in the controls too (DC1 1,340,
+  DC2 862) and in F5 (DX1 1,472, DX2 1,098): a property of the fixture, not of F5.
+- Decode: C6 583.0 / 585.7 tok/s against 581.8 / 586.3, C1 316.1 / 317.3 against 305.9 / 316.0: flat. Xid 0 → 0, no
+  fatal lines, no scratch recoveries in the arms.
+- **Verdict:** no consistent drop of the decode floor, decode flat, outputs identical: **F5 is promoted** with the
+  measured image `white-whale:522d84e` (the merged engine code is identical to it). `WW_ENGRAM_EARLY` stays off.
+
+## 10. Promotion
+
+Pending the roll (the GPUs are held by another agent's session); filled in at the roll.

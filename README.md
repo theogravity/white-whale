@@ -107,7 +107,7 @@ sizes (untested; [details](BENCHMARKS.md#vllm-at-c5)).
 Engram tables 40–43 % cached and was 18–29 % slower on these rows (both runs and their means in
 [BENCHMARKS.md](BENCHMARKS.md#prefill)). Other rows are the mean of two runs. **Since the comparison (2026-12-20):**
 cold prefill 60k / 196k at 15.7k / 15.8k tok/s with `white-whale:5f06f3b`; part of the gain moves work past the first
-token ([details](BENCHMARKS.md#prefill)).
+token; `white-whale:522d84e` takes 196k another 1.8–2.6 % lower ([details](BENCHMARKS.md#prefill)).
 
 - † **Six-client prime.** White Whale advances all six prompts together, so all first tokens arrive together; vLLM
   serves them roughly one at a time (45 / 122 / 195 s first / mean / last in V1). White Whale's last first token is
@@ -377,6 +377,7 @@ services:
       WW_HOT_BEFORE_COLD: "${WW_HOT_BEFORE_COLD:-1}"  # hot prompt experts queued before cold ones
       WW_X_PUSH_EARLY: "${WW_X_PUSH_EARLY:-2}"  # x push to the peer per fused-expand slice
       WW_DEFER_CHECKPOINT_DECODER: "${WW_DEFER_CHECKPOINT_DECODER:-1}"  # store-point decoder passes after the first token
+      WW_Q_EPILOGUE_BF16: "${WW_Q_EPILOGUE_BF16:-1}"  # wq_b BF16 output from the GEMM epilogue
       WW_QKV_PREP_FUSE: "${WW_QKV_PREP_FUSE:-1}"  # fused window-key norm, rotation and packing
       WW_SPLIT_ARGMAX: "${WW_SPLIT_ARGMAX:-1}"  # target token from per-GPU vocabulary halves
       WW_VERIFY_MX_TILES_UPTO: "${WW_VERIFY_MX_TILES_UPTO:-48}"  # one token tile for small verifications
