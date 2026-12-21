@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **~400k decode 3 % below the 12-16 matrix: the host, not the engine (added 2026-12-20, [session decode-400k-bisect](reports/decode-400k-bisect-20261220.md)).** The matrix image `413f851` gives 411.5 / 410.5 tok/s at ~400k C1 today (check's order / 12-16 order) against 423.7 on 12-16, like `522d84e`; kernel, driver, BIOS, power and clocks unchanged. Host differences: a USB disk being written since 2026-12-19 (26–35 GiB dirty, IO pressure ~25 %), 2.4 days uptime; the slow outliers (check N2, P 384.0) are Engram page-cache collapses (40–62 % resident, thousands of major faults/s). Open: repeat one `413f851` ~400k boot once the USB write is done (Dirty < 1 GiB), else right after a reboot; record Dirty, block writes and major faults with the host settings. Until then do not compare decode across these sessions.
 - **`wq_b` BF16 epilogue: promoted 2026-12-20 as `white-whale:522d84e` ([session prompt-small-levers §9–§10](reports/prompt-small-levers-20261220.md#9-addendum-2026-12-20-1719--1753-pst-decode-vram-floor-and-the-verdict-under-the-projects-keep-rule)).** Promoted on the user's decision. Watch item: the decode-phase VRAM floor (one F5 boot 1,242 MiB against the control's 1,550 on GPU 2 with the 2 s sampler; four 250 ms boots: no consistent drop, one F5 boot's GPU 1 C6 floor 1,440 MiB, 6 MiB above 1.4 GiB); re-check it in the next decode session. Re-checked 2026-12-20 ([session decode-check](reports/decode-check-20261220.md#decode-phase-vram-floor)): decode floors 988–1,438 MiB flags on, 1,278–1,430 flags off; every boot below 1.4 GiB at C5–C6; still open (one run). Also open: the 60k fixture's first timed prompt (seed 602041) is bimodal across boots (3.79 or 4.07–4.21 s), which blurs every 60k bracket; the prime's coding pass dips below 1.4 GiB free on GPU 2 with and without the flag. The Engram early issue (`WW_ENGRAM_EARLY`, merged, off) is identical but flat; reopen it with layer 1's Engram gather a chunk ahead (it was ready at layer 0 in about half the chunks).
 - **Turn rows: a smaller start gap for turn clips: not promoted (added 2026-12-20, [note](../docs/notes/turn-rows-2026-12-20.md), [session turn-rows](reports/turn-rows-20261220.md)).** Planning C3 requests compute 2.1–3.8k prompt rows against vLLM's 0.92–0.97k: the previous response re-sent by the client (55–60 % of later requests' rows; decode KV is not cold-exact), grid crossings (20–25 %; exact only with clips in every chunk), turn clips the 1,024-row gap rejects (7–16 %). `WW_PREFIX_TURN_MIN_GAP=256` + `WW_PREFIX_TURN_END_GAP=1024` (branch `experiment/turn-rows`, image `white-whale:20e42c1`): rows per later request p50 −53 / −56 %, same-chunk follow-up TTFT −20 / −21 %, restored = cold 3 / 3; aggregate inside the noise. Cold guards: prime and 25.6k edits flat and identical, but a cold ~97k multi-turn prompt +13.2 % (12 clip steps against 6): not promoted. Reopen: start gap 512 (half the extra cold clips), or cheaper cold clip steps.
 - **Mixed step (decode rows in the prompt forward): NO-GO at design (added 2026-12-20, [note](../docs/notes/mixed-step-2026-12-20.md), [session mixed-step](reports/mixed-step-20261220.md)).** Exact only with decode rows on decode kernels; the layer-lockstep version caps at +0.3 % per client at C3. Reopen as an asynchronous decode lane only after a concurrency probe shows a decode round beside a 12k chunk at ≤ 1.5× its solo time with ≤ 10 % chunk slowdown (note §4, stage B0). The C3 overlap is better attacked through computed rows per request at turn boundaries (1.9–5.6k against vLLM's ~1.0k). Side result: the prompt-path flags do not cost C3 decode; seeded C3 at T = 1 needs more than two samples, or an equal-text arm, to resolve a few per cent.
@@ -2521,6 +2522,29 @@ the new flags; N2 alone was 2.8–8.4 % below N1 at 400k C3–C6 and N1 equals O
 1.4 GiB at C5–C6. Production unchanged (`522d84e`), restored after each part.
 
 [Report](reports/decode-check-20261220.md) · [Raw](results/agents/decode-check-20261220/) · [Plan](harness/plans/decode-check-20261220.md)
+
+**Session decode-400k-bisect: where ~400k decode lost ~3 % (2026-12-20 20:58 – 21:51 PST).**
+The check's fixture and driver, one fresh boot per run, the seven prompt-path flags off; 225 W, stock clocks (busy SM
+median 2,730–2,745 MHz), Xid 0 → 0, every row hash equal to the check's N1.
+
+| Run | Image | ~400k C1 tok/s | Engram resident, lowest (GiB) | Major faults/s, C1–C6 |
+|---|---|---:|---:|---:|
+| 12-16 matrix | `413f851` | 423.7 | 100 % at the end of the call | not recorded |
+| A | `413f851` | 411.5 | 99.5 | 77 |
+| Q (12-16 context order) | `413f851` | 410.5 | 95.7 | 52 |
+| R (Engram re-read after the prime) | `413f851` | 407.1 | 63.8 | 308 |
+| P | `522d84e` | 384.0 | 40.0 | 1,871 |
+
+- Verdict: the host, not the engine and not the context order; the image bisect stops at its first step (`cca4636`,
+  `c39f589` not booted).
+- Same as 12-16: kernel, driver, BIOS, power profile, CPU and GPU caps. New: a 4 TB USB disk written since 2026-12-19
+  (26–35 GiB dirty, IO pressure 18–29 %, kswapd ~130 MB/s), uptime 2.4 days, 8 GiB swap.
+- The slow outliers are Engram page-cache collapses: P, and the check's N2 (61.6 % resident at the end of its ~400k
+  call, N1 99.1 %). N2's expert cache equals N1's (misses 26,918 / 26,888, capacity 12,902 both).
+- A and Q hold the Engram cache and still lose ~3 %: that steady part is not separated.
+- Production unchanged (`522d84e`), restored after each of the three sessions.
+
+[Report](reports/decode-400k-bisect-20261220.md) · [Raw](results/agents/decode-400k-bisect-20261220/) · [Plan](harness/plans/decode-400k-bisect-20261220.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

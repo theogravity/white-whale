@@ -1,0 +1,6 @@
+2026-12-20T20:58 first launch aborted before any boot: idle_check.py still imported from the removed /tmp/ww-dc worktree (fixed to /tmp/ww-bis); production untouched
+2026-12-20T20:58 relaunch: RUNS="A P" (A = 413f851, P = 522d84e; both with the seven prompt-path flags = 0, the check's O1 settings)
+2026-12-20T21:20 Q (queue_q.sh): 413f851, the 12-16 matrix's context order; the A / P session's start / end records kept as ap-*
+2026-12-20T21:40 R (queue_rr.sh -> queue_r.sh -> session_r.sh -> matrix_r.sh -> decode_r.sh): 413f851, REWARM=1 (Engram shards re-read after each prime); Q's records kept as q-*
+host15.txt: engram_res_pages is bytes (fincore -b), memfree_kb / dirty_kb from /proc/meminfo, pgmajfault system-wide from /proc/vmstat
+tables.md: python3 tables_bisect.py A P Q R O1:<check runs> N1:<check runs> N2:<check runs>; Q's "400k misses" spans 32k + 128k + 400k (delta from ctx-25k)

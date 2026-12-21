@@ -1,0 +1,20 @@
+timestamp, index, name, power.limit [W], power.draw [W], clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], temperature.gpu, memory.used [MiB], utilization.gpu [%], clocks_event_reasons.active
+2026/12/20 21:08:47.741, 1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 86.27 W, 2610 MHz, 13365 MHz, 3090 MHz, 35, 20 MiB, 0 %, 0x0000000000000400
+2026/12/20 21:08:47.746, 2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 56.02 W, 412 MHz, 13365 MHz, 3090 MHz, 33, 20 MiB, 0 %, 0x0000000000000400
+uptime:  21:08:47 up 2 days,  9:13,  1 user,  load average: 4.81, 5.00, 5.69
+               total        used        free      shared  buff/cache   available
+Mem:             246          11          68           0         169         235
+/dev/nvme3n1    1.8T  836G  905G  49% /home
+hmn-fleet-test-pg postgres:16-alpine Up 41 hours
+hmn-test-postgres postgres:16-alpine Up 46 hours
+litellm_proxy ds4-litellm-context:1.109.0 Up 2 days
+elephant-1 57effefde3f8 Up 2 days (healthy)
+litellm_db postgres:16-alpine Up 2 days (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 2 days
+searxng-core searxng/searxng:latest Up 2 days
+hmn-caddy caddy:2-alpine Up 2 days
+hmn-pgadmin dpage/pgadmin4 Up 2 days
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 2 days
+hmn-redis 6ab0b6e73817 Up 2 days (healthy)
+hmn-postgres e013e867e712 Up 2 days (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 2 days

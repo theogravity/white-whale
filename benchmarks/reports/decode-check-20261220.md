@@ -154,3 +154,10 @@ Last client's first token of the six-client cold wave: ~25k 11.4 s (N) against 1
   place it before or after v1.3.0 (image input).
 - The ~1.8 GiB less free VRAM on GPU 2 after boot comes with the flags (N against O1, same image), not with the image.
 - The 400k C3–C6 dip of N2 and the 988 MiB floor: repeat 400k C3–C6 with the flags on in the next decode session.
+
+## Addendum (2026-12-20 21:55 PST): the ~400k gap is the host
+
+[Session decode-400k-bisect](decode-400k-bisect-20261220.md) booted the 12-16 image `413f851` on this fixture: 411.5
+tok/s at ~400k C1 (410.5 with the 12-16 context order), the same as `522d84e` here, so the ~3 % is not an engine
+change. N2's dip at ~400k C3–C6 came with the Engram shards' page cache partly evicted (61.6 % resident at the end of
+its ~400k call against N1's 99.1 %), not with a smaller expert cache. Details and the host differences: that report.
