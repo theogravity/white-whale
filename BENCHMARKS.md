@@ -17,7 +17,7 @@ its own tuning, not stock vLLM), on the same two GPUs, with the same client scri
 | Caveat | vLLM's run V2 had its Engram tables 40–43 % in the page cache (V1 71–73 %), and its prefill rows are 18–29 % slower than V1's; prefill rows also show the Δ against V1 ([page cache](#vllm-prefill-and-the-page-cache)) |
 | [Drafters](docs/glossary.md#drafter) | on for both engines, as served (White Whale: the released [DSpark](docs/glossary.md#dspark) head, solo width 6; vLLM: DSpark k = 5) |
 | Records | [session record](benchmarks/reports/final-native-vs-vllm-20261220.md) · [raw data](benchmarks/results/agents/session-cmp-20261220/cmp/) · [older numbers](docs/notes/benchmark-history.md) (session cmp-1214 of 2026-12-15 and earlier) |
-| Production and release now | **v1.4.0 = `white-whale:522d84e`**, production since 2026-12-20. The tables below are the 2026-12-20 comparison on `3688164`; v1.4.0's own numbers: [Since the comparison: v1.4.0](#since-the-comparison-v140) |
+| Production and release now | **Production `white-whale:c346924`** since 2026-12-21: v1.4.0 (`522d84e`) plus decode-KV reuse ([Since the comparison: decode-KV reuse](#since-the-comparison-decode-kv-reuse)). The tables below are the 2026-12-20 comparison on `3688164`; v1.4.0's own numbers: [Since the comparison: v1.4.0](#since-the-comparison-v140) |
 | Decode matrix | C1–C6 at five context sizes, measured 2026-12-16 in session decode-matrix on `white-whale:413f851`: [Decode by concurrency and context](#decode-by-concurrency-and-context) |
 
 **Summary of the comparison.** White Whale is faster on every decode row, on warm repeats and cached-context
@@ -48,6 +48,28 @@ vLLM won on these in the comparison ([details and what still holds on v1.4.0](#w
 
 Both engines retrieved 5/5 needles at ~401k tokens in every run. White Whale's outputs were identical across runs and
 to session cmp-1214's on every hashed fixture. Neither engine faulted: [Xid](docs/glossary.md#xid) 0 before and after.
+
+## Since the comparison: decode-KV reuse
+
+Production since 2026-12-21: `white-whale:c346924`, v1.4.0 plus `WW_PREFIX_OWN_OUTPUT_KV=1` (the next turn restores the KV
+the decode wrote for the engine's previous answer, as vLLM does; [CHANGELOG](CHANGELOG.md#unreleased)).
+
+**Method: harness bracket, vLLM not re-run.** One cold boot per arm with production's settings, controls C1 and C2
+around the arm, planning set C3 T = 1 at seed bases 1000 and 20261210, CPU cap 225 W, stock GPU clocks
+([session reuse-decode-kv](benchmarks/reports/reuse-decode-kv-20261220.md)). Not the comparison driver.
+
+| Planning C3, T = 1, aggregate (tok/s) | Seed 1000 | Seed 20261210 |
+|---|---:|---:|
+| Controls C1 / C2 (v1.4.0 settings) | 251.0 / 239.0 | 263.0 / 278.0 |
+| Decode-KV reuse | **283.6** | **298.4** |
+| Against the controls' mean | +15.8 % | +10.3 % |
+
+- Later requests compute 211 / 217 prompt rows instead of 1,665–2,902 (vLLM 915–966 in the comparison); the time
+  other clients spend waiting for prefill falls from 4.8–5.7 % to 1.9–2.1 %.
+- For scale only: the comparison's White Whale runs were 241.8 / 247.5 and vLLM's 309.7 / 295.1 (−19.1 %). The
+  bracket numbers come from another method and are not a new comparison.
+- Outputs of requests that extend a previous answer are no longer bit-identical to a cold prefill; quality equal
+  (report, "Quality").
 
 ## Since the comparison: v1.4.0
 

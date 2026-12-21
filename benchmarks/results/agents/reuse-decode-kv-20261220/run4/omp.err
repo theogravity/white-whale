@@ -1,0 +1,4 @@
+Failed to load extension ~/.cache/model-cli/omp-provider.mjs: Failed to load extension: JSON Parse error: Unexpected identifier "undefined"
+Model "model-cli-omp-litellm-white-whale/DeepSeek V4.1 Flash (Rust TP2)" not found
+
+Run `omp models find <pattern>` to search, or `omp models` to list all.

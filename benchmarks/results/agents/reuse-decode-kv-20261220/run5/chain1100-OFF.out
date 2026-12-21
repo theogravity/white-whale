@@ -1,0 +1,1 @@
+{"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 807}

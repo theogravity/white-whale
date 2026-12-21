@@ -2,13 +2,12 @@
 
 What runs on the [benchmark workstation](../README.md#benchmark-workstation): the TP2 profile, its defaults, how production starts and the model-rotation integration. It is for the operator of that host; other hosts start from [setup](setup.md). Back to the [README](../README.md).
 
-- Current image: **`white-whale:522d84e`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-20.
-  - Released as **v1.4.0** (tag `v1.4.0` = `499806ee`, 2026-12-20): `ghcr.io/theogravity/white-whale:1.4.0` (also `1.4`,
-    `latest`; [CHANGELOG](../CHANGELOG.md#v140)). Production keeps the local `522d84e` image; the engine code is identical.
-  - It adds `WW_Q_EPILOGUE_BF16=1` (`wq_b` BF16 output from the GEMM epilogue;
-    [session prompt-small-levers](../benchmarks/reports/prompt-small-levers-20261220.md)) on top of
-    `white-whale:5f06f3b`.
-  - Settings: `WW_Q_EPILOGUE_BF16=1`, `WW_DEFER_CHECKPOINT_DECODER=1` and `WW_X_PUSH_EARLY=2` on top of the four
+- Current image: **`white-whale:c346924`** (= `white-whale:latest`, no pin in `~/llm/models/.env`) since 2026-12-21.
+  - It adds decode-KV reuse, `WW_PREFIX_OWN_OUTPUT_KV=1` (the next turn restores the KV decode wrote for the previous
+    answer; a new output class; [session reuse-decode-kv](../benchmarks/reports/reuse-decode-kv-20261220.md)), on top
+    of `white-whale:522d84e` = v1.4.0 (tag `v1.4.0` = `499806ee`, 2026-12-20: `ghcr.io/theogravity/white-whale:1.4.0`,
+    also `1.4`, `latest`; [CHANGELOG](../CHANGELOG.md#v140)).
+  - Settings: `WW_PREFIX_OWN_OUTPUT_KV=1`, `WW_Q_EPILOGUE_BF16=1`, `WW_DEFER_CHECKPOINT_DECODER=1` and `WW_X_PUSH_EARLY=2` on top of the four
     prefill round-2 flags, in the profile and the rotation template.
   - `white-whale:previous` = `5f06f3b`.
 - Production starts from the production checkout `/home/theo/llm/white-whale` (`main`) or the rotation tool; both

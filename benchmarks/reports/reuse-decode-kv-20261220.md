@@ -110,3 +110,44 @@ X against the mean of C1 and C2:
   sessions. The prime and the edits are single-turn (no reuse possible); the store cost per finish is 3.9 ms.
 
 Production restored and healthy after each run (`production: up`; Xid 0); scratch tiers deleted.
+
+## Addendum 2026-12-21 01:29 – 01:46 PST: real clients and two more chained-GSM8K pairs
+
+The user approved a promotion if two checks held (raw data: `run4/`, `run5/`; driver steps `R`, `Q4`, `clients.sh`).
+Same image `white-whale:c346924`, Xid 0 → 0, production restored after each run.
+
+### Real clients through LiteLLM
+
+One held boot on the production port with production's settings and the flag on (`run5`). Each client ran one
+multi-turn tool task in a scratch copy of a small Python repo (list, read three files, edit two, compile): Claude Code
+`claude -p` (12 turns) and omp `-p`, both on LiteLLM's anthropic route.
+
+| Client | Later requests | Decode-KV restores | Derived restores | Decode rows reused (total, per later request) | Rows saved beyond the exact restore |
+|---|---:|---:|---:|---|---:|
+| Claude Code | 3 | 1 | 2 | 300, 100 | 23,992 |
+| omp | 4 | 4 | 0 | 1,891, 473 | 14,197 |
+
+- omp re-sends its turns exactly: every later request restored the previous request's decode-written state.
+- Claude Code matched the decode snapshot once; the other two later requests diverged from the generated tokens after
+  the previous prompt (its re-rendered assistant turn), and the derived fallback (this branch's H1 fix) restored the
+  previous request's whole prompt instead.
+- The first attempt (`run4`) did not reach the engine: the child `claude` inherited the calling Claude Code session's
+  variables and ran on that session's model, and omp could not load its provider because the rotation tool printed no
+  launch environment while production was stopped. `clients.sh` now scrubs `CLAUDE*` / `ANTHROPIC*` variables and names
+  the rotation entry explicitly.
+
+### Chained GSM8K, all pairs
+
+| Exemplars from item | OFF | ON | Flips OFF-only / ON-only | Run |
+|---|---:|---:|---|---|
+| 1,000 | 196 | 194 | 3 / 1 | run |
+| 1,200 | 198 | 198 | 0 / 0 | run3 |
+| 1,400 (no exemplars: GSM8K has 1,319 items) | 196 | 196 | 0 / 0 | run4 |
+| 1,100 | 198 | 198 | 0 / 0 | run5 |
+| All | 788 / 800 | 786 / 800 | 3 / 1 | |
+
+- Keep rule held: net flips against ON (2) inside the OFF samples' spread (196–198).
+- run4's second window (1,600) also had no exemplars, repeated 1,400's prompts and restored its exact snapshots: not
+  counted.
+
+Both checks held: promoted (section below).

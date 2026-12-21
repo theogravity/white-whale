@@ -1,0 +1,20 @@
+2026-12-21T01:40:14-08:00 session start: image white-whale:c346924 xid 0 power_cap 225000000 steps [R Q4]
+0, NVIDIA GeForce RTX 5080, 180 MHz, 3090 MHz, 405 MHz, 360.00 W
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2887 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 2895 MHz, 3090 MHz, 13365 MHz, 600.00 W
+2026-12-21T01:40:14-08:00 boot R (held cold boot, fresh tier)
+2026-12-21T01:41:35-08:00 R holding
+2026-12-21T01:41:35-08:00 R-before own_output: {'kv': True, 'kv_stores': 0, 'kv_restores': 0, 'kv_restore_rows_saved': 0, 'kv_reused_decode_rows': 0, 'kv_prefer_exact': 0, 'kv_parent_missing': 0, 'kv_derived_restores': 0, 'kv_derived_rows_saved': 0, 'restores_exact': 0}
+claude rc=0 s=19 restores:       1 prefix grid restore=grid       1 prefix grid restore=last_compute       2 prefix grid restore=own-output-derived       1 prefix grid restore=own-output-kv 
+omp rc=0 s=15 restores:       1 prefix grid restore=last_compute       1 prefix grid restore=own-output-exact       4 prefix grid restore=own-output-kv       1 prefix grid restore=pow       1 prefix grid restore=turn 
+2026-12-21T01:42:09-08:00 R-after own_output: {'kv': True, 'kv_stores': 9, 'kv_restores': 5, 'kv_restore_rows_saved': 25645, 'kv_reused_decode_rows': 2191, 'kv_prefer_exact': 0, 'kv_parent_missing': 0, 'kv_derived_restores': 2, 'kv_derived_rows_saved': 12544, 'restores_exact': 0}
+2026-12-21T01:42:10-08:00 R tier: 1146606368 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run5/W-R-20261221T014014/prefix-scratch
+2026-12-21T01:42:22-08:00 warm_bracket exit rc=0
+2026-12-21T01:42:22-08:00 boot Q4 (held cold boot, fresh tier)
+2026-12-21T01:43:42-08:00 Q4 holding
+2026-12-21T01:44:57-08:00 chain1100-ON rc=0 s=74 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 806} 
+2026-12-21T01:46:19-08:00 chain1100-OFF rc=0 s=82 {"summary": true, "n": 200, "correct": 198, "accuracy": 0.99, "chain": 4, "exemplars": 8, "chained_correct": 148, "chained_n": 150, "prompt_tokens_mean": 807} 
+2026-12-21T01:46:19-08:00 q4 own_output: {'kv': False, 'kv_stores': 200, 'kv_restores': 139, 'kv_restore_rows_saved': 118196, 'kv_reused_decode_rows': 18059, 'kv_prefer_exact': 11, 'kv_parent_missing': 0, 'kv_derived_restores': 6, 'kv_derived_rows_saved': 3712, 'restores_exact': 0}
+2026-12-21T01:46:19-08:00 Q4 tier: 2263976320 bytes in /home/theo/src/ww-reuse/benchmarks/results/agents/reuse-decode-kv-20261220/run5/W-Q4-20261221T014222/prefix-scratch
+2026-12-21T01:46:30-08:00 warm_bracket exit rc=0
+2026-12-21T01:46:30-08:00 session end xid 0

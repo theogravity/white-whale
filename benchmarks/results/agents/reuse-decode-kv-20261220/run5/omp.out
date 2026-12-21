@@ -1,0 +1,2 @@
+Added `--seed-offset` (int, default 0) to `own_recall.py`, threaded as a `seed_offset` parameter through `run_conv` into the PRNG seeds of `filler` and `plan`, plus a new test in `tests/test_own_recall.py`.
+Verified with `python3 -m py_compile` on both files and the 5-test unittest suite; all passed.

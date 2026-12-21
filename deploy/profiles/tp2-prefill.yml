@@ -220,14 +220,19 @@ services:
       # conversations start cold once. Thinking-off conversations are never proven (no reuse; review r5 F2).
       # benchmarks/reports/session-s-20261213.md, docs/notes/turn-ttft-floor-and-own-output-2026-12-11.md
       WW_IDLE_OWN_OUTPUT: "${WW_IDLE_OWN_OUTPUT:-1}"
+      # Session reuse-decode-kv (2026-12-20/21): decode-KV reuse (engine default off; runtime-switchable). The next turn
+      # restores the KV the decode wrote for the previous answer, as vLLM does: a new output class (a request that
+      # extends a previous answer is no longer bit-identical to a cold prefill; others are). Planning C3 T = 1 aggregate
+      # +15.8 / +10.3 %, later requests 211 / 217 rows instead of 1.7-2.9k, quality equal; Claude Code and omp trigger it.
+      # benchmarks/reports/reuse-decode-kv-20261220.md
+      WW_PREFIX_OWN_OUTPUT_KV: "${WW_PREFIX_OWN_OUTPUT_KV:-1}"
       # Pass-throughs (engine defaults: off, 24576 rows, 1024 rows, 50 %): first-turn replay before proof, the replay
       # row cap, the step bound for replays of a conversation that is not alone, the RAM-tier share of unconsumed replay
-      # snapshots; and the decode-KV snapshot (a new output class, not a production setting). Runtime-switchable.
+      # snapshots. Runtime-switchable.
       WW_IDLE_OWN_OUTPUT_MAX_ROWS:
       WW_IDLE_OWN_OUTPUT_FIRST:
       WW_IDLE_OWN_OUTPUT_STEP_ROWS:
       WW_IDLE_OWN_OUTPUT_RAM_WATERMARK:
-      WW_PREFIX_OWN_OUTPUT_KV:
       # Pass-throughs, not production settings: the sampling draft temperature (engine default 1), the adaptive draft
       # threshold (unset = off: pure sampled draft; adaptive-draft-bracket.md) and the opt-in lossy typical acceptance
       # (API.md "Lenient acceptance (opt-in)"; default exact = today's verification; EPS/DELTA unset = engine defaults

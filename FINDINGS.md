@@ -1221,6 +1221,19 @@ branch `experiment/interleave-revival`, not merged; [report](benchmarks/reports/
 - Lesson: a prefill step's cost is half per request (0.163 s) and half per row (0.102 ms), so rows alone do not
   close the C3 gap; vLLM's ~1k rows per request come mostly from reusing decode KV, which exactness rules out.
 
+**Side study: reusing decode KV, as vLLM does** (2026-12-20/21, planning C3; branch `experiment/reuse-decode-kv`,
+merged and **promoted** as `white-whale:c346924`; [report](benchmarks/reports/reuse-decode-kv-20261220.md),
+[note](docs/notes/reuse-decode-kv-2026-12-20.md)):
+
+- The lever already existed (`WW_PREFIX_OWN_OUTPUT_KV`, own-output option (a), 2026-12-11) and had never run: a miss
+  after a chain of decode-KV restores recomputed every turn since (review H1). The fix restores the chain's newest
+  derived point, so a miss costs one turn.
+- Planning C3 T = 1 aggregate +15.8 / +10.3 % over the controls, later requests 211 / 217 rows instead of 1.7–2.9k,
+  others prefilling 5.7 / 4.8 → 2.1 / 1.9 %; quality equal on every probe; Claude Code and omp trigger it.
+- Lesson: the exactness rule (restored = cold) was the C3 gap's largest single cause. Accepting a new output class for
+  requests that extend the engine's own answer, with quality gates instead of hash gates, bought more than every
+  exact turn-row lever together.
+
 **Side study: two small exact prompt levers** (2026-12-20, cold TTFT and the six-client prime; branch
 `experiment/prompt-small-levers`, merged; [report](benchmarks/reports/prompt-small-levers-20261220.md),
 [note](docs/notes/prompt-small-levers-2026-12-20.md)):

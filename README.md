@@ -291,6 +291,7 @@ services:
       WW_COLD_RESIDENT_FIRST: "${WW_COLD_RESIDENT_FIRST:-1}"  # cold experts run from VRAM when resident
       WW_PREFIX_TURN_STEPS: "${WW_PREFIX_TURN_STEPS:-1}"  # prompt steps end at turn boundaries
       WW_IDLE_OWN_OUTPUT: "${WW_IDLE_OWN_OUTPUT:-1}"  # idle re-prefill of the next agent turn
+      WW_PREFIX_OWN_OUTPUT_KV: "${WW_PREFIX_OWN_OUTPUT_KV:-1}"  # reuse the KV decode wrote for the previous answer
       WW_EARLY_STAGING: "${WW_EARLY_STAGING:-1}"  # decode MoE entry staged on the link stream
       WW_FETCH_SPLIT: "${WW_FETCH_SPLIT:-1}"  # resident experts run before fetched ones
       WW_HC_SIDE_STREAM: "${WW_HC_SIDE_STREAM:-1}"  # hyper-connection tail on a side stream
