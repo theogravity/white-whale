@@ -100,7 +100,7 @@ auth_header_file
 UV="env -C $REPO/tools uv run -q --with tokenizers==0.22.2 python"
 stamp() { echo "$1 $(date -Is) home_free=$(df --output=avail -BG /home | tail -1 | tr -d ' ')" >> "$O/$label.meta"; }
 # the vLLM arm's client flags; long_decode.py without vLLM's Prometheus checks
-EXT=(--external --external-metrics none --tokenize-kwargs '{"enable_thinking": false}'); BASE_=--baseline; NM=--no-metrics; WARMX=; APPX=(--chat-template-kwargs "$CTK")
+EXT=(--external --external-metrics none --tokenize-kwargs '{"enable_thinking": false}'); BASE_="--baseline --local-size"; NM=--no-metrics; WARMX=; APPX=(--chat-template-kwargs "$CTK")
 snap() {
     ww_curl -s -m 20 http://127.0.0.1:8001/metrics | grep -E '^flare_' > "$O/$label.prom-$1.txt"
     ww_curl -s -m 20 'http://127.0.0.1:8001/metrics?format=json' > "$O/$label.metrics-$1.json"

@@ -1,0 +1,41 @@
+start 2026-12-21T15:23:23-08:00 label=H1 engine=hyperflare
+image=ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb image_id=sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb version=0.7.5-lil-dcp 8fee68f4 harness=829ad96d
+core=/mnt/models/dsv41-flash-1214-trellismx-2.65-flare args=--deployment gb202-tp2-pool --gpus 0,1 --max-concurrency 16 --mtp-draft-tokens 7 --mtp-adaptive-verification --mtp-max-verification-token-budget 64 --mtp-adaptive-verification-alpha 1.0 --scheduler-policy balanced --pool-vram 76G --pool-ram 24G --embedding-table-storage disk --embedding-table-cache-size 16G --prefix-cache-memory 12G --kv-cache-limit memory --bypass-performance-check
+xid_before=0
+cpu_power_cap_uW=225000000
+engram_resident_before_boot=0.0%
+boot_start 2026-12-21T15:23:23-08:00 home_free=900G
+boot_to_serving_s=31
+serving 2026-12-21T15:23:54-08:00 home_free=900G
+engram_resident_serving=0.0%
+vram_after_boot 1, 386, 96956 2, 392, 96950 
+phase_boot 2026-12-21T15:23:55-08:00 home_free=900G
+warmup 2026-12-21T15:23:55-08:00 home_free=900G
+prime_rc=1 2026-12-21T15:23:56-08:00
+prime_wall_s=.146917985
+phase_prime 2026-12-21T15:23:56-08:00 home_free=900G
+engram_resident_prime=0.0%
+coding_rc=1 2026-12-21T15:25:39-08:00
+phase_coding 2026-12-21T15:25:39-08:00 home_free=900G
+c1_rc=1 2026-12-21T15:25:40-08:00
+phase_c1 2026-12-21T15:25:40-08:00 home_free=900G
+25k_rc=0 2026-12-21T15:25:41-08:00
+phase_final25k 2026-12-21T15:25:41-08:00 home_free=900G
+nhash_rc=1 2026-12-21T15:25:41-08:00
+phase_nhash 2026-12-21T15:25:41-08:00 home_free=900G
+pwarm_rc=1 2026-12-21T15:25:41-08:00
+prompt_a_19000_rc=1 2026-12-21T15:25:41-08:00
+prompt_a_62000_rc=1 2026-12-21T15:25:41-08:00
+prompt_a_160000_rc=1 2026-12-21T15:25:42-08:00
+phase_prompts-a 2026-12-21T15:25:42-08:00 home_free=900G
+prompt_w_19000_rc=1 2026-12-21T15:25:42-08:00
+prompt_w_62000_rc=1 2026-12-21T15:25:42-08:00
+phase_prompts-w 2026-12-21T15:25:42-08:00 home_free=900G
+phase_prompts-b 2026-12-21T15:25:43-08:00 home_free=900G
+engram_resident_prompts=0.0%
+engram_resident_essays=0.0%
+phase_final 2026-12-21T15:25:44-08:00 home_free=900G
+engram_resident_final=0.0%
+fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=10
+xid_after=0
+rc=0 end 2026-12-21T15:25:47-08:00 home_free=900G

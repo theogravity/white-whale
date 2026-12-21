@@ -1,0 +1,4 @@
+finish_reason: tool_calls | tool_calls: [{"id": "call_93a77d59d10269cf75cdcf1bea950439", "type": "function", "function": {"name": "web_search", "arguments": "{\"query\": \"2026 Tour de France winner\"}"}}, {"id": "call_7c0e1e51059c465e27789
+reasoning field present: True | content: I'll search for this information.
+no-tool case -> finish: stop | tool_calls: False | reasoning: True | content: 4
+TOOLCALL TEST OK

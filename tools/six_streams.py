@@ -172,6 +172,8 @@ def document(args, key, agent):
               "Repeat that exact pair on each line for 100 lines, starting immediately.")
     head = f"Vault register {seed}.\n"
     def size(text):
+        if getattr(args, "local_tok", None) is not None:  # --local-size: the thinking-disabled template, locally
+            return len(chat_ids(args.local_tok, [{"role": "user", "content": text}]))
         return query(args.base, "/v1/messages/count_tokens", key,
                      payload(text, args.output))["input_tokens"]
     nwords = min(len(words), args.input // 3)
@@ -343,7 +345,13 @@ def main():
     ap.add_argument("--tokenizer", type=Path, default=Path(ww_env.model_file("tokenizer.json")),
                     help="checkpoint tokenizer used to verify staged input IDs")
     ap.add_argument("--baseline", action="store_true", help="launch the same six clients against the serial control, without requiring concurrent engine metrics")
+    ap.add_argument("--local-size", action="store_true",
+                    help="size the --input documents with the checkpoint tokenizer's thinking-disabled chat template "
+                         "(chat_ids) instead of the server's /v1/messages/count_tokens, for servers whose count route "
+                         "does not take this OpenAI-shaped body (Hyperflare); the same token counts, so the same prompts")
     args = ap.parse_args()
+    if args.local_size and (args.save_histories or args.continue_histories or not args.input):
+        ap.error("--local-size sizes fresh --input documents only")
     if args.input is not None and not 12000 <= args.input <= 524288-args.output:
         ap.error("input plus output must fit the context and include the early needle")
     if args.rounds < 1 or args.output < 2:
@@ -356,6 +364,7 @@ def main():
         ap.error("--litellm requires native concurrency metrics")
     key, completion_key = api_keys(args.litellm)
     tok = load_tokenizer(args.tokenizer) if args.save_histories or args.continue_histories else None
+    args.local_tok = load_tokenizer(args.tokenizer) if args.local_size else None
     frozen = json.loads(args.continue_histories.read_text()) if args.continue_histories else None
     if args.seed is None:
         args.seed = frozen["seed"] if frozen is not None else DEFAULT_SEED
