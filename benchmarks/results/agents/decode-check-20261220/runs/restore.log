@@ -1,0 +1,44 @@
+2026-12-20T18:39:11-08:00 session.sh 1357518: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1331998 (python3), pid 1332007 (python3), pid 1357272 (sleep)
+2026-12-20T18:44:11-08:00 session.sh 1400966: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1331998 (python3), pid 1332007 (python3), pid 1400856 (sleep)
+2026-12-20T18:49:11-08:00 session.sh 1443772: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1418495 (python3), pid 1418496 (python3), pid 1443726 (sleep)
+2026-12-20T18:54:12-08:00 session.sh 1491833: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1491747 (sleep)
+2026-12-20T18:59:12-08:00 session.sh 1530653: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1530626 (sleep)
+2026-12-20T19:04:12-08:00 session.sh 1568935: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1567823 (sleep)
+2026-12-20T19:09:12-08:00 session.sh 1606777: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1571119 (python3), pid 1571120 (python3), pid 1605670 (sleep)
+2026-12-20T19:14:12-08:00 session.sh 1644288: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1571119 (python3), pid 1571120 (python3), pid 1643255 (sleep)
+2026-12-20T19:19:12-08:00 session.sh 1682151: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1681058 (docker), pid 1681095 (docker-compose)
+2026-12-20T19:24:13-08:00 session.sh 1721452: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1426408 (roll.sh), pid 1720182 (sleep)
+2026-12-20T19:29:13-08:00 session.sh 1758041: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1756815 (sleep), pid 1757592 (sleep)
+2026-12-20T19:34:13-08:00 session.sh 1798277: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1767136 (python3), pid 1797670 (sleep)
+2026-12-20T19:39:13-08:00 session.sh 1836912: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1836052 (sleep)
+2026-12-20T19:44:13-08:00 session.sh 1876544: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1860202 (bash), pid 1876648 (?), pid 1876649 (?)
+2026-12-20T19:49:14-08:00 stop_production: stopping white-whale; session marker /tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/production-stopped
+2026-12-20T19:59:23-08:00 matrix.sh 1916607: end of run (exit 0): nested under 1914927, which applies the restore rule at its end
+2026-12-20T20:09:00-08:00 matrix.sh 2032494: end of run (exit 0): nested under 1914927, which applies the restore rule at its end
+2026-12-20T20:09:00-08:00 session.sh 1914927: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T20:09:00-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T20:10:37-08:00 session.sh 1914927: restore outcome: production running
+2026-12-20T20:10:37-08:00 session.sh 1914927: post-check production: up
+2026-12-20T20:15:00-08:00 session.sh 2213623: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2211595 (cat)
+2026-12-20T20:20:00-08:00 session.sh 2275901: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2273762 (timeout), pid 2273763 (uv), pid 2273780 (python)
+2026-12-20T20:25:01-08:00 session.sh 2391007: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2380509 (timeout), pid 2380510 (uv), pid 2380529 (python)
+2026-12-20T20:30:01-08:00 stop_production: stopping white-whale; session marker /tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/production-stopped
+2026-12-20T20:40:11-08:00 matrix.sh 2486434: end of run (exit 0): nested under 2482361, which applies the restore rule at its end
+2026-12-20T20:40:12-08:00 session.sh 2482361: end of run: production DOWN, restoring: production host (/home/theo/llm/white-whale/deploy/.env)
+2026-12-20T20:40:12-08:00 restore_production: /home/theo/llm/white-whale/tools/ww up
+ Container white-whale Creating 
+ Container white-whale Created 
+ Container white-whale Starting 
+ Container white-whale Started 
+ Container white-whale Waiting 
+ Container white-whale Healthy 
+serving on http://127.0.0.1:8001 (image white-whale:latest)
+2026-12-20T20:41:33-08:00 session.sh 2482361: restore outcome: production running
+2026-12-20T20:41:33-08:00 session.sh 2482361: post-check production: up

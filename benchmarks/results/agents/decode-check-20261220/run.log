@@ -1,0 +1,33 @@
+2026-12-20T18:39:11-08:00 GPU job lock busy
+2026-12-20T18:44:11-08:00 GPU job lock busy
+2026-12-20T18:49:11-08:00 GPU job lock busy
+2026-12-20T18:54:12-08:00 GPU job lock busy
+2026-12-20T18:59:12-08:00 GPU job lock busy
+2026-12-20T19:04:12-08:00 GPU job lock busy
+2026-12-20T19:09:12-08:00 GPU job lock busy
+2026-12-20T19:14:12-08:00 GPU job lock busy
+2026-12-20T19:19:12-08:00 GPU job lock busy
+2026-12-20T19:24:13-08:00 GPU job lock busy
+2026-12-20T19:29:13-08:00 GPU job lock busy
+2026-12-20T19:34:13-08:00 GPU job lock busy
+2026-12-20T19:39:13-08:00 GPU job lock busy
+2026-12-20T19:44:13-08:00 GPU job lock busy
+2026-12-20T19:49:13-08:00 session start (pid 1914927); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-20T19:49:13-08:00 production idle
+2026-12-20T19:49:24-08:00 production stopped (stop_production)
+2026-12-20T19:49:24-08:00 run N1 begin
+2026-12-20T19:59:23-08:00 run N1 end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T19:53:56-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T19:59:09-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=11 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T19:59:23-08:00 run N2 begin
+2026-12-20T20:09:00-08:00 run N2 end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T20:03:28-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T20:08:47-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=10 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T20:09:00-08:00 session loop done
+2026-12-20T20:09:00-08:00 end: Xid 0 (X0 0); host settings unchanged
+2026-12-20T20:15:00-08:00 GPU job lock busy
+2026-12-20T20:20:00-08:00 GPU job lock busy
+2026-12-20T20:25:01-08:00 GPU job lock busy
+2026-12-20T20:30:01-08:00 session start (pid 2482361); Xid 0; image white-whale:522d84e sha256:cb4c9d5a01b2; production white-whale white-whale:latest
+2026-12-20T20:30:01-08:00 production idle
+2026-12-20T20:30:11-08:00 production stopped (stop_production)
+2026-12-20T20:30:11-08:00 run O1 begin
+2026-12-20T20:40:11-08:00 run O1 end rc=0 fault=0 ctx_25k_rc=0 functions=700 2026-12-20T20:34:19-08:00 ctx_400k_rc=0 functions=10080 2026-12-20T20:39:57-08:00 fatal_lines=0 out_of_memory_lines=0 moe_oom_retry_lines=6 exhausted=0 request_error_lines=0 preempt_lines=0 client_failures=0 hang=0 xid_after=0 
+2026-12-20T20:40:11-08:00 session loop done
+2026-12-20T20:40:11-08:00 end: Xid 0 (X0 0); host settings unchanged

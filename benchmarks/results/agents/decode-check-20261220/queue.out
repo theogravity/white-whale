@@ -1,0 +1,30 @@
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1331998 (python3), pid 1332007 (python3), pid 1357272 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T18:39:11-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1331998 (python3), pid 1332007 (python3), pid 1400856 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T18:44:11-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1206039 (bash), pid 1222469 (nvidia-smi), pid 1418495 (python3), pid 1418496 (python3), pid 1443726 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T18:49:11-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1491747 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T18:54:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1530626 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T18:59:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1486193 (python3), pid 1486195 (python3), pid 1567823 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:04:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1571119 (python3), pid 1571120 (python3), pid 1605670 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:09:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1476304 (nvidia-smi), pid 1571119 (python3), pid 1571120 (python3), pid 1643255 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:14:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 943632 (bash), pid 1456502 (bash), pid 1681058 (docker), pid 1681095 (docker-compose): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:19:12-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1426408 (roll.sh), pid 1720182 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:24:13-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1756815 (sleep), pid 1757592 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:29:13-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1767136 (python3), pid 1797670 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:34:13-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1748749 (bash), pid 1836052 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:39:13-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 1747325 (bash), pid 1860202 (bash), pid 1876648 (?), pid 1876649 (?): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T19:44:13-08:00 lock held by another job (exit 75): retry in 5 min
+production: up
+2026-12-20T20:10:37-08:00 queue.sh: session.sh rc=0

@@ -1,0 +1,1 @@
+2026-12-20T20:15:00-08:00 part 2: attribution boot O1 = 522d84e with the six prompt-path flags and F5 off (boot env), after N1/N2 showed 400k -3.0 to -5.8 % against the 12-16 matrix

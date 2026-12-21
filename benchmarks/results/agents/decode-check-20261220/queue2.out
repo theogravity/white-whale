@@ -1,0 +1,8 @@
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2211595 (cat): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T20:15:00-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2273762 (timeout), pid 2273763 (uv), pid 2273780 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T20:20:00-08:00 lock held by another job (exit 75): retry in 5 min
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 2192753 (bash), pid 2380509 (timeout), pid 2380510 (uv), pid 2380529 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+2026-12-20T20:25:01-08:00 lock held by another job (exit 75): retry in 5 min
+production: up
+2026-12-20T20:41:33-08:00 queue.sh: session.sh rc=0

@@ -1,0 +1,7 @@
+measure_begin: waited 1 s for builds to freeze
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c1.jsonl: waves [457, 365] mean 410.9 tok/s; hashes ['efdb1fb7', '13997366']
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c2.jsonl: waves [470, 496] mean 483.3 tok/s; hashes ['efdb1fb7', '8fa7247d', '13997366', 'd740a1b6']
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c3.jsonl: waves [555, 604] mean 579.3 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', '13997366']
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c4.jsonl: waves [621, 677] mean 649.0 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c5.jsonl: waves [674, 670] mean 672.0 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']
+/tmp/ww-dc/benchmarks/results/agents/decode-check-20261220/runs/O1-400k-c6.jsonl: waves [621, 718] mean 669.2 tok/s; hashes ['efdb1fb7', '8fa7247d', '18fa06fa', 'd28d6d62']
