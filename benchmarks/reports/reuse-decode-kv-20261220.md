@@ -151,3 +151,16 @@ multi-turn tool task in a scratch copy of a small Python repo (list, read three 
   counted.
 
 Both checks held: promoted (section below).
+
+## Promotion (2026-12-21 01:55 – 02:05 PST)
+
+- Merged `experiment/reuse-decode-kv` to `main` (`6745b4f3`; engine code identical to the measured image `c346924`:
+  no difference under `src/`, `native/`, the build files and `ww-top/`). Full suites passed (`tools/test_all.sh`:
+  Python 605, cargo 1,049 + 29 with the features, debug and release); CI green.
+- Default on in the profile, the published compose, the README block, `production.env` / `override.yml` (the harness
+  identity pins keep it 0) and the rotation template (synced).
+- `LATEST=1 deploy/build-image.sh promote white-whale:c346924` (`white-whale:previous` = `522d84e`), then the rotation
+  tool's stop and switch.
+- Roll checks: container `white-whale` on `c346924`, healthy; `WW_PREFIX_OWN_OUTPUT_KV=1` in its environment and listed
+  by `/admin/flags`; `/metrics` `own_output.kv` true; a two-turn chat through LiteLLM answered correctly; Xid 0.
+- Rollback: `WW_PREFIX_OWN_OUTPUT_KV=0` (runtime, `/admin/flags`, or `models/.env`), or `white-whale:522d84e`.
