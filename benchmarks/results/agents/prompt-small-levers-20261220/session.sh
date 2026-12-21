@@ -60,11 +60,17 @@ for step in "$@"; do
         av=PR_ARMS_$label; pv=PHASES_$label; arms=${!av:-C}; phases=${!pv:-plan1}
         log "begin $label (cold six-client 404k prime, boot [$boot], arms [$arms], phases $phases)"
         x0=$(xid_count)
+        # 250 ms free-VRAM sampler for the whole boot (warm_bracket.py samples every 2 s and keeps only the minimum);
+        # vram_phases.py cuts it per phase from runner.log.
+        nvidia-smi --query-gpu=timestamp,index,memory.free --format=csv,noheader,nounits -lms 250 \
+            -i "${WW_GPUS:-1,2}" -f "$OUT/$label.vram" &
+        smi=$!
         # shellcheck disable=SC2086
         NO_RESTORE=1 PRIME=cold BOOT_ENV="$boot" PHASES=$phases WW_BENCH_OUT=$OUT/$label \
             env -u SHELLOPTS bash "$REPO/benchmarks/harness/warm_bracket.sh" $arms > "$OUT/$label.log" 2>&1
         rc=$?
-        log "end $label rc=$rc xid $x0 -> $(xid_count); $(grep -iE 'prime' "$OUT/$label/report.md" 2>/dev/null | head -3 | tr '\n' ' ')"
+        kill "$smi" 2>/dev/null; wait "$smi" 2>/dev/null
+        log "end $label rc=$rc xid $x0 -> $(xid_count); $(python3 "$D/vram_phases.py" "$OUT" "$label" 2>&1 | tr '\n' ' ')"
         [ $rc = 0 ] && [ "$(xid_count)" = "$x0" ] || { log "$label failed: stop"; exit 5; }
         continue
     fi
