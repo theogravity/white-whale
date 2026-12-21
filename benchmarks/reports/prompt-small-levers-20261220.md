@@ -220,6 +220,9 @@ raw data [bracket-confirm/](../results/agents/prompt-small-levers-20261220/brack
   DC2 862) and in F5 (DX1 1,472, DX2 1,098): a property of the fixture, not of F5.
 - Decode: C6 583.0 / 585.7 tok/s against 581.8 / 586.3, C1 316.1 / 317.3 against 305.9 / 316.0: flat. Xid 0 → 0, no
   fatal lines, no scratch recoveries in the arms.
+- **Decision:** promoted on the user's decision (2026-12-20, ~18:35 PST). The decode floor record: one F5 boot at
+  1,242 MiB against the control's 1,550 (section 8.3, 2 s sampler); this bracket's four boots ran to completion before
+  the decision (complete, not partial).
 - **Verdict:** no consistent drop of the decode floor, decode flat, outputs identical: **F5 is promoted** with the
   measured image `white-whale:522d84e` (the merged engine code is identical to it). `WW_ENGRAM_EARLY` stays off.
 
