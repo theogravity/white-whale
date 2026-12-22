@@ -657,7 +657,7 @@ Which rows are greedy and why it matters: [Sampling](#sampling-greedy-and-t--1).
 
 - **Every decode row White Whale leads is greedy on White Whale against T = 1 on Hyperflare.** On every row where all
   engines sampled at T = 1 (planning, default set T = 1, llm-inference-bench) Hyperflare leads.
-- A T = 1 re-run of the matrix and edit rows is pending.
+- The matrix and edit rows were not re-run at T = 1 (not scheduled).
 
 ### Quality against Hyperflare
 
