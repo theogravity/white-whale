@@ -8,7 +8,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, RAM/disk KV offload, and image input.
-- **Alternative:** [NVIDIA Hyperflare](https://github.com/NVIDIA/hyperflare-inference) with its [TrellisMX 2.65-bit build](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE) is faster on this hardware for cold prefill and long-context decode. White Whale is faster for agent loops that extend cached prompts and for mid-context decode with several sessions ([White Whale or Hyperflare?](HYPERFLARE.md); 2.65-bit vs 3-bit weights, not like-for-like).
+- **Alternative:** [NVIDIA Hyperflare](https://github.com/NVIDIA/hyperflare-inference) with its [TrellisMX 2.65-bit build](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE) is faster on this hardware on most rows: cold prefill, long-context decode and decode at T = 1. White Whale fits agents that edit inside cached prompts, runs that need greedy or a chosen temperature, and Anthropic-API clients ([White Whale or Hyperflare?](HYPERFLARE.md): use cases and a feature matrix; 2.65-bit vs 3-bit weights, not like-for-like).
 
 ## Contents
 
@@ -34,7 +34,8 @@ White Whale against the author's tuned vLLM stack for the same checkpoint on the
 engine (mean); bold marks the leading engine. White Whale measured 2026-12-21 on `white-whale:c346924` (v1.5.0); vLLM's
 numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values and caveats: [BENCHMARKS.md](BENCHMARKS.md).
 
-**Decode tok/s by concurrency and context** (aggregate over all clients; vLLM 2026-12-16;
+**Decode tok/s by concurrency and context** (aggregate over all clients; greedy (T = 0) on both engines, which favours
+White Whale's drafter ([why](BENCHMARKS.md#sampling-greedy-and-t--1)); vLLM 2026-12-16;
 [details](BENCHMARKS.md#decode-by-concurrency-and-context)):
 
 | Context (prompt tokens per client) | | C1 | C2 | C3 | C4 | C5 | C6 |
@@ -55,20 +56,21 @@ numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values a
 | | vLLM | 265 | 341 | 437 | 460 | 331 | 507 |
 | | Δ | **+60 %** | **+45 %** | **+36 %** | **+44 %** | **+107 %** | **+36 %** |
 
-**Prefill, first tokens and other fixtures** (vLLM 2026-12-20; [details](BENCHMARKS.md#results)):
+**Prefill, first tokens and other fixtures** (vLLM 2026-12-20; prompt rows requested T = 0, which does not change
+them; [details](BENCHMARKS.md#results)):
 
 | Measure | White Whale | vLLM | Δ |
 |---|---:|---:|---:|
 | Cold single-prompt prefill rate, 60k / 196k / 505k tokens (vLLM: run V1) | **15.9k** / **16.1k** / **15.5k** tok/s | 15.4k / 15.2k / 14.1k tok/s | +3 / +6 / +9 % |
 | Cold six-client 404k prime, to the last first token (vLLM: run V1) | **155.7 s** | 195.1 s | −20 % |
 | Warm exact-repeat TTFT, 60k / 196k / 505k | **0.058** / **0.083** / **0.123** s | 0.172 / 0.257 / 0.399 s | −66 / −68 / −69 % |
-| Agent turns, median TTFT: tool / user | **0.144** / **0.193** s | 0.178 / 0.249 s | −19 / −22 % |
+| Agent turns (greedy), median TTFT: tool / user | **0.144** / **0.193** s | 0.178 / 0.249 s | −19 / −22 % |
 | Planning C3, T = 1, aggregate | 292.5 tok/s | **302.4 tok/s** | −3 % |
 | GSM8K-200 / HumanEval-164 (greedy, thinking off) | 99.0 / 98.2 % | 98.5 / 97.6 % | |
 
 - **v1.5.0's decode-KV reuse** cut the planning C3 gap from −19 % (2026-12-20) to −3 % ([BENCHMARKS.md](BENCHMARKS.md#planning-set-white-whale-vs-vllm-same-drafter)).
 - **vLLM still leads** planning decode (−3 to −7 %) and a burst's first client ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
-- **Against NVIDIA Hyperflare** (2.65-bit vs 3-bit weights; not like-for-like), Hyperflare leads prefill, long-context and T = 1 decode, and White Whale leads short-context decode at C4–C6 and first tokens on extended prompts ([White Whale vs Hyperflare](BENCHMARKS.md#white-whale-vs-hyperflare)).
+- **Against NVIDIA Hyperflare** (2.65-bit vs 3-bit weights, not like-for-like; Hyperflare always samples at T = 1), Hyperflare leads prefill, long-context decode and every T = 1 decode row; White Whale leads prompts that change inside the last message and greedy decode at ~25k–32k ([White Whale or Hyperflare?](HYPERFLARE.md)).
 - Earlier tables: [benchmark history](docs/notes/benchmark-history.md); terms: [glossary](docs/glossary.md).
 
 ## Showcase

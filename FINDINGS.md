@@ -1501,13 +1501,19 @@ and its planning set:
 ### Against Hyperflare (2026-12-21)
 
 **Not like-for-like: Hyperflare ran Local Inference Lab's 2.65-bit TrellisMX core, White Whale its 3-bit EXL3 pack**
-(~3–9 % fewer weight bytes per decode step for Hyperflare; its core also fixes sampling at T = 1). On the same fixtures
-and host ([BENCHMARKS.md](BENCHMARKS.md#white-whale-vs-hyperflare), [session record](benchmarks/reports/hyperflare-comparison-20261221.md)),
-Hyperflare leads prefill by 27–40 %, 404k decode by 48 / 23 % (C1 / C6), sampled decode by 42–55 % and agent-turn first
-tokens; White Whale leads short-context decode at C4–C6 (+34 to +62 %), the greedy default set and every prompt that
-extends a cached one inside the same message (Hyperflare reuses message checkpoints only). Most of Hyperflare's decode
-and prefill margin is larger than the bit width explains: the next White Whale targets are its prompt path and its
-decode at T = 1 and at long context, not the weights.
+(~3–9 % fewer weight bytes per decode step for Hyperflare). Its core fixes sampling at T = 1, while most White Whale
+harness rows are greedy ([sampling](BENCHMARKS.md#sampling-greedy-and-t--1)). Hyperflare with KV cache tiers sized like
+White Whale's ([BENCHMARKS.md](BENCHMARKS.md#white-whale-vs-hyperflare),
+[session record](benchmarks/reports/hyperflare-tiers-comparison-20261221.md)):
+
+- **Hyperflare leads:** cold prefill by 30–42 %, 404k decode by 40 / 23 % (C1 / C6, White Whale greedy),
+  llm-inference-bench (both at T = 1) by 52–66 % in every cell, planning at T = 1 by 27–54 %, agent-turn first tokens
+  by 43 %, and restoring six cached ~401k contexts (0.70 against 0.84 s; 91 s with the model card's smaller tiers).
+- **White Whale leads:** every prompt that changes inside the last message (Hyperflare reuses message checkpoints only:
+  25.6k edits 0.26 against 7.13 s first tokens), and decode at ~25k–32k from C2 and at short context C4–C6, but only
+  greedy against Hyperflare's T = 1.
+- **Next targets:** most of Hyperflare's margin is larger than the bit width explains. White Whale's prompt path and
+  its decode at T = 1 and at long context, not the weights.
 
 ## 7. Lessons
 
