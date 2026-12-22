@@ -31,7 +31,9 @@ def fp(v):
 
 
 def nd_for(v):
-    return 0 if v is not None and abs(v) >= 100 else 2 if v is not None and abs(v) < 10 else 1
+    if v is None:
+        return 1
+    return 0 if abs(v) >= 100 else 1 if abs(v) >= 10 else 2 if abs(v) >= 1 else 3
 
 
 out = {"suite": {}, "matrix": {}, "llmbench": {}}

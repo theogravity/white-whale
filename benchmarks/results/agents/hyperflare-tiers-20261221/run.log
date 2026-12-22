@@ -62,3 +62,8 @@
 2026-12-21T22:06:09-08:00 run H1 rc=0
 2026-12-21T22:06:09-08:00 host check HM1: nr_dirty=454 io_some_avg10=0.30 hyperflare_engram_resident=0.0% builds now: may run builds: none 
 2026-12-21T22:06:09-08:00 matrix HM1 hyperflare
+2026-12-21T22:23:44-08:00 matrix HM1 end rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=36 engram_resident_serving=0.0% ctx_4k_rc=0 functions=112 2026-12-21T22:09:02-08:00 engram_resident_ctx-4k=0.0% ctx_25k_rc=0 functions=700 2026-12-21T22:11:51-08:00 engram_resident_ctx-25k=0.0% ctx_32k_rc=0 functions=894 2026-12-21T22:14:49-08:00 engram_resident_ctx-32k=0.0% ctx_128k_rc=0 functions=3360 2026-12-21T22:17:59-08:00 ctx_128k_c2_incomplete ctx_128k_c3_incomplete ctx_128k_c4_incomplete ctx_128k_c5_incomplete ctx_128k_c6_incomplete engram_resident_ctx-128k=0.0% ctx_400k_rc=0 functions=10080 2026-12-21T22:23:33-08:00 ctx_400k_c2_incomplete ctx_400k_c3_incomplete ctx_400k_c4_incomplete ctx_400k_c5_incomplete ctx_400k_c6_incomplete engram_resident_ctx-400k=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 client_failures=10 xid_after=0 
+2026-12-21T22:23:44-08:00 run HM1 rc=0
+2026-12-21T22:23:44-08:00 host check H2: nr_dirty=263 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T22:23:44-08:00 arm H2 hyperflare QUALITY=1
+2026-12-21T22:23:45-08:00 begin H2 hyperflare [QUALITY=1]; gpu1/2 apps: [] home_free=898G xid=0
