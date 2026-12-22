@@ -1,0 +1,2 @@
+Terminated                 env -u SHELLOPTS SERVER=external WORDS=127000 WAVES=1 CLIENTS=$c SEED=$seed bash $H/long_ctx.sh "$label-$n" > "$O/$label-$n.out" 2>&1
+production: DOWN

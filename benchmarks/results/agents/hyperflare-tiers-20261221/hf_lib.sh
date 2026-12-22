@@ -1,14 +1,16 @@
 #!/bin/bash
 # Session hyperflare-tiers-20261221 (2026-12-21): session hyperflare-20261221's launch helpers with the KV cache tiers
 # changed to match White Whale's production tiers (~/llm/models/white-whale.yml: live KV swap 48 GiB RAM + 128 GiB disk,
-# prefix cache 6 GiB RAM + 64 GiB disk, both disk tiers on /home):
-#   - --kv-cache-extend HF_KV_EXTEND (default: a token target sized to ~48 GiB of host RAM, see the report): online KV
-#     beyond VRAM in host-backed CUDA VMM; idle checkpoints demote there and are promoted back on a hit, the role of
-#     White Whale's live KV swap RAM tier (the card leaves it at `auto`, which committed no host pages on this host);
-#   - --prefix-cache-memory 6G (White Whale's prefix RAM tier; the card had 12G);
+# prefix cache 6 GiB RAM + 64 GiB disk, both disk tiers on /home; 54 GiB RAM + 192 GiB disk in all):
+#   - --prefix-cache-memory 54G (the card had 12G): all of White Whale's RAM tiers. Binary units: flare reports it as
+#     47.5 GiB of checkpoint slots + 6.8 GiB prepared-input limit (12G was 10.5 + 1.5);
 #   - --prefix-cache-disk /prefix --prefix-cache-disk-limit 192G: HF_PREFIX_DIR on /home (PCIe 5 NVMe), emptied before
 #     every boot (a fresh tier per boot, as the White Whale harness does); Hyperflare has no disk tier for live KV, so
 #     White Whale's two disk tiers (128 + 64 GiB) go to its one prefix disk tier;
+#   - --kv-cache-extend NOT passed (as on the card; HF_KV_EXTEND only for the smoke variants): the card's boot keeps
+#     7.08M KV tokens in VRAM and no host KV pages. Any explicit value (auto, 21.5M, 39.3M tokens) moved KV into host
+#     VMM and shrank the VRAM KV to 3.5M / 0.13M tokens (smokes S1 - S3; 0.13M: a cold 401k essay prefilled at half
+#     speed, decode 141 tok/s): no host-RAM live-KV tier comparable to White Whale's swap RAM tier on this core;
 #   - no lossless KV compression (White Whale has none).
 # Everything else is the card configuration below, unchanged. Session hyperflare-20261221's header follows.
 # Session hyperflare-20261221: Hyperflare (NVIDIA hyperflare-inference, `flare` runtime) launch helpers, sourced by
@@ -37,8 +39,8 @@ HF_CORE=${HF_CORE:-/mnt/models/dsv41-flash-1214-trellismx-2.65-flare}
 HF_STATE=${HF_STATE:-$HOME/.cache/flare-hyperflare}
 HF_NAME=hyperflare
 HF_PREFIX_DIR=${HF_PREFIX_DIR:-$HF_STATE/prefix}
-HF_KV_EXTEND=${HF_KV_EXTEND:-21500000}
-HF_PREFIX_MEM=${HF_PREFIX_MEM:-6G}
+HF_KV_EXTEND=${HF_KV_EXTEND:-}
+HF_PREFIX_MEM=${HF_PREFIX_MEM:-54G}
 HF_PREFIX_DISK_LIMIT=${HF_PREFIX_DISK_LIMIT:-192G}
 # signing key of the core (flare inspect --publisher-keys: "local-inference-lab (signatures verified)", "published key")
 FLARE_FPR=${FLARE_FPR:-937c0143f6856d3ee8ad164f62e3d804bd825d7a8750d0accb9a5849f703a8c1}
@@ -50,9 +52,9 @@ HF_ARGS=(--deployment gb202-tp2-pool
          --pool-vram 76G --pool-ram 24G
          --embedding-table-storage disk --embedding-table-cache-size 16G
          --prefix-cache-memory "$HF_PREFIX_MEM" --kv-cache-limit memory
-         --kv-cache-extend "$HF_KV_EXTEND"
          --prefix-cache-disk /prefix --prefix-cache-disk-limit "$HF_PREFIX_DISK_LIMIT"
          --bypass-performance-check)
+[ -n "$HF_KV_EXTEND" ] && HF_ARGS+=(--kv-cache-extend "$HF_KV_EXTEND")
 HF_FATAL_RE='panicked|CUDA_ERROR|illegal memory|Xid|fatal error|FATAL|out of memory|SIGSEGV|core dumped'
 
 hf_key_file() { # the harness key into a 0600 file outside the repository (never on a command line)

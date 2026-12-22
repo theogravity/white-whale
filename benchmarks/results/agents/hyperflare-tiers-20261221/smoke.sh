@@ -9,9 +9,11 @@ S=$REPO/benchmarks/results/agents/hyperflare-tiers-20261221
 O=$S/smoke; mkdir -p "$O"
 export WW_BENCH_OUT=$O WW_SESSION_DIR=$O NO_RESTORE=1
 label=$1
-# tier variants compared before the session (the report's "Tier choice"): S2 = extension sized to ~48 GiB of host RAM
-# + 6G prefix memory; S3 = no extension (auto) + all 54G as prefix memory; both with the 192G prefix disk tier
+# tier variants compared before the session (the report's "Tier choice"), all with the 192G prefix disk tier:
+# S1 = --kv-cache-extend 21500000 + 6G prefix memory (no key file: boot only); S2 = --kv-cache-extend 39300000 (~48 GiB
+# of host RAM) + 6G; S3 = --kv-cache-extend auto + 54G; S4 and later = the session's configuration (flag omitted, 54G)
 case $label in
+    S1) export HF_KV_EXTEND=21500000 HF_PREFIX_MEM=6G ;;
     S2) export HF_KV_EXTEND=39300000 HF_PREFIX_MEM=6G ;;
     S3) export HF_KV_EXTEND=auto HF_PREFIX_MEM=54G ;;
 esac

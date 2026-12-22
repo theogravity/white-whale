@@ -97,7 +97,7 @@ for run in $RUNS; do
     [ "$(free_g)" -ge 80 ] || { log "/home free $(free_g)G < 80G before $run: stop"; touch "$S/ATTENTION"; break; }
     hostcheck "$run"
     case $run in
-        S*) log "smoke $run $HF_KV_EXTEND"; env -u SHELLOPTS bash "$S/smoke.sh" "$run" > "$S/smoke-$run.out" 2>&1; rc=$? ;;
+        S*) log "smoke $run"; env -u SHELLOPTS bash "$S/smoke.sh" "$run" > "$S/smoke-$run.out" 2>&1; rc=$? ;;
         P*) log "probe $run"; env -u SHELLOPTS bash "$S/probe.sh" "$run" > "$S/probe-$run.out" 2>&1; rc=$? ;;
         H1) log "arm H1 hyperflare LLMBENCH=1"; env -u SHELLOPTS bash "$S/arm.sh" H1 hyperflare LLMBENCH=1 > "$S/arm-H1.out" 2>&1; rc=$? ;;
         H2) log "arm H2 hyperflare QUALITY=1"; env -u SHELLOPTS bash "$S/arm.sh" H2 hyperflare QUALITY=1 > "$S/arm-H2.out" 2>&1; rc=$? ;;
