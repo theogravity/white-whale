@@ -1,4 +1,4 @@
-white-whale:latest sha256:ec2bced6e0871da693a5bbc6a08b3c08504e900e7de83809723ad1782e548082 starting 2026-12-22T05:11:14.521331761Z
+white-whale:latest sha256:ec2bced6e0871da693a5bbc6a08b3c08504e900e7de83809723ad1782e548082 starting 2026-12-22T07:26:02.330752377Z
 /home/theo/llm/white-whale/plans -> /plans
 /home/theo/.cache/white-whale/prefix -> /prefix
 /mnt/models/dsv41-flash-1214-exl3 -> /mnt/models/dsv41-flash-1214-exl3

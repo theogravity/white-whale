@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare-tiers/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare-tiers/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare-tiers/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM2-32k-c1.jsonl: waves [467, 336] mean 401.3 tok/s; hashes ['79f57f46', '013d174e']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM2-32k-c2.jsonl: waves [424, 425] mean 424.6 tok/s; hashes ['85ee5649', 'f1735062', 'dab5596e', 'd37cf641']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM2-32k-c3.jsonl: waves [497, 518] mean 507.7 tok/s; hashes ['3d87c418', '569880b6', '01a02718', '09f6a754']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM2-32k-c4.jsonl: waves [572, 578] mean 574.9 tok/s; hashes ['f30e839f', '41ae77f0', 'f97d44f5', '33c6f58a']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM2-32k-c6.jsonl: waves [667, 593] mean 630.0 tok/s; hashes ['d3281494', '865631f3', '22a4758e', '35ea33b6']

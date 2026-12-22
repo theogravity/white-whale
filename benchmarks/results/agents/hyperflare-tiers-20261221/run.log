@@ -67,3 +67,15 @@
 2026-12-21T22:23:44-08:00 host check H2: nr_dirty=263 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
 2026-12-21T22:23:44-08:00 arm H2 hyperflare QUALITY=1
 2026-12-21T22:23:45-08:00 begin H2 hyperflare [QUALITY=1]; gpu1/2 apps: [] home_free=898G xid=0
+2026-12-21T23:08:25-08:00 end H2 rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=35 engram_resident_serving=0.0% prime_wall_s=123.305502661 engram_resident_prime=0.0% engram_resident_prompts=0.0% engram_resident_essays=0.0% engram_resident_final=0.0% quality_rc=0 --- GSM8K-200 + HumanEval-164 (greedy, thinking off, sandboxed): DeepSeek V4.1 Flash GSM8K first 200: 197/200 = 98.5%  (truncated 0, errors 0, 66s) DeepSeek V4.1 Flash HumanEval 164: 155/164 = 94.5%  (truncated 0, errors 0, 52s)  qneedles_100k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"}  qneedles_400k={"kind": "summary", "words": 127000, "hits": 5, "of": 5, "think_style": "none"}  qneedles_100k-2k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"}  fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=4 xid_after=0  home_free=898G
+2026-12-21T23:08:25-08:00 run H2 rc=0
+2026-12-21T23:08:25-08:00 host busy before HM2: nr_dirty=984 io_some_avg10=3.31; waiting
+2026-12-21T23:08:55-08:00 host check HM2: nr_dirty=2261 io_some_avg10=0.16 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T23:08:55-08:00 matrix HM2 hyperflare
+2026-12-21T23:26:02-08:00 matrix HM2 end rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=36 engram_resident_serving=0.0% ctx_4k_rc=0 functions=112 2026-12-21T23:11:48-08:00 engram_resident_ctx-4k=0.0% ctx_25k_rc=0 functions=700 2026-12-21T23:14:38-08:00 engram_resident_ctx-25k=0.0% ctx_32k_rc=0 functions=894 2026-12-21T23:17:26-08:00 ctx_32k_c5_incomplete engram_resident_ctx-32k=0.0% ctx_128k_rc=0 functions=3360 2026-12-21T23:20:34-08:00 ctx_128k_c2_incomplete ctx_128k_c3_incomplete ctx_128k_c4_incomplete ctx_128k_c5_incomplete ctx_128k_c6_incomplete engram_resident_ctx-128k=0.0% ctx_400k_rc=0 functions=10080 2026-12-21T23:25:50-08:00 ctx_400k_c2_incomplete ctx_400k_c3_incomplete ctx_400k_c4_incomplete ctx_400k_c5_incomplete ctx_400k_c6_incomplete engram_resident_ctx-400k=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 client_failures=11 xid_after=0 
+2026-12-21T23:26:02-08:00 run HM2 rc=0
+2026-12-21T23:26:02-08:00 session loop done
+2026-12-21T23:26:02-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T23:26:02-08:00 model-cli switch rc=0
+2026-12-21T23:27:22-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T23:27:23-08:00 end: Xid 0 (X0 0); /home free 898G; host settings unchanged
