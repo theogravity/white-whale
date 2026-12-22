@@ -67,6 +67,7 @@ numbers are from 2026-12-20 and 2026-12-16, not re-run. Method, per-run values a
 
 - **v1.5.0's decode-KV reuse** cut the planning C3 gap from −19 % (2026-12-20) to −3 % ([BENCHMARKS.md](BENCHMARKS.md#planning-set-white-whale-vs-vllm-same-drafter)).
 - **vLLM still leads** planning decode (−3 to −7 %) and a burst's first client ([where vLLM leads](BENCHMARKS.md#where-vllm-still-wins)).
+- **Against NVIDIA Hyperflare** (2.65-bit vs 3-bit weights; not like-for-like), Hyperflare leads prefill, long-context and T = 1 decode, and White Whale leads short-context decode at C4–C6 and first tokens on extended prompts ([White Whale vs Hyperflare](BENCHMARKS.md#white-whale-vs-hyperflare)).
 - Earlier tables: [benchmark history](docs/notes/benchmark-history.md); terms: [glossary](docs/glossary.md).
 
 ## Showcase
