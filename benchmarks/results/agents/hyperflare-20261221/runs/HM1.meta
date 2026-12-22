@@ -12,3 +12,39 @@ vram_after_boot 1, 386, 96956 2, 392, 96950
 phase_boot 2026-12-21T16:31:23-08:00 home_free=902G
 warmup 2026-12-21T16:31:23-08:00 home_free=902G
 ctx_4k_start 2026-12-21T16:31:23-08:00 home_free=902G
+ctx_4k_rc=0 functions=112 2026-12-21T16:33:42-08:00
+phase_ctx-4k 2026-12-21T16:33:42-08:00 home_free=902G
+engram_resident_ctx-4k=0.0%
+ctx_25k_start 2026-12-21T16:33:43-08:00 home_free=902G
+ctx_25k_rc=0 functions=700 2026-12-21T16:36:31-08:00
+phase_ctx-25k 2026-12-21T16:36:31-08:00 home_free=902G
+engram_resident_ctx-25k=0.0%
+ctx_32k_start 2026-12-21T16:36:32-08:00 home_free=902G
+ctx_32k_rc=0 functions=894 2026-12-21T16:39:29-08:00
+ctx_32k_c4_incomplete
+ctx_32k_c6_incomplete
+phase_ctx-32k 2026-12-21T16:39:29-08:00 home_free=902G
+engram_resident_ctx-32k=0.0%
+ctx_128k_start 2026-12-21T16:39:31-08:00 home_free=902G
+ctx_128k_rc=0 functions=3360 2026-12-21T16:42:41-08:00
+ctx_128k_c2_incomplete
+ctx_128k_c3_incomplete
+ctx_128k_c4_incomplete
+ctx_128k_c5_incomplete
+ctx_128k_c6_incomplete
+phase_ctx-128k 2026-12-21T16:42:41-08:00 home_free=902G
+engram_resident_ctx-128k=0.0%
+ctx_400k_start 2026-12-21T16:42:43-08:00 home_free=902G
+ctx_400k_rc=0 functions=10080 2026-12-21T16:48:03-08:00
+ctx_400k_c2_incomplete
+ctx_400k_c3_incomplete
+ctx_400k_c4_incomplete
+ctx_400k_c5_incomplete
+ctx_400k_c6_incomplete
+phase_ctx-400k 2026-12-21T16:48:03-08:00 home_free=902G
+engram_resident_ctx-400k=0.0%
+phase_final 2026-12-21T16:48:04-08:00 home_free=902G
+engram_resident_final=0.0%
+fatal_lines=0 warn_lines=0 error_lines=0 client_failures=12
+xid_after=0
+rc=0 end 2026-12-21T16:48:12-08:00 home_free=902G

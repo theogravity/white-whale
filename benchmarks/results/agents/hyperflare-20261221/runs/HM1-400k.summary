@@ -1,0 +1,61 @@
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-400k-c1.jsonl: waves [447, 454] mean 450.8 tok/s; hashes ['8d82ea6f', '2fd62437']

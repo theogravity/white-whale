@@ -1,0 +1,30 @@
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 172, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 167, in main
+    **wave(url, key, args.clients, idx * args.vary, args.functions, args.distinct,
+      ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           args.max_tokens, expect))), flush=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/edit_scaling.py", line 123, in wave
+    raise RuntimeError("streams did not overlap")
+RuntimeError: streams did not overlap
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c1.jsonl: waves [449, 407] mean 428.0 tok/s; hashes ['c8c33d9b', '6049e8e6']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c2.jsonl: waves [438, 496] mean 466.8 tok/s; hashes ['2b860d45', '33fd5709', '7643a80b', '2435f59b']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c3.jsonl: waves [499, 515] mean 507.0 tok/s; hashes ['ec35da56', '4ba9489d', '875e50e9', 'cd843c4a']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c4.jsonl: waves [552] mean 551.7 tok/s; hashes ['abd28e87', 'da0ca3ce', '90a115ce', '6dd5aa9f']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c5.jsonl: waves [654, 624] mean 639.3 tok/s; hashes ['073ffd41', 'daac8200', '6ef90b3d', '62c82fdd']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/runs/HM1-32k-c6.jsonl: waves [640] mean 640.0 tok/s; hashes ['fb06b789', '5ecde968', '8954e253', '78aa2238']
