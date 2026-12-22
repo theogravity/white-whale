@@ -1,0 +1,25 @@
+{"check": "metrics default is JSON", "ok": true, "ctype": "application/json"}
+{"check": "metrics Accept text/plain is Prometheus", "ok": true, "ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+{"check": "metrics Prometheus scraper Accept is Prometheus", "ok": true, "ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+{"check": "metrics ?format=prometheus is Prometheus", "ok": true, "ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+{"check": "metrics */* is JSON", "ok": true, "ctype": "application/json"}
+{"check": "plain request repeatable (info)", "ok": true, "cold": "a0136f419836", "warm": "a0136f419836"}
+{"check": "continuous-usage stream text equals the plain request", "ok": true, "stream": "a0136f419836", "plain": "a0136f419836", "finish": "length"}
+{"check": "ignore_eos false equals the plain request", "ok": true, "explicit": "a0136f419836"}
+{"check": "every chunk carries usage", "ok": true, "chunks": 402}
+{"check": "usage monotonic, first 0", "ok": true, "first": 0, "last": 400}
+{"check": "finish chunk usage equals the final usage", "ok": true, "finish": 400, "final": 400}
+{"check": "stream tokens equal the plain request", "ok": true, "stream": 400, "plain": 400}
+{"check": "total = prompt + completion on every chunk", "ok": true}
+{"check": "several tokens per chunk occur (speculative steps; info)", "ok": true, "max_step": 2, "chunks_with_more_than_one": 1}
+{"check": "plain short answer ends before the limit", "ok": true, "tokens": 10}
+{"check": "ignore_eos runs to max_tokens", "ok": true, "tokens": 256, "finish": "length"}
+{"check": "ignore_eos keeps the plain answer as its prefix", "ok": true, "plain_content": "ok", "ignore_content": "ok<\uff5cbegin\u2581of\u2581sentence\uff5c># \u601d\u8003\u8fc7\u7a0b\n\n\u7528\u6237\u8981\u6c42\u56de\u590d\u5355\u8bcd ok\u3002\u9700\u8981\u53ea\u8f93\u51fa ok\u3002</think>ok<\uff5cbegin\u2581of\u2581sentence\uff5c># \n\u601d\u8003\u8fc7\u7a0b\n\n\u7528\u6237\u8981\u6c42\u56de\u590d\u5355\u8bcd ok\u3002\u9700\u8981\u53ea\u8f93\u51fa ok\u3002</think>ok@@@ \u601d\u8003\u8fc7\u7a0b \u7528\u6237\u8981\u6c42\u56de\u590d\u5355\u8bcd ok\u3002\u9700\u8981\u53ea\u8f93\u51fa ok\u3002 </thin"}
+{"check": "no end-of-sequence text", "ok": true}
+{"check": "ignore_eos stream reaches max_tokens with continuous usage", "ok": true}
+{"check": "non-boolean ignore_eos is a 400", "ok": true, "code": 400}
+{"check": "flag set", "ok": true, "code": 200, "body": "{\"applied\":{\"WW_METRICS_FORMAT\":\"prometheus\"},\"generation\":1,\"quiesced\":true}"}
+{"check": "flag on: no Accept gets Prometheus", "ok": true, "ctype": "text/plain; version=0.0.4; charset=utf-8"}
+{"check": "flag on: Accept application/json gets JSON", "ok": true, "ctype": "application/json"}
+{"check": "flag reset: JSON again", "ok": true, "ctype": "application/json"}
+{"check": "flags back to the boot values", "ok": true}

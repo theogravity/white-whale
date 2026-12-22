@@ -1,0 +1,38 @@
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3415182 (bash), pid 3425158 (sleep): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3441636 (bash), pid 3441695 (bash), pid 3534021 (timeout), pid 3534022 (bash), pid 3538279 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3441636 (bash), pid 3441695 (bash), pid 3611047 (timeout), pid 3611048 (bash), pid 3611118 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3441636 (bash), pid 3441695 (bash), pid 3695350 (timeout), pid 3695351 (uv), pid 3695369 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3441636 (bash), pid 3441695 (bash), pid 3777643 (timeout), pid 3777644 (uv), pid 3777660 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3441636 (bash), pid 3441695 (bash), pid 3852578 (timeout), pid 3852579 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3941312 (bash), pid 3946937 (timeout), pid 3946938 (bash), pid 3958260 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 3941312 (bash), pid 4047175 (timeout), pid 4047187 (bash), pid 4047291 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash), pid 4142589 (timeout), pid 4142590 (uv), pid 4142606 (python): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash), pid 4192141 (timeout), pid 4192142 (bash), pid 4192185 (python3): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 105084 (timeout), pid 105085 (uv), pid 105103 (python), pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 197949 (timeout), pid 197950 (uv), pid 197967 (python), pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 270532 (timeout), pid 270533 (uv), pid 270550 (python), pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 377330 (timeout), pid 377331 (python3), pid 3439816 (bash), pid 4099213 (bash), pid 4099233 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 394695 (bash), pid 456171 (timeout), pid 456172 (bash), pid 456264 (python3), pid 3439816 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+session.sh: refused: the GPU job lock /tmp/ds4-gpu-job.lock is held by pid 394695 (bash), pid 479154 (timeout), pid 479155 (bash), pid 525680 (python3), pid 3439816 (bash): one GPU job at a time; production and the GPUs were not touched (benchmarks/harness/README.md, GPU job lock)
+no API key: the server at http://127.0.0.1:8001 requires one; put WW_API_KEY=<token> in deploy/.env (or in the file its WW_ENV_FILE line names), or set WW_ENV_FILE / API_KEY
+2026-12-21T18:24:47-08:00 boot white-whale:9aa9b52
+2026-12-21T18:26:15-08:00 serving after 88 s
+2026-12-21T18:26:15-08:00 identity: greedy planning C1
+2026-12-21T18:32:43-08:00 greedy sha 61da3309f2d4 ok
+2026-12-21T18:32:43-08:00 api_conformance.py (live)
+2026-12-21T18:32:50-08:00 api_conformance rc=0
+2026-12-21T18:32:50-08:00 live_checks.py
+2026-12-21T18:33:00-08:00 live_checks rc=0 (25/25 passed)
+2026-12-21T18:33:00-08:00 flag set: {"applied":{"WW_METRICS_FORMAT":"prometheus"},"generation":3,"quiesced":true}
+2026-12-21T18:33:00-08:00 gate: shards not fully resident, reading them once
+2026-12-21T18:33:14-08:00 gate wait: dl=0 dirty=148384 io_avg10=0.00 nonresident=2
+2026-12-21T18:33:44-08:00 gate: shards not fully resident, reading them once
+2026-12-21T18:34:21-08:00 gate wait: dl=0 dirty=1635 io_avg10=0.74 nonresident=2
+2026-12-21T18:34:51-08:00 gate: shards not fully resident, reading them once
+2026-12-21T18:35:05-08:00 gate wait: dl=0 dirty=1369 io_avg10=0.49 nonresident=1
+2026-12-21T18:35:35-08:00 gate ok: dl=0 dirty=1088 io_avg10=0.35 nonresident=0
+2026-12-21T18:35:36-08:00 tool run
+2026-12-21T18:44:31-08:00 tool rc=0
+2026-12-21T18:44:32-08:00 fatal lines: 0
+2026-12-21T18:44:32-08:00 session complete
+production: up

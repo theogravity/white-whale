@@ -1,0 +1,174 @@
+# White Whale: the vllm:* families below are compatibility aliases of the white_whale_* counters further down, for clients that read vLLM's names (API.md, Prometheus format).
+# HELP vllm:num_requests_running Alias of white_whale_requests_running.
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running 0
+# HELP vllm:num_requests_waiting Requests not resident: white_whale_requests_waiting + white_whale_requests_swapped.
+# TYPE vllm:num_requests_waiting gauge
+vllm:num_requests_waiting 0
+# HELP vllm:kv_cache_usage_perc Alias of white_whale_kv_usage_ratio (0-1).
+# TYPE vllm:kv_cache_usage_perc gauge
+vllm:kv_cache_usage_perc 0
+# HELP vllm:prompt_tokens_total Prompt tokens, computed plus restored from the prefix cache.
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total 1527895
+# HELP vllm:prompt_tokens_by_source_total Prompt tokens by source: local_compute = prefilled, local_cache_hit = restored.
+# TYPE vllm:prompt_tokens_by_source_total counter
+vllm:prompt_tokens_by_source_total{source="local_compute"} 273495
+vllm:prompt_tokens_by_source_total{source="local_cache_hit"} 1254400
+# HELP vllm:prompt_tokens_cached_total Prompt tokens restored from the prefix cache.
+# TYPE vllm:prompt_tokens_cached_total counter
+vllm:prompt_tokens_cached_total 1254400
+# HELP vllm:generation_tokens_total Alias of white_whale_generation_tokens_total.
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total 69005
+# HELP vllm:request_success_total Alias of white_whale_requests_completed_total.
+# TYPE vllm:request_success_total counter
+vllm:request_success_total 45
+# HELP vllm:request_prefill_time_seconds Admission to first token (white_whale_request_prefill_seconds).
+# TYPE vllm:request_prefill_time_seconds histogram
+vllm:request_prefill_time_seconds_bucket{le="+Inf"} 45
+vllm:request_prefill_time_seconds_sum 27.765940829999998
+vllm:request_prefill_time_seconds_count 45
+# HELP vllm:time_to_first_token_seconds Arrival to first token (white_whale_time_to_first_token_seconds).
+# TYPE vllm:time_to_first_token_seconds histogram
+vllm:time_to_first_token_seconds_bucket{le="+Inf"} 45
+vllm:time_to_first_token_seconds_sum 27.835336224
+vllm:time_to_first_token_seconds_count 45
+# HELP vllm:spec_decode_num_drafts_total Draft rounds, learned + lookup.
+# TYPE vllm:spec_decode_num_drafts_total counter
+vllm:spec_decode_num_drafts_total 21418
+# HELP vllm:spec_decode_num_draft_tokens_total Draft tokens proposed, learned + lookup.
+# TYPE vllm:spec_decode_num_draft_tokens_total counter
+vllm:spec_decode_num_draft_tokens_total 71919
+# HELP vllm:spec_decode_num_accepted_tokens_total Draft tokens accepted, learned + lookup.
+# TYPE vllm:spec_decode_num_accepted_tokens_total counter
+vllm:spec_decode_num_accepted_tokens_total 47536
+# HELP white_whale_build_info Engine build: version, revision, image label.
+# TYPE white_whale_build_info gauge
+white_whale_build_info{version="0.1.0",revision="9aa9b52d2c81bb4ef370365db7b5c8ee06de8469",image=""} 1
+# HELP white_whale_up 1 while GET /health answers 200, else 0.
+# TYPE white_whale_up gauge
+white_whale_up 1
+# HELP white_whale_uptime_seconds Seconds since the engine started serving.
+# TYPE white_whale_uptime_seconds gauge
+white_whale_uptime_seconds 564.262903966
+# HELP white_whale_max_sequences Resident request slots (WW_MAX_SEQS).
+# TYPE white_whale_max_sequences gauge
+white_whale_max_sequences 6
+# HELP white_whale_requests_running Requests resident in a slot (prefill, decode).
+# TYPE white_whale_requests_running gauge
+white_whale_requests_running 0
+# HELP white_whale_requests_prefilling Resident requests still in their prompt.
+# TYPE white_whale_requests_prefilling gauge
+white_whale_requests_prefilling 0
+# HELP white_whale_requests_waiting Requests queued for admission.
+# TYPE white_whale_requests_waiting gauge
+white_whale_requests_waiting 0
+# HELP white_whale_requests_swapped Requests suspended to the swap tier.
+# TYPE white_whale_requests_swapped gauge
+white_whale_requests_swapped 0
+# HELP white_whale_requests_started_total Requests admitted.
+# TYPE white_whale_requests_started_total counter
+white_whale_requests_started_total 45
+# HELP white_whale_requests_completed_total Requests answered without an error.
+# TYPE white_whale_requests_completed_total counter
+white_whale_requests_completed_total 45
+# HELP white_whale_requests_cancelled_total Requests whose client went away.
+# TYPE white_whale_requests_cancelled_total counter
+white_whale_requests_cancelled_total 0
+# HELP white_whale_request_errors_total Error responses of requests.
+# TYPE white_whale_request_errors_total counter
+white_whale_request_errors_total 3
+# HELP white_whale_http_responses_total HTTP error responses by status class.
+# TYPE white_whale_http_responses_total counter
+white_whale_http_responses_total{class="4xx"} 3
+white_whale_http_responses_total{class="5xx"} 0
+# HELP white_whale_generation_tokens_total Output tokens committed, thinking included (end-of-sequence counted as in usage).
+# TYPE white_whale_generation_tokens_total counter
+white_whale_generation_tokens_total 69005
+# HELP white_whale_reasoning_tokens_total Output tokens inside thinking segments.
+# TYPE white_whale_reasoning_tokens_total counter
+white_whale_reasoning_tokens_total 65444
+# HELP white_whale_prompt_tokens_total Prompt tokens: computed (prefilled) or cached (restored).
+# TYPE white_whale_prompt_tokens_total counter
+white_whale_prompt_tokens_total{source="computed"} 273495
+white_whale_prompt_tokens_total{source="cached"} 1254400
+# HELP white_whale_kv_tokens KV rows held by the resident requests (prompt and output).
+# TYPE white_whale_kv_tokens gauge
+white_whale_kv_tokens 0
+# HELP white_whale_kv_capacity_tokens Resident slots x the context window.
+# TYPE white_whale_kv_capacity_tokens gauge
+white_whale_kv_capacity_tokens 3145728
+# HELP white_whale_kv_usage_ratio white_whale_kv_tokens / white_whale_kv_capacity_tokens.
+# TYPE white_whale_kv_usage_ratio gauge
+white_whale_kv_usage_ratio 0
+# HELP white_whale_time_to_first_token_seconds Arrival (headers received) to the first output token.
+# TYPE white_whale_time_to_first_token_seconds summary
+white_whale_time_to_first_token_seconds_sum 27.835336224
+white_whale_time_to_first_token_seconds_count 45
+# HELP white_whale_request_prefill_seconds Admission (prefix restore included) to the first output token.
+# TYPE white_whale_request_prefill_seconds summary
+white_whale_request_prefill_seconds_sum 27.765940829999998
+white_whale_request_prefill_seconds_count 45
+# HELP white_whale_spec_draft_tokens_total Draft tokens proposed, by source.
+# TYPE white_whale_spec_draft_tokens_total counter
+white_whale_spec_draft_tokens_total{source="learned"} 68517
+white_whale_spec_draft_tokens_total{source="lookup"} 3402
+# HELP white_whale_spec_accepted_tokens_total Draft tokens accepted, by source.
+# TYPE white_whale_spec_accepted_tokens_total counter
+white_whale_spec_accepted_tokens_total{source="learned"} 46412
+white_whale_spec_accepted_tokens_total{source="lookup"} 1124
+# HELP white_whale_spec_rounds_total Draft rounds, by source.
+# TYPE white_whale_spec_rounds_total counter
+white_whale_spec_rounds_total{source="learned"} 21275
+white_whale_spec_rounds_total{source="lookup"} 143
+# HELP white_whale_expert_cache_hits_total Expert cache full-slot hits.
+# TYPE white_whale_expert_cache_hits_total counter
+white_whale_expert_cache_hits_total 15982091
+# HELP white_whale_expert_cache_misses_total Expert cache full-slot misses.
+# TYPE white_whale_expert_cache_misses_total counter
+white_whale_expert_cache_misses_total 102925
+# HELP white_whale_expert_cache_evictions_total Expert cache slots evicted.
+# TYPE white_whale_expert_cache_evictions_total counter
+white_whale_expert_cache_evictions_total 90023
+# HELP white_whale_expert_cache_resident_experts Resident full-slot equivalents.
+# TYPE white_whale_expert_cache_resident_experts gauge
+white_whale_expert_cache_resident_experts 12902
+# HELP white_whale_expert_cache_capacity_experts The cache budget in full slots.
+# TYPE white_whale_expert_cache_capacity_experts gauge
+white_whale_expert_cache_capacity_experts 12902
+# HELP white_whale_expert_cache_usage_ratio Resident / capacity (above 1 when grown).
+# TYPE white_whale_expert_cache_usage_ratio gauge
+white_whale_expert_cache_usage_ratio 1
+# HELP white_whale_prefix_tier_ram_bytes Prefix tier RAM bytes.
+# TYPE white_whale_prefix_tier_ram_bytes gauge
+white_whale_prefix_tier_ram_bytes 3460126720
+# HELP white_whale_prefix_tier_ram_capacity_bytes WW_PREFIX_RAM_MIB in bytes.
+# TYPE white_whale_prefix_tier_ram_capacity_bytes gauge
+white_whale_prefix_tier_ram_capacity_bytes 6442450944
+# HELP white_whale_prefix_tier_disk_bytes Prefix tier snapshot files.
+# TYPE white_whale_prefix_tier_disk_bytes gauge
+white_whale_prefix_tier_disk_bytes 3460132480
+# HELP white_whale_prefix_tier_disk_capacity_bytes WW_PREFIX_DISK_MIB in bytes.
+# TYPE white_whale_prefix_tier_disk_capacity_bytes gauge
+white_whale_prefix_tier_disk_capacity_bytes 68719476736
+# HELP white_whale_prefix_tier_restores_total Snapshots restored at admission.
+# TYPE white_whale_prefix_tier_restores_total counter
+white_whale_prefix_tier_restores_total 34
+# HELP white_whale_prefix_tier_restore_tokens_total Prompt tokens they covered.
+# TYPE white_whale_prefix_tier_restore_tokens_total counter
+white_whale_prefix_tier_restore_tokens_total 1254400
+# HELP white_whale_prefix_tier_stores_total Snapshot entries saved.
+# TYPE white_whale_prefix_tier_stores_total counter
+white_whale_prefix_tier_stores_total 80
+# HELP white_whale_gpu_memory_used_bytes Device memory in use (cudaMemGetInfo).
+# TYPE white_whale_gpu_memory_used_bytes gauge
+white_whale_gpu_memory_used_bytes{gpu="0"} 100428480512
+white_whale_gpu_memory_used_bytes{gpu="1"} 100380246016
+# HELP white_whale_gpu_memory_total_bytes Device memory.
+# TYPE white_whale_gpu_memory_total_bytes gauge
+white_whale_gpu_memory_total_bytes{gpu="0"} 102069305344
+white_whale_gpu_memory_total_bytes{gpu="1"} 102069305344
+# HELP white_whale_runtime_flags_generation Runtime flag changes applied (0 = boot values).
+# TYPE white_whale_runtime_flags_generation gauge
+white_whale_runtime_flags_generation 3

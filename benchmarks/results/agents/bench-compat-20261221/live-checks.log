@@ -1,0 +1,26 @@
+PASS metrics default is JSON {"ctype": "application/json"}
+PASS metrics Accept text/plain is Prometheus {"ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+PASS metrics Prometheus scraper Accept is Prometheus {"ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+PASS metrics ?format=prometheus is Prometheus {"ctype": "text/plain; version=0.0.4; charset=utf-8", "bytes": 10141}
+PASS metrics */* is JSON {"ctype": "application/json"}
+PASS plain request repeatable (info) {"cold": "a0136f419836", "warm": "a0136f419836"}
+PASS continuous-usage stream text equals the plain request {"stream": "a0136f419836", "plain": "a0136f419836", "finish": "length"}
+PASS ignore_eos false equals the plain request {"explicit": "a0136f419836"}
+PASS every chunk carries usage {"chunks": 402}
+PASS usage monotonic, first 0 {"first": 0, "last": 400}
+PASS finish chunk usage equals the final usage {"finish": 400, "final": 400}
+PASS stream tokens equal the plain request {"stream": 400, "plain": 400}
+PASS total = prompt + completion on every chunk {}
+PASS several tokens per chunk occur (speculative steps; info) {"max_step": 2, "chunks_with_more_than_one": 1}
+PASS plain short answer ends before the limit {"tokens": 10}
+PASS ignore_eos runs to max_tokens {"tokens": 256, "finish": "length"}
+PASS ignore_eos keeps the plain answer as its prefix {"plain_content": "ok", "ignore_content": "ok<\uff5cbegin\u2581of\u2581sentence\uff5c># \u601d\u8003\u8fc7\u7a0b\n\n\u7528\u6237\u8981\u6c42\u56de\u590d\u5355\u8bcd ok\u3002\u9700\u8981\u53ea\u8f93\u51fa ok\u3002</think>ok<\uff5cbegin\u2581of\u2581sentence\uff5c># \n\u601d\u8003\u8fc7\u7a0b\n\n\u7528\u6237\u8981\u6c42\u56de\u590d\u5355\u8bcd ok\u3002\u9700\u8981\u53ea\u8f93\u51fa ok\u3002</think>o
+PASS no end-of-sequence text {}
+PASS ignore_eos stream reaches max_tokens with continuous usage {}
+PASS non-boolean ignore_eos is a 400 {"code": 400}
+PASS flag set {"code": 200, "body": "{\"applied\":{\"WW_METRICS_FORMAT\":\"prometheus\"},\"generation\":1,\"quiesced\":true}"}
+PASS flag on: no Accept gets Prometheus {"ctype": "text/plain; version=0.0.4; charset=utf-8"}
+PASS flag on: Accept application/json gets JSON {"ctype": "application/json"}
+PASS flag reset: JSON again {"ctype": "application/json"}
+PASS flags back to the boot values {}
+25/25 passed

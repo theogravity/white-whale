@@ -19,6 +19,14 @@ Outputs at temperature 0 are bit-identical across all images, except for multi-t
 
 Each row of the table leads with the promoted flag or the change; the lines after it give the effect, the identity checks, what else the image brings and the rollback.
 
+## Unreleased
+
+Images in production on the workstation since v1.5.0; the next release takes its section from here.
+
+| Image | Since | Change | Record |
+|---|---|---|---|
+| `white-whale:9aa9b52` (= `latest`) | 2026-12-21 | API: three vLLM extensions the community benchmark llm-inference-bench relies on. `stream_options.continuous_usage_stats` (cumulative usage on every OpenAI chat chunk), `ignore_eos` (OpenAI chat: generate to the output limit) and `/metrics` in the Prometheus text format on request (`white_whale_*` families plus `vllm:*` compatibility aliases; `WW_METRICS_FORMAT`, default `json`, runtime-switchable); `prefill_ms_sum` / `prefill_count` added to the JSON.<br>**Effect:** the tool's aggregate within ±0.1 % of its Prometheus validation and ±1.3 % of the engine's JSON counter in all 12 cells (before: −9 to +28 %); decode and cold-prefill server validation available.<br>**Identity:** API layer only: planning `61da3309f2d4`; a continuous-usage stream and `ignore_eos: false` equal the plain request; JSON `/metrics` keeps every field for existing readers.<br>**Rollback:** `white-whale:c346924` (`tools/ww rollback`). | [session bench-compat](benchmarks/reports/bench-compat-20261221.md) |
+
 ## v1.5.0
 
 Decode-KV reuse: `ghcr.io/theogravity/white-whale:1.5.0` (also `1.5`, `latest`), released 2026-12-21 (tag `v1.5.0`).

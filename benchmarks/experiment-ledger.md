@@ -14,6 +14,7 @@ Acceptance rule (from 2026-11-27): keep a change that gains on some metrics and 
 
 Replaces the open list of the retired TODO (`git show 57a1834:TODO.md`, §c). None is required; one line each, with the source.
 
+- **llm-inference-bench reports White Whale as vLLM (added 2026-12-21, [session bench-compat](reports/bench-compat-20261221.md#upstream-change-for-the-tool-draft-not-opened)).** It needs `WW_METRICS_FORMAT=prometheus` for its run (it scrapes `/metrics` with `Accept: */*`) and reads the `vllm:*` aliases. An upstream change (send `Accept: text/plain`, detect `white_whale_build_info`) is drafted in the report, not opened; with it the flag and the label go away.
 - **Published vLLM columns are not from the current session (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md)).** BENCHMARKS.md's White Whale columns are 2026-12-21 (v1.5.0's image); vLLM's are 2026-12-20 (suite, V1 / V2) and 2026-12-16 (matrix, V1b / V2), not re-run. Re-run vLLM when its stack, image or the host changes, or for the next full comparison.
 - **MoE allocation OOM retries up on the suite (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md#faults-disk-xid)).** 201 / 211 lines per suite run (2026-12-20: 64 / 74), 25 / 22 per matrix run (2026-12-16: 12); all recovered, the affected rows are faster than before. Where they fall (prime, cold prompts, C3) not analysed.
 - **Decode-KV reuse: T = 1 multi-turn texts differ run to run (added 2026-12-21, [session cmp-20261221](reports/final-native-vs-vllm-20261221.md#output-identity)).** Planning T = 1 N1 = N2 on 3 / 4 and 2 / 4 tasks (2026-12-20: 4 / 4); likely whether a later request gets the idle replay's exact snapshot or the decode-written KV (counters differ between runs). Not isolated; quality is gated, not hashed, for this class.
@@ -2634,6 +2635,24 @@ page cache dropped before each boot, the Engram shards read through the containe
   requirement row and section, both env files, the flag note.
 
 [Report](reports/smaller-hosts-20261221.md) · [Raw](results/agents/smaller-hosts-20261221/) · [Plan](harness/plans/smaller-hosts-20261221.md)
+
+**Session bench-compat-20261221: llm-inference-bench measures White Whale correctly (2026-12-21 18:24 – 18:46 PST).**
+API work on `feature/bench-compat` for the gaps the community tool exposed (its aggregate −9 to +28 % off the
+server-side counts, no server validation); GPU check of `white-whale:9aa9b52` through the harness (production.env +
+pins), 225 W, stock GPUs, Engram 100 % resident, Xid 0 → 0.
+
+- **Changes:** `stream_options.continuous_usage_stats` (vLLM semantics, OpenAI chat); `ignore_eos` (OpenAI chat;
+  stop strings still apply; not stored for own-output reuse); `/metrics` Prometheus text on request
+  (`?format=`, `Accept`), `WW_METRICS_FORMAT` for `*/*` (default `json`), `white_whale_*` + `vllm:*` aliases.
+- **Identity:** planning `61da3309f2d4`; continuous-usage stream and `ignore_eos: false` = the plain request's hash;
+  `api_conformance.py` live 9 / 9, live checks 25 / 25.
+- **Tool re-run (previous command):** detected as vLLM via the aliases, metrics available, every cell
+  `openai_continuous_usage`; aggregate within ±0.1 % of its Prometheus validation and ±1.3 % of the JSON poll per
+  cell; cold prefill validates server-side (32k 14,645, 128k 16,226 tok/s).
+- **Edge case seen live:** after an ignored end of sequence the model starts a new turn with
+  `<｜begin▁of▁sentence｜>` as text (White Whale returns special tokens as text); documented in API.md.
+
+[Report](reports/bench-compat-20261221.md) · [Raw](results/agents/bench-compat-20261221/) · [Plan](harness/plans/bench-compat-20261221.md)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 

@@ -1118,6 +1118,7 @@ follow vLLM:
 |---|---|
 | End of sequence | Does not end the answer. The token counts in `completion_tokens` and is the next input; it never appears in the text (vLLM skips special tokens) |
 | How it ends | At the output limit: `finish_reason: "length"` |
+| After the end of sequence | Whatever the model writes next, usually a new turn. It can begin with `<｜begin▁of▁sentence｜>` as text: White Whale returns the special tokens it generates as text (its parsers read `</think>` and the tool-call markers there), while vLLM's default skips them (seen live on 2026-12-21, [report](benchmarks/reports/bench-compat-20261221.md#live-api-checks)) |
 | Stop sequences | Still end the answer ([Stop sequences](#stop-sequences)); vLLM's `ignore_eos` ignores only the end-of-sequence token |
 | No `max_tokens` | Runs to `WW_DEFAULT_MAX_TOKENS`, else to the end of the window: send a limit |
 | Thinking | An end of sequence inside the thinking does not close it; the reasoning continues until `</think>` |
