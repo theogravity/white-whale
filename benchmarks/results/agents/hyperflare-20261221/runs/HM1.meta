@@ -1,0 +1,50 @@
+start 2026-12-21T16:30:51-08:00 label=HM1 engine=hyperflare
+image=ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb image_id=sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb harness=11562a84
+core=/mnt/models/dsv41-flash-1214-trellismx-2.65-flare args=--deployment gb202-tp2-pool --gpus 0,1 --max-concurrency 16 --mtp-draft-tokens 7 --mtp-adaptive-verification --mtp-max-verification-token-budget 64 --mtp-adaptive-verification-alpha 1.0 --scheduler-policy balanced --pool-vram 76G --pool-ram 24G --embedding-table-storage disk --embedding-table-cache-size 16G --prefix-cache-memory 12G --kv-cache-limit memory --bypass-performance-check
+contexts=4k:112 25k:700 32k:894 128k:3360 400k:10080
+xid_before=0
+engram_resident_before_boot=0.0%
+boot_start 2026-12-21T16:30:51-08:00 home_free=902G
+boot_to_serving_s=31
+serving 2026-12-21T16:31:22-08:00 home_free=902G
+engram_resident_serving=0.0%
+vram_after_boot 1, 386, 96956 2, 392, 96950 
+phase_boot 2026-12-21T16:31:23-08:00 home_free=902G
+warmup 2026-12-21T16:31:23-08:00 home_free=902G
+ctx_4k_start 2026-12-21T16:31:23-08:00 home_free=902G
+ctx_4k_rc=0 functions=112 2026-12-21T16:33:42-08:00
+phase_ctx-4k 2026-12-21T16:33:42-08:00 home_free=902G
+engram_resident_ctx-4k=0.0%
+ctx_25k_start 2026-12-21T16:33:43-08:00 home_free=902G
+ctx_25k_rc=0 functions=700 2026-12-21T16:36:31-08:00
+phase_ctx-25k 2026-12-21T16:36:31-08:00 home_free=902G
+engram_resident_ctx-25k=0.0%
+ctx_32k_start 2026-12-21T16:36:32-08:00 home_free=902G
+ctx_32k_rc=0 functions=894 2026-12-21T16:39:29-08:00
+ctx_32k_c4_incomplete
+ctx_32k_c6_incomplete
+phase_ctx-32k 2026-12-21T16:39:29-08:00 home_free=902G
+engram_resident_ctx-32k=0.0%
+ctx_128k_start 2026-12-21T16:39:31-08:00 home_free=902G
+ctx_128k_rc=0 functions=3360 2026-12-21T16:42:41-08:00
+ctx_128k_c2_incomplete
+ctx_128k_c3_incomplete
+ctx_128k_c4_incomplete
+ctx_128k_c5_incomplete
+ctx_128k_c6_incomplete
+phase_ctx-128k 2026-12-21T16:42:41-08:00 home_free=902G
+engram_resident_ctx-128k=0.0%
+ctx_400k_start 2026-12-21T16:42:43-08:00 home_free=902G
+ctx_400k_rc=0 functions=10080 2026-12-21T16:48:03-08:00
+ctx_400k_c2_incomplete
+ctx_400k_c3_incomplete
+ctx_400k_c4_incomplete
+ctx_400k_c5_incomplete
+ctx_400k_c6_incomplete
+phase_ctx-400k 2026-12-21T16:48:03-08:00 home_free=902G
+engram_resident_ctx-400k=0.0%
+phase_final 2026-12-21T16:48:04-08:00 home_free=902G
+engram_resident_final=0.0%
+fatal_lines=0 warn_lines=0 error_lines=0 client_failures=12
+xid_after=0
+rc=0 end 2026-12-21T16:48:12-08:00 home_free=902G

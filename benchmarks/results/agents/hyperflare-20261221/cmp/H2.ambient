@@ -1,0 +1,32 @@
+timestamp, index, name, power.limit [W], power.draw [W], clocks.current.sm [MHz], clocks.current.memory [MHz], clocks.max.sm [MHz], temperature.gpu, memory.used [MiB], utilization.gpu [%], clocks_event_reasons.active
+2026/12/21 16:48:13.803, 1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 116.79 W, 2872 MHz, 13365 MHz, 3090 MHz, 39, 20 MiB, 0 %, 0x0000000000000400
+2026/12/21 16:48:13.806, 2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 102.83 W, 2797 MHz, 13365 MHz, 3090 MHz, 37, 20 MiB, 0 %, 0x0000000000000400
+uptime:  16:48:13 up 3 days,  4:52,  1 user,  load average: 6.98, 7.92, 7.86
+               total        used        free      shared  buff/cache   available
+Mem:             246          15         107           1         115         231
+/dev/nvme3n1    1.8T  839G  902G  49% /home
+hmn-fleet-test-pg postgres:16-alpine Up 2 days
+hmn-test-postgres postgres:16-alpine Up 2 days
+litellm_proxy ds4-litellm-context:1.109.0 Up 3 days
+elephant-1 57effefde3f8 Up 3 days (healthy)
+litellm_db postgres:16-alpine Up 3 days (healthy)
+subshell-ssh-demo subshell-ssh-ux-test:local Up 3 days
+searxng-core searxng/searxng:latest Up 3 days
+hmn-caddy caddy:2-alpine Up 3 days
+hmn-pgadmin dpage/pgadmin4 Up 3 days
+hmn-smtp4dev rnwood/smtp4dev:v3 Up 3 days
+hmn-redis 6ab0b6e73817 Up 3 days (healthy)
+hmn-postgres e013e867e712 Up 3 days (healthy)
+searxng-valkey valkey/valkey:9-alpine Up 3 days
+gpu_uuid, pid, used_gpu_memory [MiB]
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 20305, 64 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 720068, 11456 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 13476, 224 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 2050802, 33 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 1069400, 29 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 2716543, 248 MiB
+GPU-c61b85a3-3a28-c0c3-25b8-a211252e6136, 3207461, 158 MiB
+index, clocks.applications.graphics [MHz], clocks.applications.memory [MHz], clocks.default_applications.graphics [MHz], clocks.default_applications.memory [MHz]
+1, [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated]
+2, [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated], [Requested functionality has been deprecated]
+cpu_power_cap_uW: 225000000 (amd_hsmp_hwmon)

@@ -163,6 +163,22 @@ cells, `max_tokens` 2048, standalone cold prefill 32k and 128k.
   (sum of `source`); utilization = `white_whale_kv_usage_ratio`. `METRIC_RE` needs `white_whale_` in its prefix group.
 - *Testing.* Against White Whale ≥ the next release: engine shown as White Whale, server validation as with vLLM.
 
+## Earlier White Whale numbers from the tool
+
+The White Whale column of [BENCHMARKS.md, llm-inference-bench](../../BENCHMARKS.md#llm-inference-bench) comes from
+session `llm-inference-bench-20261221` (production v1.5.0, before this change) and is the tool's own aggregate, which
+credited each request at its end. That session's server-side counts (the engine's `generated_tokens`, 2 s poll, the
+same cell windows; its report on branch `session/llm-inference-bench-20261221`, not on `main`):
+
+| Context | C1 tool / server-side tok/s | C6 tool / server-side tok/s |
+|---|---:|---:|
+| 0 | 187.3 / 150.0 | 446.6 / 385.7 |
+| 64k | 160.7 / 142.2 | 413.0 / 385.5 |
+| 128k | 160.9 / 142.5 | 370.1 / 388.3 |
+
+- Cold prefill is measured from the client's time to first token, so its White Whale numbers are unaffected.
+- With this change the tool's aggregate is the server-side count within ±0.1 % ([re-run](#llm-inference-bench-re-run)).
+
 ## Production
 
 - The session's exit trap restored production at 18:46 (`tools/ww up`, `white-whale:latest` = `c346924`), healthy.

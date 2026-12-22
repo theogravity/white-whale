@@ -1,0 +1,4 @@
+H1-400k prime=109.69816578895552s decode=521.3 533.8  request_errors=0 xids=0
+H1-400k2 prime=91.05656972998986s decode=226.6 437.7  request_errors=0 xids=0
+H2-400k prime=114.8585787670454s decode=514.8 535.4  request_errors=0 xids=0
+H2-400k2 prime=90.86428175901528s decode=219.6 402.4  request_errors=0 xids=0

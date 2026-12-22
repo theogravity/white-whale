@@ -1,0 +1,5 @@
+code word + shapes OK     0.3s prompt_tokens=441 | 'The code word written in the image is **ORCHID-73**. \n\nBelow it are:\n* A **red circle** on the left.\n* A **blue square**'
+solid red          OK     0.1s prompt_tokens=199 | 'Red'
+same image again   OK     0.2s prompt_tokens=432 | 'The code word written in the image is **ORCHID-73**.'
+two images         OK     0.2s prompt_tokens=387 | 'The first image is **blue** and the second image is **green**.'
+IMAGE OK

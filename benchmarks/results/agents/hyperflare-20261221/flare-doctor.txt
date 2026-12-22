@@ -1,0 +1,52 @@
+╭─ Flare doctor · Host preflight ──────────────────────────────────────────────╮
+│   platform                  linux                                            │
+│   interconnect              PCIe                                             │
+│   gpus                      2 selected                                       │
+│   pcie bridges              2 on P2P paths                                   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Selected GPUs ──────────────────────────────────────────────────────────────╮
+│   GPU  PCI Bus ID    Model                                                   │
+│   0    0000:e1:00.0  NVIDIA RTX PRO 6000 Blackwell Workstation Edition       │
+│   1    0000:f1:00.0  NVIDIA RTX PRO 6000 Blackwell Workstation Edition       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Preflight checks ───────────────────────────────────────────────────────────╮
+│   Status      Check                           Detail                         │
+│   FAIL        NVIDIA                          EnablePCIERelaxedOrderingMode  │
+│               EnablePCIERelaxedOrderingMode   is 0; expected 1               │
+│   FAIL        NVIDIA EnableResizableBar       EnableResizableBar is 0;       │
+│                                               expected 1                     │
+│   FAIL        RegistryDwords ForceP2P         ForceP2P is unset in           │
+│                                               RegistryDwords; expected 0x11  │
+│   FAIL        RegistryDwords RMForceP2PType   RMForceP2PType is unset in     │
+│                                               RegistryDwords; expected 1     │
+│   FAIL        RegistryDwords RMPcieP2PType    RMPcieP2PType is unset in      │
+│                                               RegistryDwords; expected 1 or  │
+│                                               2                              │
+│   FAIL        RegistryDwords                  GrdmaPciTopoCheckOverride is   │
+│               GrdmaPciTopoCheckOverride       unset in RegistryDwords;       │
+│                                               expected 1                     │
+│   PASS        IOMMU mode                      IOMMU is off (no active IOMMU  │
+│                                               groups) (cmdline: iommu=pt     │
+│                                               amd_iommu=off)                 │
+│   UNVERIFIED  PCIe ACS                        Cannot read PCIe extended      │
+│                                               config space for 2 of 2        │
+│                                               bridge(s) without root /       │
+│                                               CAP_SYS_ADMIN (0000:e0:01.1,   │
+│                                               0000:f0:01.1)                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Remediation ────────────────────────────────────────────────────────────────╮
+│   Configure /etc/modprobe.d/nvidia.conf with: options nvidia                 │
+│   NVreg_EnablePCIERelaxedOrderingMode=1 NVreg_EnableResizableBar=1           │
+│   NVreg_RegistryDwords="ForceP2P=0x11;RMForceP2PType=1;RMPcieP2PType=2;Grdma │
+│   PciTopoCheckOverride=1" and reload the driver or reboot.                   │
+│   Run `sudo flare doctor` to inspect PCIe ACS extended capability registers. │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Summary ────────────────────────────────────────────────────────────────────╮
+│   result                    1 passed, 6 failed, 1 unverified                 │
+│   status                    FAIL                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+

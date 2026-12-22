@@ -1,0 +1,34 @@
+2026-12-21T23:10:46.870564263Z [ PENDING  ] Verify core.  0.0s
+2026-12-21T23:10:47.129535756Z [    OK    ] Verify core.  4 signatures  0.3s
+2026-12-21T23:10:47.129559596Z 
+2026-12-21T23:10:47.129560986Z Signing key acceptance
+2026-12-21T23:10:47.129562006Z Publisher:  Local Inference Lab, Inc. (local-inference-lab)
+2026-12-21T23:10:47.129562846Z Identity:   Verified via huggingface.co/local-inference-lab
+2026-12-21T23:10:47.129563616Z Signature:  Valid
+2026-12-21T23:10:47.129564306Z Source:     https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE
+2026-12-21T23:10:47.129565026Z License:    mit
+2026-12-21T23:10:47.129565676Z Stored data: Not checked (--verify-weights to check)
+2026-12-21T23:10:47.129566326Z 
+2026-12-21T23:10:47.129566926Z Signing key:
+2026-12-21T23:10:47.129567566Z 937c0143f6856d3ee8ad164f62e3d804bd825d7a8750d0accb9a5849f703a8c1
+2026-12-21T23:10:47.129568226Z 
+2026-12-21T23:10:47.129568836Z Executable GPU code can access your process and data.
+2026-12-21T23:10:47.129569476Z Do not proceed if this core came from another source.
+2026-12-21T23:10:47.129570506Z Typing the publisher namespace agrees to the license terms at the link above.
+2026-12-21T23:10:47.129571296Z Only approve a signing key you independently trust.
+2026-12-21T23:10:47.130885163Z [ PENDING  ] Verify stored data.  0.0s
+2026-12-21T23:10:47.265952847Z [    OK    ] Verify stored data.  314.0 MiB  0.1s
+2026-12-21T23:10:47.281441026Z Signing key accepted for local-inference-lab.
+2026-12-21T23:10:47.281451266Z 
+2026-12-21T23:10:47.281748057Z [ PENDING  ] Prepare model.  0.0s
+2026-12-21T23:10:47.306111841Z [    OK    ] Prepare model.  2 ranks  0.0s
+2026-12-21T23:10:47.311189306Z [ PENDING  ] Initialize GPUs.  0.0s
+2026-12-21T23:10:48.048636254Z [    OK    ] Initialize GPUs.  GPU 0 · SM120 / GPU 1 · SM120  0.7s
+2026-12-21T23:10:48.585056313Z Error: PCIe TP>1 performance checks failed (6 issues):
+2026-12-21T23:10:48.585080213Z   - NVIDIA EnablePCIERelaxedOrderingMode: EnablePCIERelaxedOrderingMode is 0; expected 1
+2026-12-21T23:10:48.585081693Z   - NVIDIA EnableResizableBar: EnableResizableBar is 0; expected 1
+2026-12-21T23:10:48.585082623Z   - RegistryDwords ForceP2P: ForceP2P is unset in RegistryDwords; expected 0x11
+2026-12-21T23:10:48.585083373Z   - RegistryDwords RMForceP2PType: RMForceP2PType is unset in RegistryDwords; expected 1
+2026-12-21T23:10:48.585084053Z   - RegistryDwords RMPcieP2PType: RMPcieP2PType is unset in RegistryDwords; expected 1 or 2
+2026-12-21T23:10:48.585084823Z   - RegistryDwords GrdmaPciTopoCheckOverride: GrdmaPciTopoCheckOverride is unset in RegistryDwords; expected 1
+2026-12-21T23:10:48.585085553Z Run `flare doctor` for details and remediation, or pass `--bypass-performance-check` to override.

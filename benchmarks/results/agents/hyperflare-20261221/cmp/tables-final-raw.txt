@@ -1,0 +1,131 @@
+| Metric | White Whale median [min–max] | vLLM median [min–max] | Native / vLLM | Winner |
+|---|---:|---:|---:|---|
+| Cold TTFT 60k (s, seeds a+b: 6 samples) | - | 2.96 [2.94–3.02] | - | - |
+| Cold prefill rate 60k (tok/s) | - | 20,271 [19,913–20,498] | - | - |
+| Cold TTFT 196k (s, seeds a+b: 6 samples) | - | 8.92 [8.76–9.11] | - | - |
+| Cold prefill rate 196k (tok/s) | - | 21,936 [21,484–22,343] | - | - |
+| Cold TTFT 505k (s, seeds a+b: 6 samples) | - | 23.46 [22.89–23.89] | - | - |
+| Cold prefill rate 505k (tok/s) | - | 21,538 [21,135–22,075] | - | - |
+| Warm exact-repeat TTFT 60k (s) | - | 0.052 [0.050–0.055] | - | - |
+| Warm exact-repeat TTFT 196k (s) | - | 0.069 [0.069–0.070] | - | - |
+| Warm exact-repeat TTFT 505k (s) | - | 0.112 [0.109–0.114] | - | - |
+| Six-client 404k cold prime: wall to last first token (s) | - | 117.8 [116.1–119.5] | - | - |
+| Prime aggregate prefill rate (tok/s) | - | 20,579 [20,286–20,873] | - | - |
+| Prime per-client TTFT mean (s) | - | 116.6 [114.9–118.4] | - | - |
+| Prime per-client TTFT min (s) | - | 115.4 [113.4–117.5] | - | - |
+| Prime per-client TTFT max (s) | - | 117.8 [116.1–119.5] | - | - |
+| Second cold 6 x 404k prefill on the same boot (C6 wave 0, s) | - | 114.4 [114.0–114.8] | - | - |
+| C6 404k coding decode, mean of waves 1-2 (tok/s) | - | 724.7 [699.2–750.3] | - | - |
+| C6 404k first-token delay, wave 1 after the prime (max, s) | - | 0.58 [0.54–0.61] | - | - |
+| C6 404k tokens per step per sequence | - | - | - | - |
+| C6 404k step from client spans (ms) | - | - | - | - |
+| C6 404k native forward_ms (step timer) | - | - | - | - |
+| C1 404k coding decode, mean of waves 1-2 (tok/s) | - | 469.1 [461.3–476.9] | - | - |
+| C1 404k step (ms) | - | - | - | - |
+| C1 404k tokens per step | - | - | - | - |
+| C1 404k first token, wave 1 (s) | - | 0.05 [0.04–0.05] | - | - |
+| 25k edits C6, measured wave (tok/s) | - | 844.1 [828.2–859.9] | - | - |
+| 25k edits C1, measured wave (tok/s) | - | 467.3 [452.5–482.0] | - | - |
+| Short decode C1, median of 6 waves (tok/s) | - | 445.0 [434.2–455.7] | - | - |
+| Short decode C4, median of 6 waves (tok/s) | - | 514.1 [499.5–528.7] | - | - |
+| Short decode C6, median of 6 waves (tok/s) | - | 655.3 [647.6–662.9] | - | - |
+| Short decode C1 first wave (tok/s) | - | 450.9 [429.0–472.7] | - | - |
+| Short decode C1 first token, median (s) | - | 1.25 [1.24–1.26] | - | - |
+| 400k essays pass 1: cold prime (s) | - | 112.3 [109.7–114.9] | - | - |
+| 400k essays pass 1: decode waves (tok/s, both waves) | - | 527.5 [514.8–535.4] | - | - |
+| 400k essays pass 2: prime (cache hit, s) | - | 91.0 [90.9–91.1] | - | - |
+| 400k essays pass 2: decode waves (tok/s, both waves) | - | 314.5 [219.6–437.7] | - | - |
+| 400k needles: mean seconds per request | - | 18.4 [18.1–19.0] | - | - |
+| Boot to serving (s) | - | 30 [30–31] | - | - |
+
+Per-run values:
+| key | H1 | H2 |
+|---|---|---|
+| boot_s | 30.00 | 31.00 |
+| prime_last_ttft | 119.49 | 116.13 |
+| prime_ttft_mean | 118.39 | 114.89 |
+| prime_rate | 20285.67 | 20872.52 |
+| c6_w0_ttft_max | 114.05 | 114.79 |
+| c6_waves | 515.75/680.67/717.76 | 596.17/734.99/765.52 |
+| c6_w1_ttft_max | 0.61 | 0.54 |
+| c6_forward_ms | None | None |
+| c6_step_ms | None | None |
+| c6_tokens_per_step | None | None |
+| c1_waves | 435.09/466.49/456.13 | 448.36/476.61/477.18 |
+| c1_step_ms | None | None |
+| c1_tokens_per_step | None | None |
+| k25c6_waves | 912.39/859.93 | 854.91/828.22 |
+| k25c1_waves | 474.82/452.52 | 439.12/482.00 |
+| s1_waves | 472.70/466.12/415.58/440.11/475.05/473.81/445.21 | 429.02/458.16/444.50/447.27/403.50/423.88/423.98 |
+| s4_waves | 748.77/812.45/510.64/485.70/481.61/488.47/510.51 | 723.78/724.38/511.55/519.41/538.05/518.43/538.56 |
+| s6_waves | 946.47/895.87/631.20/661.98/665.19/650.54/663.83 | 841.44/922.28/622.15/635.56/634.10/665.96/659.73 |
+| pa_60k_ttft | 2.94 | 2.98 |
+| pa_196k_ttft | 9.11 | 8.76 |
+| pa_505k_ttft | 23.89 | 23.08 |
+| pb_60k_ttft | 2.94 | 3.02 |
+| pb_196k_ttft | 9.08 | 8.77 |
+| pb_505k_ttft | 23.84 | 22.89 |
+| pw_60k_ttft | 0.05 | 0.05 |
+| pw_196k_ttft | 0.07 | 0.07 |
+| pw_505k_ttft | 0.11 | 0.11 |
+| e400k_prime_s | 109.70 | 114.86 |
+| e400k_waves | 521.30/533.80 | 514.80/535.40 |
+| e400k2_prime_s | 91.06 | 90.86 |
+| e400k2_waves | 226.60/437.70 | 219.60/402.40 |
+| n400_ok | 5 | 5 |
+| n400_s | 18.30/18.50/18.20/18.20/19.00 | 18.30/18.40/18.90/18.10/18.70 |
+| n100_r68c | False | False |
+| c6_preemptions | 0 | 0 |
+| c1_preemptions | 0 | 0 |
+| c1_accept | None | None |
+| c6_accept | None | None |
+| client_failures | 4 | 2 |
+| xid | ('0', '0') | ('0', '0') |
+
+Hash stability (identical across the engine's runs?):
+  prime_hash         native: DIFFER (0 classes)
+  prime_hash         vLLM  : identical
+  c6_hash            native: DIFFER (0 classes)
+  c6_hash            vLLM  : DIFFER (2 classes)
+  c1_hash            native: DIFFER (0 classes)
+  c1_hash            vLLM  : DIFFER (2 classes)
+  k25c6_sig          native: DIFFER (0 classes)
+  k25c6_sig          vLLM  : DIFFER (2 classes)
+  k25c1_sig          native: DIFFER (0 classes)
+  k25c1_sig          vLLM  : DIFFER (2 classes)
+  s1_sig             native: DIFFER (0 classes)
+  s1_sig             vLLM  : DIFFER (2 classes)
+  s4_sig             native: DIFFER (0 classes)
+  s4_sig             vLLM  : DIFFER (2 classes)
+  s6_sig             native: DIFFER (0 classes)
+  s6_sig             vLLM  : DIFFER (2 classes)
+  n100_hash          native: DIFFER (0 classes)
+  n100_hash          vLLM  : DIFFER (2 classes)
+  n400_hash          native: DIFFER (0 classes)
+  n400_hash          vLLM  : DIFFER (2 classes)
+  e400k_prime_hash   native: DIFFER (0 classes)
+  e400k_prime_hash   vLLM  : identical
+  e400k_wave_hash    native: DIFFER (0 classes)
+  e400k_wave_hash    vLLM  : DIFFER (2 classes)
+  e400k2_wave_hash   native: DIFFER (0 classes)
+  e400k2_wave_hash   vLLM  : DIFFER (2 classes)
+  pa_60k_hash        native: DIFFER (0 classes)
+  pa_60k_hash        vLLM  : DIFFER (2 classes)
+  pa_196k_hash       native: DIFFER (0 classes)
+  pa_196k_hash       vLLM  : DIFFER (2 classes)
+  pa_505k_hash       native: DIFFER (0 classes)
+  pa_505k_hash       vLLM  : DIFFER (2 classes)
+  pw_60k_hash        native: DIFFER (0 classes)
+  pw_60k_hash        vLLM  : DIFFER (2 classes)
+  pw_196k_hash       native: DIFFER (0 classes)
+  pw_196k_hash       vLLM  : DIFFER (2 classes)
+  pw_505k_hash       native: DIFFER (0 classes)
+  pw_505k_hash       vLLM  : DIFFER (2 classes)
+  pb_60k_hash        native: DIFFER (0 classes)
+  pb_60k_hash        vLLM  : DIFFER (2 classes)
+  pb_196k_hash       native: DIFFER (0 classes)
+  pb_196k_hash       vLLM  : DIFFER (2 classes)
+  pb_505k_hash       native: DIFFER (0 classes)
+  pb_505k_hash       vLLM  : DIFFER (2 classes)
+  H1: needles 400k 5/5 answers=['orchid-orchid-indigo-fjord-554', 'orchid-pepper-amber-saffron-318', 'garnet-saffron-garnet-raven-249', 'amber-cedar-kestrel-nectar-166', 'saffron-kestrel-amber-harbor-487']
+  H2: needles 400k 5/5 answers=['orchid-orchid-indigo-fjord-554', 'orchid-pepper-amber-saffron-318', 'garnet-saffron-garnet-raven-249', 'amber-cedar-kestrel-nectar-166', 'saffron-kestrel-amber-harbor-487']

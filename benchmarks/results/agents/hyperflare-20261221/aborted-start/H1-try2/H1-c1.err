@@ -1,0 +1,48 @@
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/long_decode.py", line 463, in <module>
+    main()
+    ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/long_decode.py", line 324, in main
+    prompts, proofs = prepare(frozen, args.workload, args.clients, args.output, args.base, key,
+                      ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                              load_tokenizer(args.tokenizer), args.external, args.tokenize_kwargs)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/long_decode.py", line 238, in prepare
+    served = tokenize_ids(base, key, messages, tokenize_kwargs)
+  File "/home/theo/src/ww-hyperflare/tools/long_decode.py", line 202, in tokenize_ids
+    result = query(base, "/tokenize", key, body)
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 51, in query
+    with http(base, path, key, body) as resp:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 45, in http
+    return urlopen(Request(base.rstrip("/") + path, data=data,
+                           headers={**ww_env.auth_headers(key),
+                                    "Content-Type": "application/json"}), timeout=21600)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 189, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 489, in open
+    response = self._open(req, data)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 506, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 1348, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 1323, in do_open
+    r = h.getresponse()
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/http/client.py", line 1459, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/http/client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/http/client.py", line 297, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/socket.py", line 723, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 104] Connection reset by peer

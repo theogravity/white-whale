@@ -1,0 +1,12 @@
+start 2026-12-21T15:32:14-08:00 xid_before=0 engram_resident_before_boot=0.0%
+up=1 boot_to_serving_s=30
+index, memory.used [MiB], memory.free [MiB]
+1, 96956 MiB, 386 MiB
+2, 96950 MiB, 392 MiB
+               total        used        free      shared  buff/cache   available
+Mem:             246          79          50           1         119         166
+Swap:             39           9          30
+hyperflare 54.54GiB / 246.8GiB
+probe_rc=0
+smoke_app_err rc=0
+xid_after=0 end 2026-12-21T15:33:04-08:00

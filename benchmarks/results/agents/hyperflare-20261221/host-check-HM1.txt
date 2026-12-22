@@ -1,0 +1,11 @@
+# host check before HM1 (2026-12-21T16:30:51-08:00)
+nr_dirty 535
+nr_writeback 0
+--- /proc/pressure/io
+some avg10=0.23 avg60=0.49 avg300=0.57 total=14587866075
+full avg10=0.21 avg60=0.47 avg300=0.56 total=13798510280
+hyperflare_engram_resident=0.0%
+builds now: may run 
+ 16:30:51 up 3 days,  4:35,  1 user,  load average: 6.23, 7.23, 7.25
+               total        used        free      shared  buff/cache   available
+Mem:             246          13         107           1         117         232
