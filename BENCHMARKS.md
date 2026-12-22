@@ -5,7 +5,7 @@ The current comparison of White Whale against vLLM as served by the author's sta
 [`7227aac`](https://github.com/theogravity/deepseek-flash-v4.1-dual-rtx-6000/tree/7227aac4eb98acc35dba47dae7ca757e74a6fbb6): Diffbot's vLLM recipe plus
 its own tuning, not stock vLLM), on the same two GPUs, with the same client scripts, prompts and seeds, on the
 **1214 pack**. A [second section](#white-whale-vs-hyperflare) compares both with NVIDIA's Hyperflare on its own
-2.65-bit core of the same model.
+2.65-bit core of the same model; choosing between the two: [HYPERFLARE.md](HYPERFLARE.md).
 
 | | |
 |---|---|
@@ -39,7 +39,7 @@ the default set at T = 1, the planning C3 aggregate by 3 %, and the first client
 
 Against **Hyperflare** (2.65-bit against 3-bit weights; not like-for-like): Hyperflare leads prefill (+27 to
 +40 %), 404k decode (+48 / +23 %), T = 1 decode and agent-turn first tokens; White Whale leads short-context decode at
-C4–C6 and prompts that extend a cached one ([White Whale vs Hyperflare](#white-whale-vs-hyperflare)).
+C4–C6 and prompts that extend a cached one ([White Whale vs Hyperflare](#white-whale-vs-hyperflare); choosing: [HYPERFLARE.md](HYPERFLARE.md)).
 
 vLLM leads on these ([details](#where-vllm-still-wins)):
 
@@ -504,6 +504,8 @@ None.
 | `/home` free | lowest 841 GiB |
 
 ## White Whale vs Hyperflare
+
+Choosing between the two engines, including agentic coding: [HYPERFLARE.md](HYPERFLARE.md).
 
 **Not a like-for-like weight comparison.** Hyperflare runs Local Inference Lab's **2.65-bit TrellisMX** core; White
 Whale and vLLM run the **3-bit EXL3** pack of the same DeepSeek V4.1 Flash 1214 weights. Fewer bits mean less memory
