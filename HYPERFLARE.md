@@ -12,27 +12,27 @@ which engine fits which workload, how the two differ, then the measured rows. Th
 - **Measured:** Hyperflare on 2026-12-21 with KV cache tiers sized like White Whale's
   ([session hyperflare-tiers-20261221](benchmarks/reports/hyperflare-tiers-comparison-20261221.md), means of two runs).
   White Whale was not re-run: session cmp-20261221 (v1.5.0); llm-inference-bench rows: production `white-whale:9aa9b52`.
-- **Sampling per row** (column "T, HF / WW"): Hyperflare always samples at T = 1. Most of this repository's White
-  Whale rows are greedy (G), which favours its drafter ([why](BENCHMARKS.md#sampling-greedy-and-t--1)); "–" = a
-  prompt-only row. The [community benchmark](#community-baseline-llm-inference-bench) samples both at T = 1.
+- **Sampling:** Hyperflare always samples at T = 1. Most of this repository's White Whale rows are greedy, which
+  favours its drafter ([why](BENCHMARKS.md#sampling-greedy-and-t--1)); each row says which. The
+  [community benchmark](#community-baseline-llm-inference-bench) samples both at T = 1.
 
 ## 1. Which engine for which job
 
-| Workload | Better engine | Measured reason (Hyperflare 2.65 bpw against White Whale 3 bpw) | T, HF / WW |
-|---|---|---|---|
-| Coding agent that edits inside a long cached prompt, or a harness that re-renders history | **White Whale** | 25.6k edits, median first token **0.26** against 7.13 s; six cold edits sharing a prefix, slowest first token **2.45** against 7.90 s. Hyperflare reuses nothing when the last message changes | 1 / G |
-| Coding agent growing its context by appending messages (tool results, user turns), one session | **Hyperflare** | agent turns, median first token tool / user **0.082 / 0.110** against 0.144 / 0.193 s; C1 404k decode **444** against 318 tok/s. Mind the truncated tool-call rule ([feature matrix](#2-feature-matrix)) | 1 / G |
-| Several concurrent agents at 128k–400k | **White Whale** when prompts change inside the last message; **Hyperflare** when they only append | changing prompts: White Whale 495–760 tok/s aggregate, Hyperflare not measurable (each wave re-prefills whole contexts); appended prompts: C6 404k decode **725** against 589 tok/s | 1 / G |
-| Several agents at ~25k–32k | **White Whale** ahead, measured greedy against Hyperflare T = 1 (not re-run at T = 1) | decode matrix C2–C6 **615–875** against 429–720 tok/s aggregate (Hyperflare −17.5 to −32.4 %), per client −7 to −26 %; ~32k C1 **603** against 418 | 1 / G |
-| Short prompts (~4k), several sessions | level | matrix ~4k C1–C6 −4.6 to +8.7 %; short coding decode C4 / C6 **831 / 878** against 585 / 710 tok/s for White Whale, greedy only | 1 / G |
-| One-shot long documents, cold long prompts | **Hyperflare** | cold prefill 60k / 196k / 505k **20.8k / 22.1k / 22.0k** against 15.9k / 16.1k / 15.5k tok/s; six cold 404k prompts, last first token **116** against 156 s | – |
-| Re-sending unchanged long prompts | **Hyperflare** | six cached ~401k contexts restored in **0.70** against 0.84 s (card tiers before: 91 s); exact repeat at 505k **0.093** against 0.123 s | – |
-| Single-user long-context decode | **Hyperflare** | C1 404k **444** against 318 tok/s and 400k essays **521** against 319 tok/s with White Whale greedy (its best case); llm-inference-bench C1 at 128k **230** against 146 tok/s | 1 / G; 1 / 1 |
-| Chat, planning, prose | **Hyperflare** | planning C1 **278 / 275** against 187 / 178 tok/s (two seed bases), C3 aggregate **372** against 292; llm-inference-bench, all 12 decode cells, +52 to +66 % | 1 / 1 |
-| Reproducible runs, evals, greedy or low temperature | **White Whale** | Hyperflare's core fixes T = 1, top-p 1. White Whale takes the request's temperature; its single-shot greedy outputs were identical across runs on every hashed fixture | – |
-| Tool-heavy agents | **White Whale** (robustness); Hyperflare faster per turn | a tool call cut by `max_tokens` makes Hyperflare reject every later request with that history (HTTP 400): 3 and 4 client failures in the two suite runs | – |
-| Vision (image input) | either | 4 / 4 image probe on both | – |
-| Anthropic-API clients such as Claude Code | **White Whale** | White Whale serves Anthropic Messages natively; Hyperflare documents OpenAI Chat Completions only, so Claude Code needs a translating proxy (LiteLLM here) | – |
+| Workload | Better engine | Measured reason (Hyperflare 2.65 bpw against White Whale 3 bpw) |
+| --- | --- | --- |
+| Coding agent that edits inside a long cached prompt, or a harness that re-renders history | **White Whale** | 25.6k edits, median first token **0.26** against 7.13 s; six cold edits sharing a prefix, slowest first token **2.45** against 7.90 s. Hyperflare reuses nothing when the last message changes (White Whale greedy, Hyperflare T = 1) |
+| Coding agent growing its context by appending messages (tool results, user turns), one session | **Hyperflare** | agent turns, median first token tool / user **0.082 / 0.110** against 0.144 / 0.193 s; C1 404k decode **444** against 318 tok/s. Mind the truncated tool-call rule ([feature matrix](#2-feature-matrix)) (White Whale greedy, Hyperflare T = 1) |
+| Several concurrent agents at 128k–400k | **White Whale** when prompts change inside the last message; **Hyperflare** when they only append | changing prompts: White Whale 495–760 tok/s aggregate, Hyperflare not measurable (each wave re-prefills whole contexts); appended prompts: C6 404k decode **725** against 589 tok/s (White Whale greedy, Hyperflare T = 1) |
+| Several agents at ~25k–32k | **White Whale** ahead, measured greedy against Hyperflare T = 1 (not re-run at T = 1) | decode matrix C2–C6 **615–875** against 429–720 tok/s aggregate (Hyperflare −17.5 to −32.4 %), per client −7 to −26 %; ~32k C1 **603** against 418 |
+| Short prompts (~4k), several sessions | level | matrix ~4k C1–C6 −4.6 to +8.7 %; short coding decode C4 / C6 **831 / 878** against 585 / 710 tok/s for White Whale, greedy only |
+| One-shot long documents, cold long prompts | **Hyperflare** | cold prefill 60k / 196k / 505k **20.8k / 22.1k / 22.0k** against 15.9k / 16.1k / 15.5k tok/s; six cold 404k prompts, last first token **116** against 156 s |
+| Re-sending unchanged long prompts | **Hyperflare** | six cached ~401k contexts restored in **0.70** against 0.84 s (card tiers before: 91 s); exact repeat at 505k **0.093** against 0.123 s |
+| Single-user long-context decode | **Hyperflare** | C1 404k **444** against 318 tok/s and 400k essays **521** against 319 tok/s with White Whale greedy (its best case); llm-inference-bench C1 at 128k **230** against 146 tok/s (both T = 1) |
+| Chat, planning, prose | **Hyperflare** | planning C1 **278 / 275** against 187 / 178 tok/s (two seed bases), C3 aggregate **372** against 292; llm-inference-bench, all 12 decode cells, +52 to +66 % (both T = 1) |
+| Reproducible runs, evals, greedy or low temperature | **White Whale** | Hyperflare's core fixes T = 1, top-p 1. White Whale takes the request's temperature; its single-shot greedy outputs were identical across runs on every hashed fixture |
+| Tool-heavy agents | **White Whale** (robustness); Hyperflare faster per turn | a tool call cut by `max_tokens` makes Hyperflare reject every later request with that history (HTTP 400): 3 and 4 client failures in the two suite runs |
+| Vision (image input) | either | 4 / 4 image probe on both |
+| Anthropic-API clients such as Claude Code | **White Whale** | White Whale serves Anthropic Messages natively; Hyperflare documents OpenAI Chat Completions only, so Claude Code needs a translating proxy (LiteLLM here) |
 
 - **Every decode row White Whale leads is greedy on White Whale against T = 1 on Hyperflare.** Where both sampled at
   T = 1 (planning, the default set at T = 1, llm-inference-bench), Hyperflare leads every row.
@@ -89,22 +89,22 @@ times: negative = Hyperflare faster. Bold: the leader, nothing within 2 %.
 
 #### Where Hyperflare is faster
 
-| Measure | T, HF / WW | Hyperflare (2.65 bpw) | White Whale (3 bpw) | Δ |
-|---|---|---:|---:|---:|
-| Cold prefill 60k / 196k / 505k (tok/s) | – | **20,752 / 22,114 / 21,989** | 15,938 / 16,131 / 15,454 | +30 / +37 / +42 % |
-| Cold TTFT 60k / 196k / 505k (s) | – | **2.90 / 8.85 / 22.97** | 3.77 / 12.13 / 32.69 | −23 / −27 / −30 % |
-| Six cold 404k prompts, last first token (s) | – | **115.9** | 155.7 | −26 % |
-| Exact repeat 60k / 196k / 505k, TTFT (s) | – | **0.050 / 0.065 / 0.093** | 0.058 / 0.083 / 0.123 | −14 / −21 / −24 % |
-| Six cached ~401k contexts re-sent unchanged, restore (s) | – | **0.70** | 0.84 | −16 % |
-| Decode at 404k, C1 / C6 (tok/s) | 1 / G | **444 / 725** | 318 / 589 | +40 / +23 % |
-| 400k essays decode, pass 1 / pass 2 (tok/s) | 1 / G | **521 / 525** | 319 / 338 | +64 / +55 % |
-| Planning C1, seed base 1000 / 20261210 (tok/s) | 1 / 1 | **278 / 275** | 187 / 178 | +48 / +54 % |
-| Planning C3, aggregate (tok/s) | 1 / 1 | **372** | 292 | +27 % |
-| Default (code) set C1 (tok/s) | 1 / 1 | **344** | 227 | +51 % |
-| Planning C1, requested T = 0 (tok/s) | 1 / G | **297** | 197 | +51 % |
-| Agent turns, tool / user, median first token (s) | 1 / G | **0.082 / 0.110** | 0.144 / 0.193 | −43 / −43 % |
-| 400k needles, mean time per request (s) | 1 / G | **18.7** | 26.1 | −29 % |
-| Boot to serving (s) | – | **35** | 79 | −56 % |
+| Measure | Sampling | Hyperflare (2.65 bpw) | White Whale (3 bpw) | Δ |
+| --- | --- | ---: | ---: | ---: |
+| Cold prefill 60k / 196k / 505k (tok/s) | prompt only | **20,752 / 22,114 / 21,989** | 15,938 / 16,131 / 15,454 | +30 / +37 / +42 % |
+| Cold TTFT 60k / 196k / 505k (s) | prompt only | **2.90 / 8.85 / 22.97** | 3.77 / 12.13 / 32.69 | −23 / −27 / −30 % |
+| Six cold 404k prompts, last first token (s) | prompt only | **115.9** | 155.7 | −26 % |
+| Exact repeat 60k / 196k / 505k, TTFT (s) | prompt only | **0.050 / 0.065 / 0.093** | 0.058 / 0.083 / 0.123 | −14 / −21 / −24 % |
+| Six cached ~401k contexts re-sent unchanged, restore (s) | prompt only | **0.70** | 0.84 | −16 % |
+| Decode at 404k, C1 / C6 (tok/s) | White Whale greedy, Hyperflare T = 1 | **444 / 725** | 318 / 589 | +40 / +23 % |
+| 400k essays decode, pass 1 / pass 2 (tok/s) | White Whale greedy, Hyperflare T = 1 | **521 / 525** | 319 / 338 | +64 / +55 % |
+| Planning C1, seed base 1000 / 20261210 (tok/s) | both T = 1 | **278 / 275** | 187 / 178 | +48 / +54 % |
+| Planning C3, aggregate (tok/s) | both T = 1 | **372** | 292 | +27 % |
+| Default (code) set C1 (tok/s) | both T = 1 | **344** | 227 | +51 % |
+| Planning C1, requested T = 0 (tok/s) | White Whale greedy, Hyperflare T = 1 | **297** | 197 | +51 % |
+| Agent turns, tool / user, median first token (s) | White Whale greedy, Hyperflare T = 1 | **0.082 / 0.110** | 0.144 / 0.193 | −43 / −43 % |
+| 400k needles, mean time per request (s) | White Whale greedy, Hyperflare T = 1 | **18.7** | 26.1 | −29 % |
+| Boot to serving (s) | prompt only | **35** | 79 | −56 % |
 
 - **Before (card tiers, [session hyperflare-20261221](benchmarks/reports/hyperflare-comparison-20261221.md)):** with the
   model card's 12 GiB RAM prefix tier and no disk tier, the six cached essays took 91 s to restore, a White Whale win.
@@ -113,17 +113,17 @@ times: negative = Hyperflare faster. Bold: the leader, nothing within 2 %.
 
 #### Where White Whale is faster
 
-| Measure | T, HF / WW | Hyperflare (2.65 bpw) | White Whale (3 bpw) | Δ |
-|---|---|---:|---:|---:|
-| 25.6k edits C6, median first token (s) | 1 / G | 7.13 | **0.26** | 27× longer |
-| Six cold 25.6k edits sharing a prefix, slowest first token (s) | 1 / G | 7.90 | **2.45** | +223 % |
-| 25.6k edits decode, C1 / C6 (tok/s) | 1 / G | 425 / 833 | **455 / 878** | −7 / −5 % |
-| Decode matrix ~25k, C2–C6, aggregate (tok/s) | 1 / G | 476–720 | **615–875** | −17.7 to −28.5 % |
-| Decode matrix ~32k, C1–C6, aggregate (tok/s) | 1 / G | 418–669 | **603–811** | −17.5 to −32.4 % |
-| Decode matrix ~128k C1 (tok/s) | 1 / G | 409 | **456** | −10 % |
-| Decode matrix ~128k / ~400k, C2–C6, aggregate | 1 / G | not measurable | 495–760 tok/s | – |
-| Short coding decode, C1 / C4 / C6 (tok/s) | 1 / G | 447 / 585 / 710 | **463 / 831 / 878** | −3 / −30 / −19 % |
-| Default (code) set C1, requested T = 0 (tok/s) | 1 / G | 345 | **515** | −33 % |
+| Measure | Sampling | Hyperflare (2.65 bpw) | White Whale (3 bpw) | Δ |
+| --- | --- | ---: | ---: | ---: |
+| 25.6k edits C6, median first token (s) | White Whale greedy, Hyperflare T = 1 | 7.13 | **0.26** | 27× longer |
+| Six cold 25.6k edits sharing a prefix, slowest first token (s) | White Whale greedy, Hyperflare T = 1 | 7.90 | **2.45** | +223 % |
+| 25.6k edits decode, C1 / C6 (tok/s) | White Whale greedy, Hyperflare T = 1 | 425 / 833 | **455 / 878** | −7 / −5 % |
+| Decode matrix ~25k, C2–C6, aggregate (tok/s) | White Whale greedy, Hyperflare T = 1 | 476–720 | **615–875** | −17.7 to −28.5 % |
+| Decode matrix ~32k, C1–C6, aggregate (tok/s) | White Whale greedy, Hyperflare T = 1 | 418–669 | **603–811** | −17.5 to −32.4 % |
+| Decode matrix ~128k C1 (tok/s) | White Whale greedy, Hyperflare T = 1 | 409 | **456** | −10 % |
+| Decode matrix ~128k / ~400k, C2–C6, aggregate | White Whale greedy, Hyperflare T = 1 | not measurable | 495–760 tok/s | – |
+| Short coding decode, C1 / C4 / C6 (tok/s) | White Whale greedy, Hyperflare T = 1 | 447 / 585 / 710 | **463 / 831 / 878** | −3 / −30 / −19 % |
+| Default (code) set C1, requested T = 0 (tok/s) | White Whale greedy, Hyperflare T = 1 | 345 | **515** | −33 % |
 
 - The edit and matrix rows are Hyperflare's message-boundary reuse: each later wave changes the end of the same user
   message, so Hyperflare re-prefills that client's whole context. At ~128k / ~400k the re-prefill outlasts the other

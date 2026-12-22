@@ -553,8 +553,7 @@ less affected. The [quality rows](#quality-against-hyperflare) show what the low
   ([arithmetic](benchmarks/reports/hyperflare-comparison-20261221.md#what-the-bit-width-explains)). Model files: 386 GiB against 309 GiB (332 GB).
 - **Sampling:** Hyperflare's core fixes temperature 1, top-p 1: its "T = 0" rows are sampled. White Whale's and vLLM's
   harness rows are mostly greedy, which favours White Whale's lookup drafter
-  ([sampling](#sampling-greedy-and-t--1)). Every row states its temperature per engine
-  (T, HF / WW / vLLM: 1 = T = 1, G = greedy, – = prompt only).
+  ([sampling](#sampling-greedy-and-t--1)). Every row states its sampling per engine.
 - Hyperflare was measured with this repository's harness over its OpenAI API; **White Whale and vLLM were not re-run**
   (the columns above: 2026-12-21, 2026-12-20, 2026-12-16).
 
@@ -599,7 +598,7 @@ Aggregate decode tok/s (T = 1 on all three):
 | 64k | **236 / 361 / 525 / 633** | 143 / 223 / 320 / 388 | 100 / 137 / 174 / 197 |
 | 128k | **230 / 356 / 522 / 647** | 146 / 225 / 328 / 390 | 101 / 131 / 164 / 202 |
 | Cold prefill 32k / 128k (tok/s) | **22,128 / 23,112** | 14,518 / 16,163 | 13,166 / 13,717 |
-| GSM8K-200, C6 (T, HF / WW / vLLM: 1 / G / G) | 96.5 % | 96.0 % | 95.5 % |
+| GSM8K-200, C6 (White Whale and vLLM greedy, Hyperflare T = 1) | 96.5 % | 96.0 % | 95.5 % |
 
 - Hyperflare leads all 12 decode cells by 52–66 % over White Whale: much more than the 3–9 % the bit width covers.
   Prefill: +52 / +43 %.
@@ -616,34 +615,34 @@ This repository's harness. Means of two runs per engine; Δ = (Hyperflare − Wh
 negative = Hyperflare faster; rate rows: positive = Hyperflare faster); bold marks the leader of the three, nothing
 within 2 %. vLLM: V1 for prefill rows, else the V1 / V2 mean.
 
-| Measure | T, HF / WW / vLLM | Hyperflare (2.65 bpw) | White Whale (3 bpw) | vLLM (3 bpw) | Δ Hyperflare vs White Whale |
+| Measure | Sampling | Hyperflare (2.65 bpw) | White Whale (3 bpw) | vLLM (3 bpw) | Δ Hyperflare vs White Whale |
 |---|---|---:|---:|---:|---:|
-| Cold prefill 60k (tok/s) | – | **20,752** | 15,938 | 15,446 (V1) | +30 % |
-| Cold prefill 196k (tok/s) | – | **22,114** | 16,131 | 15,202 (V1) | +37 % |
-| Cold prefill 505k (tok/s) | – | **21,989** | 15,454 | 14,130 (V1) | +42 % |
-| Cold TTFT 60k (s) | – | **2.90** | 3.77 | 3.89 (V1) | -23 % |
-| Cold TTFT 196k (s) | – | **8.85** | 12.13 | 12.87 (V1) | -27 % |
-| Cold TTFT 505k (s) | – | **22.97** | 32.69 | 35.75 (V1) | -30 % |
-| Warm exact-repeat TTFT 505k (s) | – | **0.093** | 0.123 | 0.399 | -24 % |
-| Six-client 404k prime, last first token (s) | – | **115.9** | 155.7 | 195.1 (V1) | -26 % |
-| C1 404k decode (tok/s) | 1 / G / G | **444.4** | 317.5 | 287.7 | +40 % |
-| C6 404k decode (tok/s) | 1 / G / G | **725.0** | 589.3 | 429.7 | +23 % |
-| 25.6k edits C1 (tok/s) | 1 / G / G | 425.0 | **454.7** | 290.6 | -7 % |
-| 25.6k edits C6 (tok/s) | 1 / G / G | 833.4 | **877.9** | 578.0 | -5 % |
-| 25.6k edits C6, median first token (s) | 1 / G / G | 7.13 | **0.26** | 0.59 | 27× longer |
-| Short coding decode C4 (tok/s) | 1 / G / G | 584.8 | **830.8** | 576.4 | -30 % |
-| Short coding decode C6 (tok/s) | 1 / G / G | 710.2 | **878.0** | 658.1 | -19 % |
-| 400k essays decode, cold pass (tok/s) | 1 / G / G | **521.3** | 318.6 | 147.9 | +64 % |
-| 400k essays, restore six cached contexts (s) | – | **0.70** | 0.84 | 1.38 | -16 % |
-| Planning C1, requested T = 0 (tok/s) | 1 / G / G | **297.0** | 196.7 | 198.9 | +51 % |
-| Planning C1, T = 1, seed base 1000 (tok/s) | 1 / 1 / 1 | **277.6** | 187.0 | 186.8 | +48 % |
-| Planning C3, T = 1, aggregate (tok/s) | 1 / 1 / 1 | **372.2** | 292.5 | 302.4 | +27 % |
-| Default set C1, requested T = 0 (tok/s) | 1 / G / G | 345.2 | **515.1** | 315.7 | -33 % |
-| Default set C1, T = 1 (tok/s) | 1 / 1 / 1 | **344.3** | 227.3 | 244.7 | +51 % |
-| Agent turns, tool, median TTFT (s) | 1 / G / G | **0.082** | 0.144 | 0.178 | -43 % |
-| Agent turns, user, median TTFT (s) | 1 / G / G | **0.110** | 0.193 | 0.249 | -43 % |
-| 400k needles (hits of 5) | 1 / G / G | 5 | 5 | 5 | +0 % |
-| Boot to serving (s) | – | **35** | 79 | 324 | -56 % |
+| Cold prefill 60k (tok/s) | prompt only | **20,752** | 15,938 | 15,446 (V1) | +30 % |
+| Cold prefill 196k (tok/s) | prompt only | **22,114** | 16,131 | 15,202 (V1) | +37 % |
+| Cold prefill 505k (tok/s) | prompt only | **21,989** | 15,454 | 14,130 (V1) | +42 % |
+| Cold TTFT 60k (s) | prompt only | **2.90** | 3.77 | 3.89 (V1) | -23 % |
+| Cold TTFT 196k (s) | prompt only | **8.85** | 12.13 | 12.87 (V1) | -27 % |
+| Cold TTFT 505k (s) | prompt only | **22.97** | 32.69 | 35.75 (V1) | -30 % |
+| Warm exact-repeat TTFT 505k (s) | prompt only | **0.093** | 0.123 | 0.399 | -24 % |
+| Six-client 404k prime, last first token (s) | prompt only | **115.9** | 155.7 | 195.1 (V1) | -26 % |
+| C1 404k decode (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | **444.4** | 317.5 | 287.7 | +40 % |
+| C6 404k decode (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | **725.0** | 589.3 | 429.7 | +23 % |
+| 25.6k edits C1 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | 425.0 | **454.7** | 290.6 | -7 % |
+| 25.6k edits C6 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | 833.4 | **877.9** | 578.0 | -5 % |
+| 25.6k edits C6, median first token (s) | White Whale and vLLM greedy, Hyperflare T = 1 | 7.13 | **0.26** | 0.59 | 27× longer |
+| Short coding decode C4 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | 584.8 | **830.8** | 576.4 | -30 % |
+| Short coding decode C6 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | 710.2 | **878.0** | 658.1 | -19 % |
+| 400k essays decode, cold pass (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | **521.3** | 318.6 | 147.9 | +64 % |
+| 400k essays, restore six cached contexts (s) | prompt only | **0.70** | 0.84 | 1.38 | -16 % |
+| Planning C1, requested T = 0 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | **297.0** | 196.7 | 198.9 | +51 % |
+| Planning C1, T = 1, seed base 1000 (tok/s) | all T = 1 | **277.6** | 187.0 | 186.8 | +48 % |
+| Planning C3, T = 1, aggregate (tok/s) | all T = 1 | **372.2** | 292.5 | 302.4 | +27 % |
+| Default set C1, requested T = 0 (tok/s) | White Whale and vLLM greedy, Hyperflare T = 1 | 345.2 | **515.1** | 315.7 | -33 % |
+| Default set C1, T = 1 (tok/s) | all T = 1 | **344.3** | 227.3 | 244.7 | +51 % |
+| Agent turns, tool, median TTFT (s) | White Whale and vLLM greedy, Hyperflare T = 1 | **0.082** | 0.144 | 0.178 | -43 % |
+| Agent turns, user, median TTFT (s) | White Whale and vLLM greedy, Hyperflare T = 1 | **0.110** | 0.193 | 0.249 | -43 % |
+| 400k needles (hits of 5) | White Whale and vLLM greedy, Hyperflare T = 1 | 5 | 5 | 5 | +0 % |
+| Boot to serving (s) | prompt only | **35** | 79 | 324 | -56 % |
 
 - **Before (card tiers):** the six cached essays took 90.96 s to restore (a White Whale win then); the RAM tier
   (12G) could not hold six ~401k contexts.
@@ -675,7 +674,7 @@ Which rows are greedy and why it matters: [Sampling](#sampling-greedy-and-t--1).
 
 ### Decode matrix against Hyperflare
 
-Aggregate decode tok/s (the [matrix fixture](#decode-by-concurrency-and-context); T, HF / WW: 1 / G):
+Aggregate decode tok/s (the [matrix fixture](#decode-by-concurrency-and-context); White Whale greedy, Hyperflare T = 1):
 
 | Context | | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---|---:|---:|---:|---:|---:|---:|
