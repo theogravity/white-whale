@@ -1,0 +1,63 @@
+== white-whale before 2026-12-21T14:36:39-08:00
+hf download processes: 0
+nr_dirty 1012
+nr_writeback 0
+io pressure: some avg10=0.02 avg60=2.01 avg300=1.30 total=14300309910
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 100.0% (55454412800/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 100.0% (55455928320/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246          80          14          64         217         166
+== white-whale after decode 2026-12-21T14:45:25-08:00
+hf download processes: 0
+nr_dirty 1466
+nr_writeback 0
+io pressure: some avg10=0.00 avg60=0.00 avg300=0.19 total=14300848721
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 100.0% (55454412800/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 100.0% (55455928320/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246          86           4          64         221         160
+== vLLM shard read 2026-12-21T14:53:29-08:00
+before read:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 0.0% (24358912/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 0.0% (24428544/55455924776 bytes)
+after read:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 0.1% (43012096/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 5.2% (2857803776/55455924776 bytes)
+== vllm before 2026-12-21T14:54:15-08:00
+hf download processes: 0
+nr_dirty 1125
+nr_writeback 0
+io pressure: some avg10=0.34 avg60=1.71 avg300=2.10 total=14314792397
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 0.1% (43012096/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 5.2% (2857803776/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246         138          52           1          59         108
+== vllm after decode 2026-12-21T15:03:18-08:00
+hf download processes: 0
+nr_dirty 1190
+nr_writeback 0
+io pressure: some avg10=0.00 avg60=0.00 avg300=0.29 total=14315019880
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 19.1% (10576130048/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 23.2% (12843896832/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246         139          29           1          80         107

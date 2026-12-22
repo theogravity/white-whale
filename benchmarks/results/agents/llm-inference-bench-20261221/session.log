@@ -1,0 +1,41 @@
+[14:36:38] waiting for GPU job lock
+[14:36:39] lock held
+[14:36:39] gate ok: dl=0 dirty=1012 io_avg10=0.02 nonresident=0
+[14:36:39] White Whale decode run
+[14:45:25] White Whale decode rc=0
+[14:45:26] White Whale GSM8K (200 items)
+[14:47:39] White Whale GSM8K rc=0
+[14:47:39] stopping White Whale, starting vLLM
+Stopping white-whale...
+ Container white-whale Stopping 
+ Container white-whale Stopped 
+ Container white-whale Removing 
+ Container white-whale Removed 
+White Whale (DeepSeek V4.1 Flash 1214, custom Rust TP2, 512k ctx, 6 sessions) stopped.
+Starting dsv41-flash-exl3 (dsv41-flash-exl3)...
+
+[14:52:58] vLLM healthy after 311 s
+warm-up usage {'prompt_tokens': 35, 'total_tokens': 75, 'completion_tokens': 40, 'prompt_tokens_details': None, 'completion_tokens_details': {'reasoning_tokens': 25}}
+warm-up usage {'prompt_tokens': 35, 'total_tokens': 73, 'completion_tokens': 38, 'prompt_tokens_details': None, 'completion_tokens_details': {'reasoning_tokens': 24}}
+[14:52:59] gate wait: dl=0 dirty=34710 io_avg10=0.31 nonresident=2
+[14:53:29] gate ok: dl=0 dirty=1479 io_avg10=0.01 nonresident=2
+[14:53:45] gate wait: dl=0 dirty=1171 io_avg10=6.08 nonresident=2
+[14:54:15] gate ok: dl=0 dirty=1125 io_avg10=0.34 nonresident=2
+[14:54:15] vLLM decode run
+[15:03:18] vLLM decode rc=0
+[15:03:19] vLLM GSM8K (200 items)
+[15:07:08] vLLM GSM8K rc=0
+[15:07:08] stopping vLLM, restoring White Whale
+Stopping dsv41-flash-exl3...
+ Container dsv41-flash-exl3 Stopping 
+ Container dsv41-flash-exl3 Stopped 
+ Container dsv41-flash-exl3 Removing 
+ Container dsv41-flash-exl3 Removed 
+DeepSeek V4.1 Flash 1214 (vLLM, EXL3 3bpw, TP2, 512k ctx, 6 seqs, DSpark, CPU experts, LMCache) stopped.
+Starting white-whale (white-whale)...
+
+[15:08:56] White Whale healthy
+LiteLLM chat: 'ok' 10
+[15:08:56] session complete
+[15:08:56] finish (rc=0)
+[15:08:57] production: up
