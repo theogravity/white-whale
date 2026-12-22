@@ -1,0 +1,6 @@
+model_identity carrier_1214_265bpw_v7_flare hw gb202 fmt 2
+DEP gb202-tp1-pool 1 [12, 0] ranks 1
+DEP gb202-tp2-pool 2 [12, 0] ranks 2
+RANK gb202-tp1-pool 0 allocs 303 inits 2515 views 0 strided 516 ext 1
+RANK gb202-tp2-pool 0 allocs 307 inits 2745 views 0 strided 0 ext 1
+RANK gb202-tp2-pool 1 allocs 307 inits 2868 views 0 strided 0 ext 1

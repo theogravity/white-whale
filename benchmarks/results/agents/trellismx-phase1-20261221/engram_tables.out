@@ -1,0 +1,12 @@
+gb202-tp1-pool layer 1 rows 384006168 w 256 sb 32 enc 1 hash 1 [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]
+   shard rank 0 first 0 rows 192002958 w 49152757248 off 0
+   shard rank 0 first 192002958 rows 192003210 w 49152821760 off 0
+gb202-tp1-pool layer 14 rows 384016682 w 256 sb 32 enc 1 hash 1 [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]
+   shard rank 0 first 0 rows 192008240 w 49154109440 off 0
+   shard rank 0 first 192008240 rows 192008442 w 49154161152 off 0
+gb202-tp2-pool layer 1 rows 384006168 w 256 sb 32 enc 1 hash 1 [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]
+   shard rank 0 first 0 rows 192002958 w 49152757248 off 0
+   shard rank 1 first 192002958 rows 192003210 w 49152821760 off 0
+gb202-tp2-pool layer 14 rows 384016682 w 256 sb 32 enc 1 hash 1 [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]
+   shard rank 0 first 0 rows 192008240 w 49154109440 off 0
+   shard rank 1 first 192008240 rows 192008442 w 49154161152 off 0
