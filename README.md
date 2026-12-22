@@ -8,7 +8,7 @@ White Whale is a ground-up Rust and CUDA inference engine for [DeepSeek V4.1 Fla
 
 - **APIs:** it serves the Anthropic Messages, OpenAI Chat Completions and OpenAI Responses APIs plus DeepSeek-compatible paths directly to harnesses ([API.md](API.md)).
 - **Features:** long contexts, concurrent sessions, prefix caching, RAM/disk KV offload, and image input.
-- **Alternative:** [NVIDIA Hyperflare](https://github.com/NVIDIA/hyperflare-inference) with its [TrellisMX 2.65-bit build](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE) is faster on this hardware for cold prefill and long-context decode. White Whale is faster for agent loops that extend cached prompts and for mid-context decode with several sessions ([why](BENCHMARKS.md#white-whale-vs-hyperflare); 2.65-bit vs 3-bit weights, not like-for-like).
+- **Alternative:** [NVIDIA Hyperflare](https://github.com/NVIDIA/hyperflare-inference) with its [TrellisMX 2.65-bit build](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE) is faster on this hardware for cold prefill and long-context decode. White Whale is faster for agent loops that extend cached prompts and for mid-context decode with several sessions ([White Whale or Hyperflare?](HYPERFLARE.md); 2.65-bit vs 3-bit weights, not like-for-like).
 
 ## Contents
 

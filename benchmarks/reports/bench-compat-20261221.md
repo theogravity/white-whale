@@ -178,6 +178,9 @@ same cell windows; its report on branch `session/llm-inference-bench-20261221`, 
 
 - Cold prefill is measured from the client's time to first token, so its White Whale numbers are unaffected.
 - With this change the tool's aggregate is the server-side count within ±0.1 % ([re-run](#llm-inference-bench-re-run)).
+- *Correction (2026-12-21, later):* session `llm-inference-bench-20261221` is now merged; its report is
+  [llm-inference-bench-20261221.md](llm-inference-bench-20261221.md). BENCHMARKS.md's White Whale column now holds this
+  session's [re-run](#llm-inference-bench-re-run) numbers.
 
 ## Production
 

@@ -47,6 +47,10 @@ settings, recorded before every run and unchanged.
   decode cell (+23 to +76 % over White Whale) and both prefill rows (+48 to +53 %).
 - **No faults:** Xid 0 before and after every boot; no fatal log line; production restored at 18:04, healthy.
 
+> **Correction (2026-12-21, after the session):** the llm-inference-bench verdict above used White Whale's pre-fix tool
+> numbers. With White Whale's post-fix re-run Hyperflare leads every decode cell by +58 to +74 % and both prefill rows by
+> +42 / +51 % ([corrected table](#correction-2026-12-21-white-whale-after-the-usage-fix)).
+
 ## Setup
 
 | Item | Value |
@@ -329,6 +333,38 @@ same lab as the core.
 
 - The three engines' like-for-like sampling comparison: all at T = 1. Hyperflare leads every cell; the bit width covers
   3–9 % of it.
+
+### Correction (2026-12-21): White Whale after the usage fix
+
+The White Whale columns above are the tool's own aggregates from v1.5.0, which sent no `continuous_usage_stats`: the
+tool credited each request at its end, −9 to +28 % off the engine's counts
+([session bench-compat](bench-compat-20261221.md#earlier-white-whale-numbers-from-the-tool)). Below, White Whale is
+the same command measured 2026-12-21 on `white-whale:9aa9b52` after the usage fix
+([re-run](bench-compat-20261221.md#llm-inference-bench-re-run): the tool's aggregate within ±0.1 % of the server-side
+count; harness pins, decode-KV reuse off; one run). Hyperflare and vLLM are unchanged; the TTFT columns above are not
+re-stated (client-side, unaffected by the usage gap).
+
+| Cold prefill (standalone) | Hyperflare (2.65 bpw) tok/s | White Whale (3 bpw) tok/s | vLLM (3 bpw) tok/s | Δ HF vs WW |
+|---|---:|---:|---:|---:|
+| 32k | **22,115** | 14,623 | 13,166 | +51.2 % |
+| 128k | **23,086** | 16,209 | 13,717 | +42.4 % |
+
+| Context | C | Hyperflare (2.65 bpw) tok/s | White Whale (3 bpw) tok/s | vLLM (3 bpw) tok/s | Δ HF vs WW |
+|---|---:|---:|---:|---:|---:|
+| 0 | 1 | **231.0** | 132.5 | 89.3 | +74.3 % |
+| 0 | 2 | **359.2** | 217.0 | 134.8 | +65.5 % |
+| 0 | 4 | **521.1** | 327.2 | 168.7 | +59.3 % |
+| 0 | 6 | **655.1** | 394.0 | 190.7 | +66.3 % |
+| 64k | 1 | **233.5** | 140.8 | 99.9 | +65.8 % |
+| 64k | 2 | **369.2** | 221.0 | 136.5 | +67.1 % |
+| 64k | 4 | **515.3** | 316.9 | 173.8 | +62.6 % |
+| 64k | 6 | **638.0** | 378.7 | 197.2 | +68.5 % |
+| 128k | 1 | **230.7** | 138.6 | 100.8 | +66.5 % |
+| 128k | 2 | **356.1** | 212.8 | 130.5 | +67.3 % |
+| 128k | 4 | **517.2** | 327.6 | 163.5 | +57.9 % |
+| 128k | 6 | **652.6** | 385.3 | 201.9 | +69.4 % |
+
+- Hyperflare's lead over White Whale is +58 to +74 % in every decode cell (was read as +23 to +76 %).
 
 ## Hyperflare's card against this session
 

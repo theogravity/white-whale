@@ -2637,6 +2637,19 @@ page cache dropped before each boot, the Engram shards read through the containe
 
 [Report](reports/smaller-hosts-20261221.md) · [Raw](results/agents/smaller-hosts-20261221/) · [Plan](harness/plans/smaller-hosts-20261221.md)
 
+**Session llm-inference-bench-20261221: the community tool on White Whale v1.5.0 and vLLM (2026-12-21 14:36 – 15:09 PST).**
+llm-inference-bench 0.9.2 (commit `13ffdf582ef2`), the `lil-bench` standard profile at C 1, 2, 4, 6 × contexts 0, 64k,
+128k, one run per engine in one lock window; content is reasoning prose (99 % thinking, cut at 2,048 tokens); 225 W,
+stock GPUs. Merged to `main` 2026-12-21 (records only).
+
+- **Decode (White Whale server-side counts):** 142–388 against vLLM's 89–202 tok/s (+41 to +102 %). The tool's own
+  White Whale aggregate was −9 to +28 % off (no `continuous_usage_stats`); fixed in `white-whale:9aa9b52`
+  ([session bench-compat](reports/bench-compat-20261221.md)).
+- **Cold prefill 32k / 128k:** 14,459 / 15,632 against 13,166 / 13,717 tok/s (+9.8 / +14.0 %).
+- **GSM8K-200 (tool, C6):** 96.0 against 95.5 %, McNemar p = 1.
+
+[Report](reports/llm-inference-bench-20261221.md) · [Raw](results/agents/llm-inference-bench-20261221/) · [Plan](harness/plans/llm-inference-bench-20261221.md)
+
 **Session hyperflare-20261221: NVIDIA Hyperflare on its own 2.65-bit core against White Whale (cmp-20261221) and vLLM (cmp-20261220, decode-matrix-20261216) (2026-12-21 15:10 – 18:04 PST).**
 Not like-for-like: Hyperflare (`flare 0.7.5-lil-dcp`, `ghcr.io/local-inference-lab/flare` `sha256:ee4857382a78`) serves
 Local Inference Lab's TrellisMX 2.65 bpw core (`gb202`, commit `be569936ac21`, 386.17 GiB) with the model card's 2× 96 GB
@@ -2648,6 +2661,9 @@ path; host check before every boot (`nr_dirty` 535–1,727 pages, IO pressure �
   Whale), six-client prime 117.8 against 155.7 s, C1 / C6 404k 469 / 725 against 318 / 589 tok/s, planning T = 1 +54 %,
   agent turns tool / user 0.090 / 0.113 against 0.144 / 0.193 s, boot 30 against 79 s; llm-inference-bench (all at
   T = 1) every cell, +23 to +76 %.
+  *Correction (2026-12-21):* that range used White Whale's pre-fix tool numbers; against the post-fix re-run
+  ([session bench-compat](reports/bench-compat-20261221.md#llm-inference-bench-re-run)) it is +58 to +74 %, prefill
+  +42 / +51 % ([corrected table](reports/hyperflare-comparison-20261221.md#correction-2026-12-21-white-whale-after-the-usage-fix)).
 - **White Whale leads:** short decode C4 / C6 831 / 878 against 514 / 655 tok/s; greedy default set 515 against 332;
   matrix ~25k–32k C2–C6 (Hyperflare −17 to −28 %); 25.6k edits first token 0.26 against 7.32 s; six cached 400k
   contexts 0.84 against 91 s (Hyperflare reuses message checkpoints only).

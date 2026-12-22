@@ -15,6 +15,7 @@ One place per fact. Every other place links to it.
 |---|---|---|
 | [README.md](../README.md) | Summary: the headline table, at most 6 requirement rows, minimal run and operate commands, the project guide | Detailed numbers, image history |
 | [BENCHMARKS.md](../BENCHMARKS.md) | The current White Whale vs vLLM comparison, and the White Whale vs Hyperflare comparison | Old comparisons ([benchmark history](notes/benchmark-history.md)) |
+| [HYPERFLARE.md](../HYPERFLARE.md) | The user-facing choice between White Whale and Hyperflare; may repeat BENCHMARKS.md's headline rows, linking it | The method and full tables ([BENCHMARKS.md](../BENCHMARKS.md)) |
 | [FINDINGS.md](../FINDINGS.md) | The optimisation journey: what was tried, what worked, why | The per-round record |
 | [CHANGELOG.md](../CHANGELOG.md) | Production image history | Nothing else; never repeat image history inline elsewhere |
 | [AGENTS.md](../AGENTS.md) | Working rules for agents: layout, build and test, benchmarking rules, records | Doc rules (this file), code conventions ([CONTRIBUTING.md](../CONTRIBUTING.md)) |

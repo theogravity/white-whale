@@ -7,6 +7,12 @@ they measure, and how they relate to [BENCHMARKS.md](../../BENCHMARKS.md). Plan:
 [plans/llm-inference-bench-20261221.md](../harness/plans/llm-inference-bench-20261221.md); raw data:
 [results/agents/llm-inference-bench-20261221/](../results/agents/llm-inference-bench-20261221/).
 
+> **Correction (2026-12-21, after the run):** White Whale now sends `continuous_usage_stats`
+> (`white-whale:9aa9b52`). Session bench-compat re-ran the same command against it: the tool's own aggregates now
+> agree with the server-side counts within ±0.1 % (Prometheus) and ±1.3 % (JSON poll)
+> ([re-run](bench-compat-20261221.md#llm-inference-bench-re-run)). [BENCHMARKS.md](../../BENCHMARKS.md#llm-inference-bench)
+> uses those re-run numbers. This report's records below are unchanged.
+
 ## Setup
 
 | | |
