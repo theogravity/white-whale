@@ -1,0 +1,12 @@
+2026-12-21T20:48:07-08:00 session start (pid 2103945); Xid 0; cpu cap 225000000 uW; /home free 898G; harness b2ec354d; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs S1
+2026-12-21T20:48:07-08:00 production idle
+2026-12-21T20:48:08-08:00 model-cli llm stop
+2026-12-21T20:48:18-08:00 model-cli stop rc=0
+2026-12-21T20:48:18-08:00 host check S1: nr_dirty=477 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T20:48:18-08:00 smoke S1 21500000
+2026-12-21T20:48:55-08:00 run S1 rc=0
+2026-12-21T20:48:55-08:00 session loop done
+2026-12-21T20:48:55-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T20:48:55-08:00 model-cli switch rc=0
+2026-12-21T20:50:16-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T20:50:16-08:00 end: Xid 0 (X0 0); /home free 898G; host settings unchanged

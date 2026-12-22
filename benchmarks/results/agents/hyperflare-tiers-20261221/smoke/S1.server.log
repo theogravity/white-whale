@@ -1,0 +1,35 @@
+2026-12-22T04:48:19.621152108Z [ PENDING  ] Verify core.  0.0s
+2026-12-22T04:48:19.868180644Z [    OK    ] Verify core.  4 signatures  0.2s
+2026-12-22T04:48:19.869248669Z [ PENDING  ] Verify stored data.  0.0s
+2026-12-22T04:48:20.004283867Z [    OK    ] Verify stored data.  314.0 MiB  0.1s
+2026-12-22T04:48:20.005836995Z [ PENDING  ] Prepare model.  0.0s
+2026-12-22T04:48:20.031781889Z [    OK    ] Prepare model.  2 ranks  0.0s
+2026-12-22T04:48:20.369848236Z [ PENDING  ] Initialize GPUs.  0.0s
+2026-12-22T04:48:21.114843144Z [    OK    ] Initialize GPUs.  GPU 0 · SM120 / GPU 1 · SM120  0.7s
+2026-12-22T04:48:21.116543723Z [ PENDING  ] Allocate model memory.  0.0s
+2026-12-22T04:48:21.130128673Z [    OK    ] Allocate model memory.  26.2 GiB GPU · 4.6 GiB host (overlapping)  0.0s
+2026-12-22T04:48:21.132928798Z [ PENDING  ] Load weights.  0.0s
+2026-12-22T04:48:24.447645282Z [    OK    ] Load weights.  25.2 GiB  3.3s
+2026-12-22T04:48:24.447675762Z [ PENDING  ] Prepare kernels.  0.0s
+2026-12-22T04:48:24.849624239Z [    OK    ] Prepare kernels.  6642 kernels · stack 192 B (max 184 B in kernel_cutlass_kernel_b12xmoe_sharedp8kernelsgrouped_fc2_grid376P8CoupledPrefillFC2Kernel_object_at__tensorptri32gmemalign16o1_tensorptri32gmemalign16o2831155201_tensorptri32gmemalign16o1_6, recorded 1024 B)  0.4s
+2026-12-22T04:48:24.849653179Z [ PENDING  ] Prepare execution.  0.0s
+2026-12-22T04:48:26.076999360Z [    OK    ] Prepare execution.  concurrency 16 · 192 graphs uploaded  1.2s
+2026-12-22T04:48:26.077033390Z [ PENDING  ] Prepare embedding tables.  0.0s
+2026-12-22T04:48:26.117822781Z [    OK    ] Prepare embedding tables.  5.7 GiB · disk weights, RAM scales · 16384 MiB row cache · lookahead prefetch  0.0s
+2026-12-22T04:48:26.240496614Z [ PENDING  ] Plan cache.  0.0s
+2026-12-22T04:48:26.240548245Z [    OK    ] Plan cache.  per GPU: 13.53–13.54 GiB loaded · 4.57–4.58 GiB cache budget · KV extend 21500k · 11264 permanent + 16384 shared-scratch VRAM + 140321 host-RAM KV pages · 341 shared snapshot slots  0.0s
+2026-12-22T04:48:26.240985077Z [ PENDING  ] Allocate cache.  0.0s
+2026-12-22T04:48:28.195208053Z [    OK    ] Allocate cache.  8.8 GiB VRAM + 2.8 GiB shared scratch + 24.1 GiB host RAM · 21500032 KV tokens (1441792 permanent + 2097152 shared-scratch VRAM + 17961088 host RAM) · 341 shared snapshot slots · limited by kv-cache-extend  2.0s
+2026-12-22T04:48:28.195236683Z [ PENDING  ] Prepare host prefix cache.  0.0s
+2026-12-22T04:48:28.494926051Z [    OK    ] Prepare host prefix cache.  memory 5.5 GiB (21716 slots, populate 0.2s, register 0.1s) · CPU inputs 0.8 GiB limit, 0.0 GiB staging · disk /prefix/efc4975d2355d09e-b68de54a52499f68ef8086a8991e1eaf (limit 192.0 GiB, 0 records, staged, scan 0.0s)  0.3s
+2026-12-22T04:48:28.495098012Z [ PENDING  ] Prepare async transfers.  0.0s
+2026-12-22T04:48:30.830335266Z [    OK    ] Prepare async transfers.  2 channels · 152.00 GiB VRAM pool · 24.00 GiB RAM pool · 164.53 GiB extents (RAM offload)  2.3s
+2026-12-22T04:48:30.839674865Z [ PENDING  ] Read model configuration.  0.0s
+2026-12-22T04:48:30.840711690Z [    OK    ] Read model configuration.  carrier_1214_265bpw_v7_flare  0.0s
+2026-12-22T04:48:30.840714680Z [ PENDING  ] Load tokenizer.  0.0s
+2026-12-22T04:48:30.846226248Z [    OK    ] Load tokenizer.  tokenizer ready  0.0s
+2026-12-22T04:48:30.846229128Z [ PENDING  ] Start server.  0.0s
+2026-12-22T04:48:40.846498612Z [ PENDING  ] Start server.  10.0s
+2026-12-22T04:48:48.432433912Z Scheduler graph costs restored: 65
+2026-12-22T04:48:48.433347297Z [    OK    ] Start server.  http://0.0.0.0:8001  17.6s
+2026-12-22T04:48:48.433349507Z [    OK    ] Startup complete.  29.0s
