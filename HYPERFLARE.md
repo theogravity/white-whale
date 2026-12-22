@@ -150,6 +150,29 @@ docker run -d --init --name hyperflare --gpus '"device=1,2"' --ulimit memlock=-1
 - The publisher key is shortened here; the full key is in the core's `publisher.json`
   ([session record, Setup](benchmarks/reports/hyperflare-comparison-20261221.md#setup)).
 
+### Persistent prefix cache (optional, not tested here)
+
+Hyperflare does not support LMCache (no connector; LMCache plugs into vLLM and SGLang). It has its own tiered prefix
+cache instead ([Hyperflare: tiered prefix cache offload](https://github.com/NVIDIA/hyperflare-inference/blob/main/docs/prefix-cache-offload.md)).
+The run above used only the RAM tier, as the model card recommends.
+
+| Tier | Flag | LMCache counterpart |
+|---|---|---|
+| GPU | always on | vLLM's own prefix cache |
+| Host RAM | `--prefix-cache-memory 12G` (used above) | CPU tier |
+| Local disk | `--prefix-cache-disk DIR` with `--prefix-cache-disk-limit SIZE` | Disk tier |
+| Shared pool | `--prefix-cache-pool unix:PATH` or `HOST:PORT` (a pool manager service) | Remote backends |
+
+- **Persistence across restarts:** add a disk tier, for example `--prefix-cache-disk /prefix-cache
+  --prefix-cache-disk-limit 64G`, and bind-mount a host directory on NVMe at `/prefix-cache`.
+  `--prefix-cache-drain-on-shutdown` writes pending checkpoints before exit.
+- **Lossless compression:** `--lossless-kv-compression cpu|gpu` stores compressed checkpoints in every offload tier
+  (`cpu` uses no VRAM; `gpu` reserves a small SM partition).
+- **What tiers do not change:** Hyperflare stores checkpoints at request endpoints, so a larger or persistent cache
+  still reuses only at message boundaries. Edits inside a long cached prompt
+  ([Where White Whale is faster](#where-white-whale-is-faster)) are a granularity limit, not a capacity limit.
+- Flags from Hyperflare's `docs/cli-design.md` and `flare-cli/src/cli.rs`; this configuration was not benchmarked here.
+
 ## A full-quality option (not tested here)
 
 [`jcartu/WARMIND-1214-Lossless-CSF-TP2-Offload-DUO-FLARE-gb202`](https://huggingface.co/jcartu/WARMIND-1214-Lossless-CSF-TP2-Offload-DUO-FLARE-gb202)
