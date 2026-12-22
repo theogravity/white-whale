@@ -1,0 +1,97 @@
+╭──────────────────────────── NVIDIA P2P Override ─────────────────────────────╮
+│ Effective: no                                                                │
+│ Configured file: no (/etc/modprobe.d/nvidia-p2p-override.conf)               │
+│ Runtime: ForceP2P=; RMForceP2PType=; RMPcieP2PType=;                         │
+│ GrdmaPciTopoCheckOverride=; EnableResizableBar=0; DmaRemapPeerMmio=1         │
+│ Suggested modprobe line:                                                     │
+│ options nvidia                                                               │
+│ NVreg_RegistryDwords="ForceP2P=0x11;RMForceP2PType=1;RMPcieP2PType=2;GrdmaPc │
+│ iTopoCheckOverride=1;EnableResizableBar=1"                                   │
+│ Apply requires NVIDIA module reload or reboot after stopping GPU workloads.  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─────────────────────────────── Configuration ────────────────────────────────╮
+│ GSM8K Accuracy Benchmark                                                     │
+│ Model: DeepSeek V4.1 Flash @ http://127.0.0.1                                │
+│ Prompt: profile:gsm8k                                                        │
+│ Dataset: gsm8k_test (1319 items, sha256 3730d312f6e34405…)                   │
+│ Concurrency: 6                                                               │
+│ Measured runs: 200 | Max tokens: 131072                                      │
+│ Scoring: per-item final number vs GSM8K reference                            │
+│ Sampling: temperature 0 | Watchdog: stall 600s, wall-clock off               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭────────────────────────────── Completion Stats ──────────────────────────────╮
+│ GSM8K Accuracy Benchmark                                                     │
+│ Every request is a different problem from the pinned GSM8K test set, scored  │
+│ by exact final-number match against the reference answer. Accuracy with a    │
+│ Wilson 95% interval is the headline metric; completion tokens show reasoning │
+│ cost. Use --compare-baseline for paired A/B comparison across quantizations. │
+│ Built-in profile run at fixed concurrency C=6.                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Profile                                             
+╭────────────────┬─────────────────────────────────╮
+│ field          │ value                           │
+├────────────────┼─────────────────────────────────┤
+│ profile        │ gsm8k                           │
+│ prompt         │ dataset:gsm8k_test (1319 items) │
+│ prompt chars   │ 400                             │
+│ dataset        │ gsm8k_test (200/1319 items)     │
+│ requested runs │ 200                             │
+│ concurrency    │ 6                               │
+│ max tokens     │ 131072                          │
+│ scoring        │ dataset_gsm8k                   │
+│ dataset sha256 │ 3730d312f6e34405                │
+╰────────────────┴─────────────────────────────────╯
+╭──────────────────────── Whole-run GPU Power ─────────────────────────╮
+│ avg 1,069 W | max 1,125 W | limit 1,560 W | over 1m 30s | 41 samples │
+╰──────────────────────────────────────────────────────────────────────╯
+Concurrency Results                                                             
+╭───┬───────┬─────────────┬──────┬─────────┬──────────┬──────────┬─────────┬───╮
+│ … │ done… │       score │ sta… │ output… │ output … │ aggrega… │ avg re… │ … │
+├───┼───────┼─────────────┼──────┼─────────┼──────────┼──────────┼─────────┼───┤
+│ 6 │ 200/… │ EXACT 193 … │ ★★★… │     174 │      393 │    111.0 │     2.6 │ … │
+╰───┴───────┴─────────────┴──────┴─────────┴──────────┴──────────┴─────────┴───╯
+Selected C=6                                       
+╭────────────────────────────┬────────────────────╮
+│ metric                     │              value │
+├────────────────────────────┼────────────────────┤
+│ completed                  │            200/200 │
+│ score                      │ EXACT 193 / FAIL 7 │
+│ stars                      │      ★★★★★★★★★★ 👍 │
+│ accuracy                   │   96.50% (193/200) │
+│ Wilson 95% CI              │    92.95% – 98.29% │
+│ hit max_tokens             │                  0 │
+│ completion tokens avg      │                244 │
+│ completion tokens p50      │                174 │
+│ completion tokens p90      │                393 │
+│ completion tokens p99      │              1,494 │
+│ elapsed avg                │               2.6s │
+│ TTFT avg                   │              0.40s │
+│ aggregate gen tok/s        │              111.0 │
+│ mean per-request gen tok/s │              121.2 │
+╰────────────────────────────┴────────────────────╯
+Failed Final Answers                                                            
+╭─────┬────────────┬───┬────────┬───────┬──────────────────────────────────────╮
+│   # │ item       │ C │ tokens │ score │ final answer                         │
+├─────┼────────────┼───┼────────┼───────┼──────────────────────────────────────┤
+│  29 │ gsm8k-0184 │ 6 │    679 │ FAIL  │ 100 (expected 25, got 100) | 100%    │
+│ 100 │ gsm8k-0652 │ 6 │    191 │ FAIL  │ 105 (expected 75, got 105) | 105     │
+│ 147 │ gsm8k-0962 │ 6 │    139 │ FAIL  │ 600 (expected 1000, got 600) | 600   │
+│ 158 │ gsm8k-1035 │ 6 │  1,245 │ FAIL  │ 40 (expected 35, got 40) | 40        │
+│ 159 │ gsm8k-1042 │ 6 │    569 │ FAIL  │ 3.5 (expected 3, got 3.5) | 3.5      │
+│ 160 │ gsm8k-1048 │ 6 │    388 │ FAIL  │ 9860.78 (expected 7400, got 9860.78) │
+│     │            │   │        │       │ | 9860.78                            │
+│ 164 │ gsm8k-1074 │ 6 │  1,493 │ FAIL  │ 500 (expected 750, got 500) | 500    │
+╰─────┴────────────┴───┴────────┴───────┴──────────────────────────────────────╯
+Interpretation: every measured request is a distinct pinned dataset item, so the
+correctness rate is dataset accuracy, not a resample pass-rate; the Wilson 95% 
+interval reflects item-count resolution. TRUNC would flag requests that hit the 
+max_tokens limit before answering (none here). For quantization A/B tests keep 
+engine version and flags identical, run the same profile against each endpoint, 
+and pass --compare-baseline to get paired per-item deltas with an exact McNemar 
+significance test. Completion-token inflation and max_tokens hits are early 
+damage signals even before accuracy moves.
+
+Results saved to 
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20
+261221/llmbench/H1-gsm8k.json

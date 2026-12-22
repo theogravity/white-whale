@@ -1,0 +1,3 @@
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/cmp/H2-short-c1.jsonl: waves [449, 428, 462, 425, 446, 458] mean 444.8 tok/s; hashes ['3c172828', '26b2de03', '5ba9d141', 'f6f9db3d']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/cmp/H2-short-c4.jsonl: waves [783, 534, 497, 575, 592, 508] mean 581.5 tok/s; hashes ['f29c5a72', '3815be80', '2d39cb28', '0ded8317']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/cmp/H2-short-c6.jsonl: waves [881, 669, 645, 656, 654, 885] mean 731.8 tok/s; hashes ['2f9c4682', '855bc99a', '10cb090c', '28ed4d6f']

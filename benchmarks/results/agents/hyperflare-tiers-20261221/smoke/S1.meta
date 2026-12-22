@@ -1,0 +1,136 @@
+start 2026-12-21T20:48:19-08:00 xid_before=0 engram_resident_before_boot=0.0%
+args=--deployment gb202-tp2-pool --gpus 0,1 --max-concurrency 16 --mtp-draft-tokens 7 --mtp-adaptive-verification --mtp-max-verification-token-budget 64 --mtp-adaptive-verification-alpha 1.0 --scheduler-policy balanced --pool-vram 76G --pool-ram 24G --embedding-table-storage disk --embedding-table-cache-size 16G --prefix-cache-memory 6G --kv-cache-limit memory --kv-cache-extend 21500000 --prefix-cache-disk /prefix --prefix-cache-disk-limit 192G --bypass-performance-check
+up=1 boot_to_serving_s=30
+[ PENDING  ] Allocate model memory.  0.0s
+[    OK    ] Allocate model memory.  26.2 GiB GPU · 4.6 GiB host (overlapping)  0.0s
+[    OK    ] Prepare embedding tables.  5.7 GiB · disk weights, RAM scales · 16384 MiB row cache · lookahead prefetch  0.0s
+[ PENDING  ] Plan cache.  0.0s
+[    OK    ] Plan cache.  per GPU: 13.53–13.54 GiB loaded · 4.57–4.58 GiB cache budget · KV extend 21500k · 11264 permanent + 16384 shared-scratch VRAM + 140321 host-RAM KV pages · 341 shared snapshot slots  0.0s
+[ PENDING  ] Allocate cache.  0.0s
+[    OK    ] Allocate cache.  8.8 GiB VRAM + 2.8 GiB shared scratch + 24.1 GiB host RAM · 21500032 KV tokens (1441792 permanent + 2097152 shared-scratch VRAM + 17961088 host RAM) · 341 shared snapshot slots · limited by kv-cache-extend  2.0s
+[ PENDING  ] Prepare host prefix cache.  0.0s
+[    OK    ] Prepare host prefix cache.  memory 5.5 GiB (21716 slots, populate 0.2s, register 0.1s) · CPU inputs 0.8 GiB limit, 0.0 GiB staging · disk /prefix/efc4975d2355d09e-b68de54a52499f68ef8086a8991e1eaf (limit 192.0 GiB, 0 records, staged, scan 0.0s)  0.3s
+[ PENDING  ] Prepare async transfers.  0.0s
+[    OK    ] Prepare async transfers.  2 channels · 152.00 GiB VRAM pool · 24.00 GiB RAM pool · 164.53 GiB extents (RAM offload)  2.3s
+index, memory.used [MiB], memory.free [MiB]
+1, 96890 MiB, 452 MiB
+2, 96884 MiB, 458 MiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+Swap:             39           8          31
+hyperflare 84.24GiB / 246.8GiB
+--- boot 2026-12-21T20:48:50-08:00 prefix_disk=0.0GiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+flare_host_cache_restores_total{tier="gpu"} 0
+flare_host_cache_restores_total{tier="dram"} 0
+flare_host_cache_restores_total{tier="nvme"} 0
+flare_host_cache_per_rank_records_total{tier="dram"} 0
+flare_host_cache_per_rank_records_total{tier="nvme"} 0
+flare_cache_hits_total 0
+flare_cache_reused_tokens_total 0
+flare_device_kv_pages_demoted_total 0
+flare_device_kv_pages_promoted_total 0
+flare_host_cache_hits_total 0
+flare_host_cache_reused_tokens_total 0
+flare_host_cache_stored_total 0
+flare_free_kv_pages 167969
+flare_free_device_kv_pages 27648
+flare_cached_checkpoints 0
+flare_host_cache_memory_records 0
+flare_host_cache_memory_bytes 0
+flare_total_kv_pages 167969
+flare_device_kv_pages 27648
+e1: S1-e1 prime=s decode= request_errors=0 xids=0
+--- e1 2026-12-21T20:48:50-08:00 prefix_disk=0.0GiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+flare_host_cache_restores_total{tier="gpu"} 0
+flare_host_cache_restores_total{tier="dram"} 0
+flare_host_cache_restores_total{tier="nvme"} 0
+flare_host_cache_per_rank_records_total{tier="dram"} 0
+flare_host_cache_per_rank_records_total{tier="nvme"} 0
+flare_cache_hits_total 0
+flare_cache_reused_tokens_total 0
+flare_device_kv_pages_demoted_total 0
+flare_device_kv_pages_promoted_total 0
+flare_host_cache_hits_total 0
+flare_host_cache_reused_tokens_total 0
+flare_host_cache_stored_total 0
+flare_free_kv_pages 167969
+flare_free_device_kv_pages 27648
+flare_cached_checkpoints 0
+flare_host_cache_memory_records 0
+flare_host_cache_memory_bytes 0
+flare_total_kv_pages 167969
+flare_device_kv_pages 27648
+e1r: S1-e1r prime=s decode= request_errors=0 xids=0
+--- e1r 2026-12-21T20:48:51-08:00 prefix_disk=0.0GiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+flare_host_cache_restores_total{tier="gpu"} 0
+flare_host_cache_restores_total{tier="dram"} 0
+flare_host_cache_restores_total{tier="nvme"} 0
+flare_host_cache_per_rank_records_total{tier="dram"} 0
+flare_host_cache_per_rank_records_total{tier="nvme"} 0
+flare_cache_hits_total 0
+flare_cache_reused_tokens_total 0
+flare_device_kv_pages_demoted_total 0
+flare_device_kv_pages_promoted_total 0
+flare_host_cache_hits_total 0
+flare_host_cache_reused_tokens_total 0
+flare_host_cache_stored_total 0
+flare_free_kv_pages 167969
+flare_free_device_kv_pages 27648
+flare_cached_checkpoints 0
+flare_host_cache_memory_records 0
+flare_host_cache_memory_bytes 0
+flare_total_kv_pages 167969
+flare_device_kv_pages 27648
+e6: S1-e6 prime=s decode= request_errors=0 xids=0
+--- e6 2026-12-21T20:48:51-08:00 prefix_disk=0.0GiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+flare_host_cache_restores_total{tier="gpu"} 0
+flare_host_cache_restores_total{tier="dram"} 0
+flare_host_cache_restores_total{tier="nvme"} 0
+flare_host_cache_per_rank_records_total{tier="dram"} 0
+flare_host_cache_per_rank_records_total{tier="nvme"} 0
+flare_cache_hits_total 0
+flare_cache_reused_tokens_total 0
+flare_device_kv_pages_demoted_total 0
+flare_device_kv_pages_promoted_total 0
+flare_host_cache_hits_total 0
+flare_host_cache_reused_tokens_total 0
+flare_host_cache_stored_total 0
+flare_free_kv_pages 167969
+flare_free_device_kv_pages 27648
+flare_cached_checkpoints 0
+flare_host_cache_memory_records 0
+flare_host_cache_memory_bytes 0
+flare_total_kv_pages 167969
+flare_device_kv_pages 27648
+e6r: S1-e6r prime=s decode= request_errors=0 xids=0
+--- e6r 2026-12-21T20:48:51-08:00 prefix_disk=0.0GiB
+               total        used        free      shared  buff/cache   available
+Mem:             246         100           5           1         144         146
+flare_host_cache_restores_total{tier="gpu"} 0
+flare_host_cache_restores_total{tier="dram"} 0
+flare_host_cache_restores_total{tier="nvme"} 0
+flare_host_cache_per_rank_records_total{tier="dram"} 0
+flare_host_cache_per_rank_records_total{tier="nvme"} 0
+flare_cache_hits_total 0
+flare_cache_reused_tokens_total 0
+flare_device_kv_pages_demoted_total 0
+flare_device_kv_pages_promoted_total 0
+flare_host_cache_hits_total 0
+flare_host_cache_reused_tokens_total 0
+flare_host_cache_stored_total 0
+flare_free_kv_pages 167969
+flare_free_device_kv_pages 27648
+flare_cached_checkpoints 0
+flare_host_cache_memory_records 0
+flare_host_cache_memory_bytes 0
+flare_total_kv_pages 167969
+flare_device_kv_pages 27648
+xid_after=0 end 2026-12-21T20:48:55-08:00

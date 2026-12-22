@@ -1,0 +1,90 @@
+| Metric | White Whale | vLLM | Ratio | Winner |
+|---|---:|---:|---:|---|
+| Planning, T = 0 (tok/s) | - | 297.0 [284.2–309.8] | - | - |
+| Planning, T = 1, seed base 1000 (tok/s) | - | 277.6 [274.4–280.7] | - | - |
+| Planning, T = 1, seed base 20261210 (tok/s) | - | 275.0 [275.0–275.0] | - | - |
+| Default (code) set, T = 0 (tok/s) | - | 345.2 [334.2–356.1] | - | - |
+| Default set, T = 1, seed base 20261210 (tok/s) | - | 344.3 [340.6–348.0] | - | - |
+| Planning C3, T = 1, aggregate (tok/s) | - | 372.2 [347.9–396.5] | - | - |
+| Planning C3, T = 1, per client (tok/s, mean of 3) | - | 178.2 [177.6–178.8] | - | - |
+| Planning, T = 0: accepted drafts per step | - | - | - | - |
+| Planning, T = 1, seed base 1000: accepted drafts per step | - | - | - | - |
+| Planning, T = 1, seed base 20261210: accepted drafts per step | - | - | - | - |
+| Default (code) set, T = 0: accepted drafts per step | - | - | - | - |
+| Default set, T = 1, seed base 20261210: accepted drafts per step | - | - | - | - |
+| Planning C3: accepted drafts per step (WW: per learned round) | - | - | - | - |
+| Planning, T = 0: proposed per step | - | - | - | - |
+| Planning, T = 1, seed base 1000: proposed per step | - | - | - | - |
+| Planning, T = 1, seed base 20261210: proposed per step | - | - | - | - |
+| Default (code) set, T = 0: proposed per step | - | - | - | - |
+| Default set, T = 1, seed base 20261210: proposed per step | - | - | - | - |
+| Planning, T = 0: thinking tokens per task | - | 8,568 [7,168–9,970] | - | - |
+| Planning, T = 1, seed base 1000: thinking tokens per task | - | 10,031 [8,044–12,017] | - | - |
+| Planning, T = 1, seed base 20261210: thinking tokens per task | - | 12,338 [12,338–12,338] | - | - |
+| Default (code) set, T = 0: thinking tokens per task | - | 7,395 [3,534–11,256] | - | - |
+| Default set, T = 1, seed base 20261210: thinking tokens per task | - | 12,761 [10,237–15,285] | - | - |
+| Agent-turn TTFT (direct), tool turns, median (s) | - | 0.082 [0.080–0.084] | - | - |
+| Agent-turn TTFT (direct), tool turns, mean (s) | - | 0.083 [0.082–0.083] | - | - |
+| Agent-turn TTFT (direct), user turns, median (s) | - | 0.110 [0.107–0.113] | - | - |
+| Agent-turn TTFT (direct), user turns, mean (s) | - | 0.142 [0.107–0.176] | - | - |
+| Agent-turn TTFT (direct), all turns, median (s) | - | 0.084 [0.083–0.086] | - | - |
+| Agent-turn TTFT (direct), all turns, mean (s) | - | 0.134 [0.091–0.177] | - | - |
+| Agent-turn TTFT (LiteLLM), tool turns, median (s) | - | - | - | - |
+| Agent-turn TTFT (LiteLLM), tool turns, mean (s) | - | - | - | - |
+| Agent-turn TTFT (LiteLLM), user turns, median (s) | - | - | - | - |
+| Agent-turn TTFT (LiteLLM), user turns, mean (s) | - | - | - | - |
+| Agent-turn TTFT (LiteLLM), all turns, median (s) | - | - | - | - |
+| Agent-turn TTFT (LiteLLM), all turns, mean (s) | - | - | - | - |
+
+Per-run values:
+
+| key | H1 | H2 |
+|---|---|---|
+| plan-t0 decode_tok_s | 284.23 | 309.83 |
+| plan-t0 per_client | 284.23 | 309.83 |
+| plan-t0 think_per_task | 9969.50 | 7167.50 |
+| plan-t0 length_stops | 3 | 2 |
+| plan-t0 errors | 0 | 0 |
+| plan-t0 session_sha | 9865be4d632b | e2409d087347 |
+| plan-t1-s1000 decode_tok_s | 280.73 | 274.40 |
+| plan-t1-s1000 per_client | 280.73 | 274.40 |
+| plan-t1-s1000 think_per_task | 12017.25 | 8044.25 |
+| plan-t1-s1000 length_stops | 5 | 3 |
+| plan-t1-s1000 errors | 0 | 0 |
+| plan-t1-s1000 session_sha | 06d4704dd5ba | 85f970f775e5 |
+| plan-t1-s20261210 decode_tok_s | 275.04 | - |
+| plan-t1-s20261210 per_client | 275.04 | - |
+| plan-t1-s20261210 think_per_task | 12338.00 | - |
+| plan-t1-s20261210 length_stops | 5 | - |
+| plan-t1-s20261210 errors | 0 | - |
+| plan-t1-s20261210 session_sha | 790d0dc2698a | - |
+| code-t0 decode_tok_s | 356.10 | 334.25 |
+| code-t0 per_client | 356.10 | 334.25 |
+| code-t0 think_per_task | 3534.00 | 11256.50 |
+| code-t0 length_stops | 0 | 2 |
+| code-t0 errors | 1 | 1 |
+| code-t0 session_sha | 8ee0a23759b2 | aa08a401b503 |
+| code-t1-s20261210 decode_tok_s | 348.03 | 340.58 |
+| code-t1-s20261210 per_client | 348.03 | 340.58 |
+| code-t1-s20261210 think_per_task | 10237.00 | 15285.00 |
+| code-t1-s20261210 length_stops | 1 | 7 |
+| code-t1-s20261210 errors | 1 | 0 |
+| code-t1-s20261210 session_sha | c1956a5cf059 | 6f3f6d64c4a1 |
+| plan-c3-t1-s1000 decode_tok_s | 179.07 | 181.58 |
+| plan-c3-t1-s1000 aggregate_tok_s | 396.52 | 347.92 |
+| plan-c3-t1-s1000 per_client | 185.17/175.39/175.97 | 160.16/184.23/188.39 |
+| plan-c3-t1-s1000 think_per_task | 12196.82 | 12499.80 |
+| plan-c3-t1-s1000 length_stops | 12 | 12 |
+| plan-c3-t1-s1000 errors | 1 | 1 |
+| plan-c3-t1-s1000 session_sha | e2e26aaec065 | 3cece97af203 |
+| turn first n / median / mean | 4 / 0.225 / 0.686 | 2 / 0.126 / 0.126 |
+| turn tool n / median / mean | 7 / 0.084 / 0.082 | 7 / 0.080 / 0.083 |
+| turn user n / median / mean | 8 / 0.113 / 0.176 | 3 / 0.107 / 0.107 |
+| turn repeat n / median / mean | 14 / 0.079 / 0.079 | 7 / 0.080 / 0.082 |
+| turn all n / median / mean | 33 / 0.086 / 0.177 | 19 / 0.083 / 0.091 |
+
+Planning T = 0 / code T = 0 hash stability:
+  plan-t0 White Whale: 0 classes ()
+  plan-t0 vLLM: 2 classes (9865be4d632b, e2409d087347)
+  code-t0 White Whale: 0 classes ()
+  code-t0 vLLM: 2 classes (8ee0a23759b2, aa08a401b503)

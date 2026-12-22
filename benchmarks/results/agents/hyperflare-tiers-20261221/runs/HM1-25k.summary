@@ -1,0 +1,6 @@
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c1.jsonl: waves [463, 403] mean 433.1 tok/s; hashes ['b4dff719', '24ca76de']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c2.jsonl: waves [499, 490] mean 494.2 tok/s; hashes ['9c420f16', '361fb97b', '0850084d', '9946596e']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c3.jsonl: waves [529, 565] mean 546.9 tok/s; hashes ['9e5f100c', 'daeb6182', 'c31673e1', '5a2275fe']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c4.jsonl: waves [594, 591] mean 592.2 tok/s; hashes ['f8315ebc', '4bac7762', '3c988cce', '14934824']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c5.jsonl: waves [745, 767] mean 755.8 tok/s; hashes ['2ac1b5e6', '5f98362d', 'f90c84e3', '14d1324e']
+/home/theo/src/ww-hyperflare-tiers/benchmarks/results/agents/hyperflare-tiers-20261221/runs/HM1-25k-c6.jsonl: waves [719, 650] mean 684.7 tok/s; hashes ['f9aba340', '54b3dc18', '9d6f4039', 'd80facd5']

@@ -1,0 +1,8 @@
+2026-12-21T20:48:55-08:00 smoke.sh 2105831: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T20:48:55-08:00 smoke.sh 2105831: post-check production: DOWN
+2026-12-21T20:55:03-08:00 smoke.sh 2128758: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T20:55:03-08:00 smoke.sh 2128758: post-check production: DOWN
+2026-12-21T20:58:18-08:00 smoke.sh 2174760: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T20:58:19-08:00 smoke.sh 2174760: post-check production: DOWN
+2026-12-21T21:11:14-08:00 smoke.sh 2205624: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T21:11:14-08:00 smoke.sh 2205624: post-check production: DOWN

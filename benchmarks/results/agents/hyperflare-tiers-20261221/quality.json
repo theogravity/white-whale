@@ -1,0 +1,107 @@
+{
+ "hyperflare": {
+  "gsm8k_200": {
+   "value": 98.5,
+   "unit": "%",
+   "correct": "197/200",
+   "sampling": "T = 1 (fixed by the core)"
+  },
+  "humaneval_164": {
+   "value": 94.5,
+   "unit": "%",
+   "correct": "155/164",
+   "sampling": "T = 1 (fixed by the core)"
+  },
+  "short_context_sweep": {
+   "value": "11/11"
+  },
+  "tool_calls": {
+   "value": "OK"
+  },
+  "image_input": {
+   "value": "4/4"
+  },
+  "needles_400k_quality": {
+   "value": "5/5"
+  },
+  "needles_100k": {
+   "value": "5/5"
+  },
+  "needles_100k_2000_tokens": {
+   "value": "5/5"
+  },
+  "recipe_needles_100k_249k_448k": {
+   "value": "found/found/found"
+  }
+ },
+ "white_whale": {
+  "gsm8k_200": {
+   "value": 99.0,
+   "unit": "%",
+   "correct": "198/200",
+   "sampling": "greedy"
+  },
+  "humaneval_164": {
+   "value": 98.2,
+   "unit": "%",
+   "correct": "161/164",
+   "sampling": "greedy"
+  },
+  "short_context_sweep": {
+   "value": "11/11"
+  },
+  "tool_calls": {
+   "value": "OK"
+  },
+  "image_input": {
+   "value": "4/4"
+  },
+  "needles_400k_quality": {
+   "value": "5/5"
+  },
+  "needles_100k": {
+   "value": "4/5"
+  },
+  "needles_100k_2000_tokens": {
+   "value": "4/5"
+  },
+  "recipe_needles_100k_249k_448k": {
+   "value": "found/found/found"
+  }
+ },
+ "vllm": {
+  "gsm8k_200": {
+   "value": 98.5,
+   "unit": "%",
+   "correct": "197/200",
+   "sampling": "greedy"
+  },
+  "humaneval_164": {
+   "value": 97.6,
+   "unit": "%",
+   "correct": "160/164",
+   "sampling": "greedy"
+  },
+  "short_context_sweep": {
+   "value": "11/11"
+  },
+  "tool_calls": {
+   "value": "OK"
+  },
+  "image_input": {
+   "value": "4/4"
+  },
+  "needles_400k_quality": {
+   "value": "5/5"
+  },
+  "needles_100k": {
+   "value": "4/5"
+  },
+  "needles_100k_2000_tokens": {
+   "value": "5/5"
+  },
+  "recipe_needles_100k_249k_448k": {
+   "value": "found/found/found"
+  }
+ }
+}

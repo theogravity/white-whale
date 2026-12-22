@@ -1,0 +1,83 @@
+start 2026-12-21T22:23:45-08:00 label=H2 engine=hyperflare
+image=ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb image_id=sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb version=0.7.5-lil-dcp 8fee68f4 harness=521dd51b
+core=/mnt/models/dsv41-flash-1214-trellismx-2.65-flare args=--deployment gb202-tp2-pool --gpus 0,1 --max-concurrency 16 --mtp-draft-tokens 7 --mtp-adaptive-verification --mtp-max-verification-token-budget 64 --mtp-adaptive-verification-alpha 1.0 --scheduler-policy balanced --pool-vram 76G --pool-ram 24G --embedding-table-storage disk --embedding-table-cache-size 16G --prefix-cache-memory 54G --kv-cache-limit memory --prefix-cache-disk /prefix --prefix-cache-disk-limit 192G --bypass-performance-check
+xid_before=0
+cpu_power_cap_uW=225000000
+engram_resident_before_boot=0.0%
+boot_start 2026-12-21T22:23:45-08:00 home_free=898G
+boot_to_serving_s=35
+serving 2026-12-21T22:24:20-08:00 home_free=898G
+engram_resident_serving=0.0%
+vram_after_boot 1, 412, 96929 2, 418, 96923 
+phase_boot 2026-12-21T22:24:21-08:00 home_free=898G
+warmup 2026-12-21T22:24:22-08:00 home_free=898G
+prime_rc=0 2026-12-21T22:26:25-08:00
+prime_wall_s=123.305502661
+phase_prime 2026-12-21T22:26:25-08:00 home_free=898G
+engram_resident_prime=0.0%
+coding_rc=0 2026-12-21T22:28:46-08:00
+phase_coding 2026-12-21T22:28:46-08:00 home_free=898G
+c1_rc=0 2026-12-21T22:28:56-08:00
+phase_c1 2026-12-21T22:28:56-08:00 home_free=898G
+25k_rc=0 2026-12-21T22:29:39-08:00
+phase_final25k 2026-12-21T22:29:39-08:00 home_free=898G
+nhash_rc=0 2026-12-21T22:29:49-08:00
+phase_nhash 2026-12-21T22:29:49-08:00 home_free=898G
+pwarm_rc=0 2026-12-21T22:29:50-08:00
+prompt_a_19000_rc=0 2026-12-21T22:29:53-08:00
+prompt_a_62000_rc=0 2026-12-21T22:30:03-08:00
+prompt_a_160000_rc=0 2026-12-21T22:30:26-08:00
+phase_prompts-a 2026-12-21T22:30:26-08:00 home_free=898G
+prompt_w_19000_rc=0 2026-12-21T22:30:26-08:00
+prompt_w_62000_rc=0 2026-12-21T22:30:27-08:00
+prompt_w_160000_rc=0 2026-12-21T22:30:27-08:00
+phase_prompts-w 2026-12-21T22:30:27-08:00 home_free=898G
+prompt_b_19000_rc=0 2026-12-21T22:30:30-08:00
+prompt_b_62000_rc=0 2026-12-21T22:30:39-08:00
+prompt_b_160000_rc=0 2026-12-21T22:31:03-08:00
+phase_prompts-b 2026-12-21T22:31:03-08:00 home_free=898G
+engram_resident_prompts=0.0%
+short_rc=0 2026-12-21T22:34:22-08:00
+phase_short 2026-12-21T22:34:22-08:00 home_free=898G
+essay_400k_rc=0 2026-12-21T22:40:10-08:00
+phase_essay-400k 2026-12-21T22:40:10-08:00 home_free=898G
+essay_400k2_rc=0 2026-12-21T22:40:34-08:00
+phase_essay-400k2 2026-12-21T22:40:34-08:00 home_free=898G
+engram_resident_essays=0.0%
+needles_rc=0 2026-12-21T22:42:08-08:00
+phase_needles 2026-12-21T22:42:08-08:00 home_free=898G
+phase_app-ud1-before 2026-12-21T22:42:08-08:00 home_free=898G
+app_ud1_rc=1 2026-12-21T22:42:46-08:00
+phase_app-ud1-after 2026-12-21T22:42:46-08:00 home_free=898G
+phase_app-ud2-before 2026-12-21T22:42:46-08:00 home_free=898G
+app_ud2_rc=0 2026-12-21T22:44:44-08:00
+phase_app-ud2-after 2026-12-21T22:44:44-08:00 home_free=898G
+phase_app-plan-t0-before 2026-12-21T22:44:44-08:00 home_free=898G
+app_plan-t0_rc=0 2026-12-21T22:47:24-08:00
+phase_app-plan-t0-after 2026-12-21T22:47:24-08:00 home_free=898G
+phase_app-plan-t1-s1000-before 2026-12-21T22:47:24-08:00 home_free=898G
+app_plan-t1-s1000_rc=0 2026-12-21T22:50:04-08:00
+phase_app-plan-t1-s1000-after 2026-12-21T22:50:04-08:00 home_free=898G
+phase_app-plan-t1-s20261210-before 2026-12-21T22:50:04-08:00 home_free=898G
+app_plan-t1-s20261210_rc=1 2026-12-21T22:50:49-08:00
+phase_app-plan-t1-s20261210-after 2026-12-21T22:50:49-08:00 home_free=898G
+phase_app-code-t0-before 2026-12-21T22:50:50-08:00 home_free=898G
+app_code-t0_rc=1 2026-12-21T22:53:32-08:00
+phase_app-code-t0-after 2026-12-21T22:53:32-08:00 home_free=898G
+phase_app-code-t1-s20261210-before 2026-12-21T22:53:32-08:00 home_free=898G
+app_code-t1-s20261210_rc=0 2026-12-21T22:58:11-08:00
+phase_app-code-t1-s20261210-after 2026-12-21T22:58:11-08:00 home_free=898G
+phase_app-plan-c3-t1-s1000-before 2026-12-21T22:58:11-08:00 home_free=898G
+app_plan-c3-t1-s1000_rc=1 2026-12-21T23:05:17-08:00
+phase_app-plan-c3-t1-s1000-after 2026-12-21T23:05:17-08:00 home_free=898G
+phase_final 2026-12-21T23:05:17-08:00 home_free=898G
+engram_resident_final=0.0%
+quality_start 2026-12-21T23:05:18-08:00 home_free=898G
+quality_rc=0 --- GSM8K-200 + HumanEval-164 (greedy, thinking off, sandboxed): DeepSeek V4.1 Flash GSM8K first 200: 197/200 = 98.5%  (truncated 0, errors 0, 66s) DeepSeek V4.1 Flash HumanEval 164: 155/164 = 94.5%  (truncated 0, errors 0, 52s) 
+qneedles_100k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"} 
+qneedles_400k={"kind": "summary", "words": 127000, "hits": 5, "of": 5, "think_style": "none"} 
+qneedles_100k-2k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"} 
+quality_end 2026-12-21T23:08:17-08:00 home_free=898G
+fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=4
+xid_after=0
+rc=0 end 2026-12-21T23:08:25-08:00 home_free=898G
