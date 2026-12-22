@@ -186,4 +186,17 @@ same cell windows; its report on branch `session/llm-inference-bench-20261221`, 
 
 ## Roll
 
-Pending at the time of writing; filled in below.
+Merged to `main` as `611ed832` (with the Hyperflare session's merge), CI run 50958435977 green. Then, from the
+production checkout:
+
+| Step | Result |
+|---|---|
+| `LATEST=1 deploy/build-image.sh promote white-whale:9aa9b52` | `white-whale:latest` = `9aa9b52` (`sha256:ec2bced6e087`, the session-tested image, not a rebuild); `white-whale:previous` = `c346924` |
+| Restart with the rotation tool (stop, switch), 18:57 | `/health` 200 at 18:59; container on `sha256:ec2bced6e087` |
+| `/admin/flags` | Generation 0. Every value as before except two that the `tools/ww up` restore had set to their defaults (`WW_STEP_TIMING` `0`, `WW_SPEC_ACCEPT` `exact`) and the rotation tool leaves unset; plus the new `WW_METRICS_FORMAT` (unset = `json`) |
+| Container environment | The same non-default settings (`WW_PREFIX_OWN_OUTPUT_KV=1`, `WW_Q_EPILOGUE_BF16=1`, ...); the other differences are default values listed or not |
+| `/metrics` | JSON by default (`build.revision` `9aa9b52`, `prefill_count` present); Prometheus for `Accept: text/plain` |
+| Streamed chat through LiteLLM | `ok`, 10 completion tokens (7 reasoning), usage chunk present |
+| Xid | 0 before and after; no error lines in the engine log |
+
+Rollback: `tools/ww rollback` (to `white-whale:c346924`).
