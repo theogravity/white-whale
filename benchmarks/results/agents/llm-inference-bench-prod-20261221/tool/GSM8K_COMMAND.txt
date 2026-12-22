@@ -1,0 +1,1 @@
+/home/theo/src/llm-inference-bench/.venv/bin/python -I /home/theo/src/llm-inference-bench/llm_decode_bench.py --host http://127.0.0.1 --port 8001 --model DeepSeek\ V4.1\ Flash --test-profile gsm8k --display-mode plain --output /home/theo/src/ww-llmbench-prod/llm-inference-bench-prod-20261221/tool/gsm8k.json --no-resume 

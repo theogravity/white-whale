@@ -1,0 +1,13 @@
+[19:22:18] waiting for GPU job lock
+[19:22:18] lock held
+[19:22:18] gate: shards not fully resident, reading them once
+[19:22:33] gate wait: dl=0 dirty=2178 io_avg10=0.00 nonresident=2
+[19:23:03] gate wait: dl=0 dirty=1177 io_avg10=0.77 nonresident=0
+[19:23:33] gate ok: dl=0 dirty=950 io_avg10=0.03 nonresident=0
+[19:23:34] flag set: {"applied":{"WW_METRICS_FORMAT":"prometheus"},"generation":1,"quiesced":true}
+[19:23:34] tool decode run
+[19:32:30] tool rc=0
+[19:32:30] GSM8K (defaults)
+[19:50:30] GSM8K rc=124
+[19:50:31] session complete
+[19:50:31] finish rc=0

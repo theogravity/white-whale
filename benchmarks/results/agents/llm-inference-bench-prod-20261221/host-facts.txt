@@ -1,0 +1,42 @@
+== before the tool run 2026-12-21T19:23:33-08:00
+hf download processes: 0
+nr_dirty 1032
+nr_writeback 0
+io pressure: some avg10=0.03 avg60=1.35 avg300=0.67 total=14835361047
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 100.0% (55454412800/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 100.0% (55455928320/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246          80          18          64         214         166
+== after the tool run 2026-12-21T19:32:30-08:00
+hf download processes: 0
+nr_dirty 1971
+nr_writeback 0
+io pressure: some avg10=0.00 avg60=0.00 avg300=0.08 total=14835869482
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 100.0% (55454412800/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 100.0% (55455928320/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246          83           9          64         220         162
+== after GSM8K 2026-12-21T19:50:30-08:00
+hf download processes: 0
+nr_dirty 1267
+nr_writeback 0
+io pressure: some avg10=0.00 avg60=0.00 avg300=0.00 total=14836992419
+cpu power cap (hwmon5 amd_hsmp_hwmon): 225000000 uW
+0, NVIDIA GeForce RTX 5080, 360.00 W, 3090 MHz, 15001 MHz, 0x0000000000000400
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+2, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 600.00 W, 3090 MHz, 14001 MHz, 0x0000000000000400
+Engram shard residency:
+/mnt/models/dsv41-flash-1214-exl3/model-00047-of-00048.safetensors 99.9% (55404126208/55454410760 bytes)
+/mnt/models/dsv41-flash-1214-exl3/model-00048-of-00048.safetensors 99.9% (55408537600/55455924776 bytes)
+               total        used        free      shared  buff/cache   available
+Mem:             246          86           5          64         221         160

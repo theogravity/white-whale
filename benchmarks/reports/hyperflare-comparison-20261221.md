@@ -366,6 +366,17 @@ re-stated (client-side, unaffected by the usage gap).
 
 - Hyperflare's lead over White Whale is +58 to +74 % in every decode cell (was read as +23 to +76 %).
 
+### Correction (2026-12-21, later): White Whale in production
+
+The re-run above used the harness test pins (decode-KV reuse and own-output replay off), not production. Production
+White Whale as it serves (`white-whale:9aa9b52`, same command, one run,
+[report](llm-inference-bench-prod-20261221.md)): C1 / C6 151 / 402 (context 0), 143 / 388 (64k), 146 / 390 (128k)
+tok/s; prefill 14,518 / 16,163 tok/s. Hyperflare's lead is +53 to +67 % per decode cell, +52 / +43 % on prefill. The
+tables above are unchanged.
+
+- *Also (2026-12-21):* the tool's GSM8K mode requests temperature 0, so White Whale and vLLM decoded greedily there;
+  only Hyperflare (fixed T = 1) sampled. "All at T = 1" in the GSM8K rows of this report is wrong.
+
 ## Hyperflare's card against this session
 
 | Measure | Card (`gb202-tp2-pool`, 76G pool) | This session |

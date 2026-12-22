@@ -123,6 +123,9 @@ cells, `max_tokens` 2048, standalone cold prefill 32k and 128k.
   (2.24 s TTFT, 5 samples); 128k 16,209 / 16,226 (8.08 s, 2 samples).
 - These are not production numbers: the harness pins differ from production (decode-KV reuse and own-output replay
   off), one run, temperature 1 reasoning prose. Do not compare them with the earlier run's production numbers.
+- *Correction (2026-12-21, later):* the published tables used these numbers until production was measured with the
+  same command ([llm-inference-bench-prod-20261221](llm-inference-bench-prod-20261221.md)): 0.2–14 % higher per cell,
+  prefill −0.7 / −0.3 %.
 
 ## Other differences between the tool's expectations and White Whale
 

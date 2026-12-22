@@ -12,6 +12,10 @@ they measure, and how they relate to [BENCHMARKS.md](../../BENCHMARKS.md). Plan:
 > agree with the server-side counts within ±0.1 % (Prometheus) and ±1.3 % (JSON poll)
 > ([re-run](bench-compat-20261221.md#llm-inference-bench-re-run)). [BENCHMARKS.md](../../BENCHMARKS.md#llm-inference-bench)
 > uses those re-run numbers. This report's records below are unchanged.
+>
+> **Correction (2026-12-21, later):** the re-run used the harness test pins. Production measured as it serves with
+> the same command ([llm-inference-bench-prod-20261221](llm-inference-bench-prod-20261221.md)) agrees with this
+> report's server-side counts within −1.4 to +4.1 % per cell; BENCHMARKS.md now uses that run.
 
 ## Setup
 

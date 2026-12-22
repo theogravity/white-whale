@@ -17,7 +17,7 @@ mid-context decode with several sessions. Quality is about equal.
 >   most of the gaps below are larger than that.
 > - Hyperflare always samples at T = 1; White Whale's greedy rows are greedy.
 > - Hyperflare was measured on 2026-12-21; White Whale was not re-run: its rows come from session cmp-20261221
->   (v1.5.0), except llm-inference-bench (`white-whale:9aa9b52`, after the usage fix).
+>   (v1.5.0), except llm-inference-bench (production `white-whale:9aa9b52` as it serves, after the usage fix).
 
 ## Where Hyperflare is faster
 
@@ -31,12 +31,15 @@ mid-context decode with several sessions. Quality is about equal.
 | 400k essays, decode (tok/s) | **526** | 319 | +65 % |
 | Planning text C1 / C3, T = 1 (tok/s) | **287 / 362** | 187 / 293 | +54 / +24 % |
 | Agent turns, tool / user, median first token (s) | **0.090 / 0.113** | 0.144 / 0.193 | −37 / −42 % |
-| llm-inference-bench decode, 12 cells C1–C6 × 0–128k (tok/s) | **231–655** | 133–394 | +58 to +74 % |
-| llm-inference-bench cold prefill 32k / 128k (tok/s) | **22,115 / 23,086** | 14,623 / 16,209 | +51 / +42 % |
+| llm-inference-bench decode, 12 cells C1–C6 × 0–128k (tok/s) | **231–655** | 143–402 | +53 to +67 % |
+| llm-inference-bench cold prefill 32k / 128k (tok/s) | **22,115 / 23,086** | 14,518 / 16,163 | +52 / +43 % |
 | Boot to serving (s) | **30** | 79 | −61 % |
 
-- llm-inference-bench: White Whale measured 2026-12-21 on `white-whale:9aa9b52` after the usage fix
-  ([BENCHMARKS.md, llm-inference-bench](BENCHMARKS.md#llm-inference-bench)).
+- llm-inference-bench: White Whale measured 2026-12-21 on production (`white-whale:9aa9b52`, production settings,
+  one run) ([BENCHMARKS.md, llm-inference-bench](BENCHMARKS.md#llm-inference-bench)).
+- *Correction (2026-12-21, later):* these two rows first held the bench-compat re-run (harness test pins, decode-KV
+  reuse off): 133–394 tok/s, 14,623 / 16,209, Hyperflare +58 to +74 % / +51 / +42 %
+  ([production run](benchmarks/reports/llm-inference-bench-prod-20261221.md#against-the-pinned-run)).
 
 ## Where White Whale is faster
 
@@ -75,6 +78,8 @@ Measured here ([BENCHMARKS.md, Quality against Hyperflare](BENCHMARKS.md#quality
 
 - The differences are 1–3 items, inside the interval; T = 1 sampling and bit width are confounded. With all engines
   sampled (llm-inference-bench GSM8K-200) they are level: 96.5 against 96.0 %.
+  *Correction (2026-12-21):* that tool requests temperature 0, so White Whale decoded greedily there too
+  ([report](benchmarks/reports/llm-inference-bench-prod-20261221.md#gsm8k)).
 
 ## If your use case is agentic coding
 

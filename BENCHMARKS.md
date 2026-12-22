@@ -584,6 +584,8 @@ prefill rows, else the V1 / V2 mean.
 
 - Differences of 1–5 items, inside the interval of 200 / 164 items; the probe mixes T = 1 sampling with the lower bit
   width, and with all three sampled (llm-inference-bench) they are level.
+- *Correction (2026-12-21, [report](benchmarks/reports/llm-inference-bench-prod-20261221.md#gsm8k)):* the tool's
+  GSM8K mode requests temperature 0, so White Whale and vLLM decoded greedily in that row; only Hyperflare sampled.
 
 ### Decode matrix against Hyperflare
 
@@ -623,23 +625,28 @@ decode tok/s, one run each ([full table](benchmarks/reports/hyperflare-compariso
 | Engine | Run |
 |---|---|
 | Hyperflare | Run H1's boot ([session hyperflare-20261221](benchmarks/reports/hyperflare-comparison-20261221.md)) |
-| White Whale | Measured 2026-12-21 on `white-whale:9aa9b52` after the usage fix ([re-run](benchmarks/reports/bench-compat-20261221.md#llm-inference-bench-re-run)): the tool's own aggregate, within ±0.1 % of the server-side count; harness pins (decode-KV reuse off) |
+| White Whale | Production as it serves (`white-whale:9aa9b52`, production settings, one run), 2026-12-21 19:23 PST ([report](benchmarks/reports/llm-inference-bench-prod-20261221.md)): the tool's own aggregate, within 0.1 % of its server-side (Prometheus) validation in every cell |
 | vLLM | [Session llm-inference-bench-20261221](benchmarks/reports/llm-inference-bench-20261221.md) |
 
 | Context | Hyperflare (2.65 bpw) C1 / C6 | White Whale (3 bpw) C1 / C6 | vLLM (3 bpw) C1 / C6 |
 |---|---:|---:|---:|
-| 0 | **231** / **655** | 133 / 394 | 89 / 191 |
-| 64k | **234** / **638** | 141 / 379 | 100 / 197 |
-| 128k | **231** / **653** | 139 / 385 | 101 / 202 |
-| Cold prefill 32k / 128k (tok/s) | **22,115** / **23,086** | 14,623 / 16,209 | 13,166 / 13,717 |
+| 0 | **231** / **655** | 151 / 402 | 89 / 191 |
+| 64k | **234** / **638** | 143 / 388 | 100 / 197 |
+| 128k | **231** / **653** | 146 / 390 | 101 / 202 |
+| Cold prefill 32k / 128k (tok/s) | **22,115** / **23,086** | 14,518 / 16,163 | 13,166 / 13,717 |
 
-- Hyperflare leads all 12 decode cells by 58–74 % over White Whale: much more than the 3–9 % the bit width covers.
-  Prefill: +51 / +42 %.
+- Hyperflare leads all 12 decode cells by 53–67 % over White Whale: much more than the 3–9 % the bit width covers.
+  Prefill: +52 / +43 %.
+- White Whale leads vLLM in all 12 cells by 43–111 %, prefill by 10 / 18 %.
 - **Correction (2026-12-21, [session bench-compat](benchmarks/reports/bench-compat-20261221.md#earlier-white-whale-numbers-from-the-tool)):**
   the first version of this table had White Whale's pre-fix numbers (session llm-inference-bench-20261221, v1.5.0):
   the tool's own aggregate from before White Whale sent continuous usage, which credited whole requests at their end,
   −9 to +28 % off the engine's counts (C1 / C6 187 / 447, 161 / 413, 161 / 370; Hyperflare's lead read 23–76 %).
-  The White Whale column now holds the post-fix re-run.
+  The White Whale column then held the post-fix re-run.
+- **Correction (2026-12-21, later, [production run](benchmarks/reports/llm-inference-bench-prod-20261221.md)):** that
+  re-run used the harness test pins (decode-KV reuse and own-output replay off), not production: C1 / C6 133 / 394,
+  141 / 379, 139 / 385; prefill 14,623 / 16,209; Hyperflare's lead read +58 to +74 %. The column now holds production
+  measured as it serves; it is 0.2–14 % higher per cell ([why](benchmarks/reports/llm-inference-bench-prod-20261221.md#against-the-pinned-run)).
 
 ### Where White Whale trails Hyperflare
 

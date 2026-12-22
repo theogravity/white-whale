@@ -2664,6 +2664,9 @@ path; host check before every boot (`nr_dirty` 535–1,727 pages, IO pressure �
   *Correction (2026-12-21):* that range used White Whale's pre-fix tool numbers; against the post-fix re-run
   ([session bench-compat](reports/bench-compat-20261221.md#llm-inference-bench-re-run)) it is +58 to +74 %, prefill
   +42 / +51 % ([corrected table](reports/hyperflare-comparison-20261221.md#correction-2026-12-21-white-whale-after-the-usage-fix)).
+  *Correction (2026-12-21, later):* that re-run used the harness test pins; against production as it serves
+  ([session llm-inference-bench-prod](reports/llm-inference-bench-prod-20261221.md)) it is +53 to +67 %, prefill
+  +52 / +43 %.
 - **White Whale leads:** short decode C4 / C6 831 / 878 against 514 / 655 tok/s; greedy default set 515 against 332;
   matrix ~25k–32k C2–C6 (Hyperflare −17 to −28 %); 25.6k edits first token 0.26 against 7.32 s; six cached 400k
   contexts 0.84 against 91 s (Hyperflare reuses message checkpoints only).
@@ -2696,6 +2699,27 @@ pins), 225 W, stock GPUs, Engram 100 % resident, Xid 0 → 0.
   `<｜begin▁of▁sentence｜>` as text (White Whale returns special tokens as text); documented in API.md.
 
 [Report](reports/bench-compat-20261221.md) · [Raw](results/agents/bench-compat-20261221/) · [Plan](harness/plans/bench-compat-20261221.md)
+
+**Session llm-inference-bench-prod-20261221: the community tool on production White Whale as it serves (2026-12-21 19:22 – 19:51 PST).**
+Production container `white-whale` (`white-whale:9aa9b52`), production settings untouched except a runtime
+`WW_METRICS_FORMAT=prometheus` for the run (reset after; flags equal to the start); the command of session
+llm-inference-bench-20261221; one run; 225 W, stock GPUs, Engram 100 % resident, `nr_dirty` 1,032, IO 0.03; Xid 0 → 0.
+
+- **Decode (tool aggregate, within 0.1 % of its Prometheus validation, −0.4 to +2.3 % of the JSON poll):** C1 / C6
+  151 / 402 (context 0), 143 / 388 (64k), 146 / 390 (128k) tok/s. Against vLLM +43 to +111 %; Hyperflare leads by
+  +53 to +67 % (the pinned re-run read +58 to +74 %).
+- **Cold prefill 32k / 128k:** 14,518 / 16,163 tok/s (pinned re-run 14,623 / 16,209).
+- **Against the pinned re-run:** +0.2 to +13.9 % per cell, from step rate, not acceptance (66.8 against 66.4 %).
+  Own-output counters 0 (decode-KV reuse never engaged on single-message prompts). Likeliest cause, not isolated:
+  the pinned engine's expert cache after greedy code checks (79 % more expert misses).
+- **Against the 14:36 server-side counts (v1.5.0):** −1.4 to +4.1 % per cell.
+- **GSM8K at the tool's defaults (1,319 items, C30, T = 0):** did not fit; the 18-minute budget stopped it at 1,318 of
+  1,319, no result. The tool's GSM8K sends temperature 0: "all at T = 1" for the earlier GSM8K-200 rows was wrong
+  for White Whale and vLLM (dated corrections in BENCHMARKS.md, HYPERFLARE.md, the Hyperflare report).
+- **Docs:** BENCHMARKS.md llm-inference-bench table, HYPERFLARE.md rows, dated corrections in the
+  llm-inference-bench, bench-compat and Hyperflare reports.
+
+[Report](reports/llm-inference-bench-prod-20261221.md) · [Raw](results/agents/llm-inference-bench-prod-20261221/)
 
 ## Round 66. Physical headroom before large plain scratch allocations (2026-12-04 UTC)
 
