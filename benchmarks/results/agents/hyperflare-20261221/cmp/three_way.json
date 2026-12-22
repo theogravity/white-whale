@@ -1,0 +1,1096 @@
+{
+ "Cold prefill rate 60k (tok/s, mean of seed sets a and b)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 20449.867330197347,
+   "runs": [
+    20449.867330197347,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 15937.79144970121,
+   "runs": [
+    15914.515467612231,
+    15961.067431790187
+   ]
+  },
+  "vllm": {
+   "mean": 15446.43904557337,
+   "runs": [
+    15446.43904557337
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": 28.310546632110224,
+  "delta_vs_vllm_pct": 32.392114906625395
+ },
+ "Cold prefill rate 196k (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 21517.02574526852,
+   "runs": [
+    21517.02574526852,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 16131.402137343764,
+   "runs": [
+    16137.195974274873,
+    16125.608300412656
+   ]
+  },
+  "vllm": {
+   "mean": 15201.654924402392,
+   "runs": [
+    15201.654924402392
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": 33.38596088592435,
+  "delta_vs_vllm_pct": 41.543969076211596
+ },
+ "Cold prefill rate 505k (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 21164.24285731568,
+   "runs": [
+    21164.24285731568,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 15454.308037683819,
+   "runs": [
+    15418.132770371072,
+    15490.483304996567
+   ]
+  },
+  "vllm": {
+   "mean": 14130.208646195826,
+   "runs": [
+    14130.208646195826
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": 36.94720466104819,
+  "delta_vs_vllm_pct": 49.780115688621315
+ },
+ "Cold TTFT 60k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 2.93927069552592,
+   "runs": [
+    2.93927069552592,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 3.7715928824982257,
+   "runs": [
+    3.77726054249797,
+    3.765925222498481
+   ]
+  },
+  "vllm": {
+   "mean": 3.8913546209951164,
+   "runs": [
+    3.8913546209951164
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -22.068187445008448,
+  "delta_vs_vllm_pct": -24.466645119732746
+ },
+ "Cold TTFT 196k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 9.09528644249076,
+   "runs": [
+    9.09528644249076,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 12.131841081492894,
+   "runs": [
+    12.127518379988032,
+    12.136163782997755
+   ]
+  },
+  "vllm": {
+   "mean": 12.873807633499382,
+   "runs": [
+    12.873807633499382
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -25.02962756109947,
+  "delta_vs_vllm_pct": -29.350455580650443
+ },
+ "Cold TTFT 505k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 23.868475909519475,
+   "runs": [
+    23.868475909519475,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 32.687360588504816,
+   "runs": [
+    32.76388891550596,
+    32.610832261503674
+   ]
+  },
+  "vllm": {
+   "mean": 35.75018212100258,
+   "runs": [
+    35.75018212100258
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -26.979494582033286,
+  "delta_vs_vllm_pct": -33.23537253955084
+ },
+ "Warm exact-repeat TTFT 60k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.05486780795035884,
+   "runs": [
+    0.05486780795035884,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.05834301748836879,
+   "runs": [
+    0.06137661598040722,
+    0.05530941899633035
+   ]
+  },
+  "vllm": {
+   "mean": 0.17241164451115765,
+   "runs": [
+    0.1693129330233205,
+    0.17551035599899478
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -5.9565132000633385,
+  "delta_vs_vllm_pct": -68.17627480677034
+ },
+ "Warm exact-repeat TTFT 196k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.0687887980020605,
+   "runs": [
+    0.0687887980020605,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.08304491199669428,
+   "runs": [
+    0.0774990810023155,
+    0.08859074299107306
+   ]
+  },
+  "vllm": {
+   "mean": 0.25704722201044206,
+   "runs": [
+    0.25796897101099603,
+    0.2561254730098881
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -17.166751883849628,
+  "delta_vs_vllm_pct": -73.23884791905431
+ },
+ "Warm exact-repeat TTFT 505k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.11403394798981026,
+   "runs": [
+    0.11403394798981026,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.12336657450941857,
+   "runs": [
+    0.11542238300899044,
+    0.1313107660098467
+   ]
+  },
+  "vllm": {
+   "mean": 0.39918270050839055,
+   "runs": [
+    0.4170161219954025,
+    0.3813492790213786
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -7.5649555454713555,
+  "delta_vs_vllm_pct": -71.43314380994491
+ },
+ "Six-client 404k cold prime: last first token (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 119.49320990097476,
+   "runs": [
+    119.49320990097476,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 155.74082646949682,
+   "runs": [
+    155.59501551400172,
+    155.88663742499193
+   ]
+  },
+  "vllm": {
+   "mean": 195.14865540599567,
+   "runs": [
+    195.14865540599567
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -23.274318873363285,
+  "delta_vs_vllm_pct": -38.7681100582651
+ },
+ "Six-client 404k cold prime: mean TTFT (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 118.39239576082521,
+   "runs": [
+    118.39239576082521,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 155.62897095866597,
+   "runs": [
+    155.47862918734123,
+    155.77931272999072
+   ]
+  },
+  "vllm": {
+   "mean": 121.97801423633064,
+   "runs": [
+    121.97801423633064
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -23.926506079469327,
+  "delta_vs_vllm_pct": -2.9395612790993164
+ },
+ "Six-client 404k cold prime: first client's TTFT (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 117.52015316596953,
+   "runs": [
+    117.52015316596953,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 155.601032792998,
+   "runs": [
+    155.44945134001318,
+    155.75261424598284
+   ]
+  },
+  "vllm": {
+   "mean": 45.35033476000535,
+   "runs": [
+    45.35033476000535
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -24.473410583134704,
+  "delta_vs_vllm_pct": 159.13844691089477
+ },
+ "Prime aggregate prefill rate (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 20285.67147881284,
+   "runs": [
+    20285.67147881284,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 15564.333256105492,
+   "runs": [
+    15578.905223875045,
+    15549.76128833594
+   ]
+  },
+  "vllm": {
+   "mean": 12420.500643252348,
+   "runs": [
+    12420.500643252348
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": 30.334342917357464,
+  "delta_vs_vllm_pct": 63.32410473190856
+ },
+ "Second cold 6 x 404k prefill (C6 wave 0, last first token, s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 114.0467207779875,
+   "runs": [
+    114.0467207779875,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 156.26446582151402,
+   "runs": [
+    156.3108980980178,
+    156.21803354501026
+   ]
+  },
+  "vllm": {
+   "mean": 182.56741573198815,
+   "runs": [
+    182.56741573198815
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -27.016855573389165,
+  "delta_vs_vllm_pct": -37.53172201034499
+ },
+ "C1 404k coding decode, mean of waves 1-2 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 461.31406958385935,
+   "runs": [
+    461.31406958385935,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 317.5117618938863,
+   "runs": [
+    317.51099944352535,
+    317.51252434424725
+   ]
+  },
+  "vllm": {
+   "mean": 287.685660220533,
+   "runs": [
+    291.51992610846884,
+    283.85139433259724
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 45.29038761657982,
+  "delta_vs_vllm_pct": 60.35351544120305
+ },
+ "C6 404k coding decode, mean of waves 1-2 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 699.2160548421227,
+   "runs": [
+    699.2160548421227,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 589.3296590880828,
+   "runs": [
+    589.1704698531526,
+    589.4888483230131
+   ]
+  },
+  "vllm": {
+   "mean": 429.70619769367505,
+   "runs": [
+    428.61867425396196,
+    430.79372113338815
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 18.645997882420502,
+  "delta_vs_vllm_pct": 62.719564808458586
+ },
+ "C6 404k first token after the prime, slowest client (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.612885365029797,
+   "runs": [
+    0.612885365029797,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.7117959734896431,
+   "runs": [
+    0.7104050339839887,
+    0.7131869129952975
+   ]
+  },
+  "vllm": {
+   "mean": 1.8262195010029245,
+   "runs": [
+    1.6233545989962295,
+    2.0290844030096196
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -13.895921323483758,
+  "delta_vs_vllm_pct": -66.43966594961822
+ },
+ "C1 404k first token (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.04484575800597668,
+   "runs": [
+    0.04484575800597668,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.13123330601956695,
+   "runs": [
+    0.13208589202258736,
+    0.13038072001654655
+   ]
+  },
+  "vllm": {
+   "mean": 0.3803810140088899,
+   "runs": [
+    0.40373629101668485,
+    0.35702573700109497
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -65.82745694199753,
+  "delta_vs_vllm_pct": -88.21030588952355
+ },
+ "25.6k edits C1, measured wave (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 452.5188427704672,
+   "runs": [
+    452.5188427704672,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 454.65546832445824,
+   "runs": [
+    454.53294641135966,
+    454.7779902375568
+   ]
+  },
+  "vllm": {
+   "mean": 290.5653622311213,
+   "runs": [
+    299.5975976757486,
+    281.53312678649394
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -0.4699438812129894,
+  "delta_vs_vllm_pct": 55.73736638661182
+ },
+ "25.6k edits C6, measured wave (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 859.9320877231845,
+   "runs": [
+    859.9320877231845,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 877.8942759349287,
+   "runs": [
+    883.1344616334603,
+    872.6540902363971
+   ]
+  },
+  "vllm": {
+   "mean": 578.0460451908741,
+   "runs": [
+    581.4609001560768,
+    574.6311902256713
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -2.04605368825478,
+  "delta_vs_vllm_pct": 48.765326720508924
+ },
+ "Six concurrent cold 25.6k edits sharing a prefix, slowest first token (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 8.025096005992964,
+   "runs": [
+    8.025096005992964,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 2.447292477998417,
+   "runs": [
+    2.5133147729793563,
+    2.3812701830174774
+   ]
+  },
+  "vllm": {
+   "mean": 2.424188526987564,
+   "runs": [
+    2.371014103991911,
+    2.477362949983217
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 227.91732406894423,
+  "delta_vs_vllm_pct": 231.04257019009205
+ },
+ "25.6k edits C6, measured wave, median first token (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 7.475129684491549,
+   "runs": [
+    7.475129684491549,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.26347042350971606,
+   "runs": [
+    0.2300405870191753,
+    0.2969002600002568
+   ]
+  },
+  "vllm": {
+   "mean": 0.5907369329943322,
+   "runs": [
+    0.5978119069914101,
+    0.5836619589972543
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 2737.1798188633825,
+  "delta_vs_vllm_pct": 1165.3906107751804
+ },
+ "Short coding decode C1, median of 6 waves (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 455.66470757457347,
+   "runs": [
+    455.66470757457347,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 462.68064592175887,
+   "runs": [
+    461.6485837789876,
+    463.71270806453015
+   ]
+  },
+  "vllm": {
+   "mean": 277.7962756165508,
+   "runs": [
+    284.9889732587316,
+    270.60357797436995
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -1.516367371107159,
+  "delta_vs_vllm_pct": 64.02837171349948
+ },
+ "Short coding decode C4 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 499.4898016643217,
+   "runs": [
+    499.4898016643217,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 830.7806876837246,
+   "runs": [
+    831.1473991606024,
+    830.4139762068469
+   ]
+  },
+  "vllm": {
+   "mean": 576.4029954205153,
+   "runs": [
+    575.2105010740258,
+    577.5954897670047
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -39.87705671674499,
+  "delta_vs_vllm_pct": -13.343649211968698
+ },
+ "Short coding decode C6 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 662.9069171779923,
+   "runs": [
+    662.9069171779923,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 878.0112263038559,
+   "runs": [
+    877.4960906891359,
+    878.5263619185758
+   ]
+  },
+  "vllm": {
+   "mean": 658.1131212152904,
+   "runs": [
+    662.611796680167,
+    653.6144457504138
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -24.49903858648634,
+  "delta_vs_vllm_pct": 0.7284151930977356
+ },
+ "400k essays pass 1: cold prime of six ~401k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 109.69816578895552,
+   "runs": [
+    109.69816578895552,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 156.13195415800146,
+   "runs": [
+    156.24171312002,
+    156.02219519598293
+   ]
+  },
+  "vllm": {
+   "mean": 170.0889017060108,
+   "runs": [
+    170.0889017060108
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -29.740092999832797,
+  "delta_vs_vllm_pct": -35.50539471495754
+ },
+ "400k essays pass 1: decode, mean of 2 waves (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 527.55,
+   "runs": [
+    527.55,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 318.65,
+   "runs": [
+    322.5,
+    314.79999999999995
+   ]
+  },
+  "vllm": {
+   "mean": 147.925,
+   "runs": [
+    149.7,
+    146.15
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 65.55782206182332,
+  "delta_vs_vllm_pct": 256.6334291025857
+ },
+ "400k essays pass 2: restore six cached ~401k (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 91.05656972998986,
+   "runs": [
+    91.05656972998986,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.8391608590027317,
+   "runs": [
+    0.8435030310065486,
+    0.8348186869989149
+   ]
+  },
+  "vllm": {
+   "mean": 1.3843506795092253,
+   "runs": [
+    1.3607192900090013,
+    1.4079820690094493
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 10750.907636254926,
+  "delta_vs_vllm_pct": 6477.565285861736
+ },
+ "400k essays pass 2: decode, mean of 2 waves (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 332.15,
+   "runs": [
+    332.15,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 338.475,
+   "runs": [
+    338.5,
+    338.45
+   ]
+  },
+  "vllm": {
+   "mean": 221.22500000000002,
+   "runs": [
+    226.85000000000002,
+    215.60000000000002
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -1.868675677671924,
+  "delta_vs_vllm_pct": 50.14125889931063
+ },
+ "400k needles: hits of 5": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 5,
+   "runs": [
+    5,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 5,
+   "runs": [
+    5,
+    5
+   ]
+  },
+  "vllm": {
+   "mean": 5,
+   "runs": [
+    5,
+    5
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 0.0,
+  "delta_vs_vllm_pct": 0.0
+ },
+ "400k needles: mean s per request": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 18.44,
+   "runs": [
+    18.44,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 26.130000000000003,
+   "runs": [
+    26.14,
+    26.12
+   ]
+  },
+  "vllm": {
+   "mean": 29.84,
+   "runs": [
+    29.84
+   ],
+   "basis": "V1"
+  },
+  "delta_vs_ww_pct": -29.42977420589361,
+  "delta_vs_vllm_pct": -38.20375335120643
+ },
+ "Planning C1, T = 0 (tok/s; Hyperflare samples at T = 1)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 284.78940682106906,
+   "runs": [
+    284.78940682106906,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 196.6589900222932,
+   "runs": [
+    196.57304779196704,
+    196.7449322526194
+   ]
+  },
+  "vllm": {
+   "mean": 198.90622536606688,
+   "runs": [
+    197.17701967811357,
+    200.6354310540202
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 44.813825591591524,
+  "delta_vs_vllm_pct": 43.17772422504265
+ },
+ "Planning C1, T = 1, seed base 1000 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 291.37298024864947,
+   "runs": [
+    291.37298024864947,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 186.95490749486214,
+   "runs": [
+    188.2923472295401,
+    185.61746776018418
+   ]
+  },
+  "vllm": {
+   "mean": 186.8449281624764,
+   "runs": [
+    186.68246354196768,
+    187.00739278298514
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 55.852009531580194,
+  "delta_vs_vllm_pct": 55.94374603268742
+ },
+ "Planning C1, T = 1, seed base 20261210 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": null,
+   "runs": [
+    null,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 178.23005431706468,
+   "runs": [
+    177.8836372514256,
+    178.57647138270377
+   ]
+  },
+  "vllm": {
+   "mean": 192.3680588986478,
+   "runs": [
+    194.36697392263454,
+    190.3691438746611
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "Planning C3, T = 1, aggregate (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 425.91,
+   "runs": [
+    425.91,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 292.49,
+   "runs": [
+    296.18,
+    288.8
+   ]
+  },
+  "vllm": {
+   "mean": 302.40999999999997,
+   "runs": [
+    309.69,
+    295.13
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 45.61523470887894,
+  "delta_vs_vllm_pct": 40.83859660725507
+ },
+ "Default (code) set C1, T = 0 (tok/s; Hyperflare samples at T = 1)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 337.7178265440798,
+   "runs": [
+    337.7178265440798,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 515.1392822132327,
+   "runs": [
+    514.4111936609376,
+    515.8673707655279
+   ]
+  },
+  "vllm": {
+   "mean": 315.68073109282375,
+   "runs": [
+    324.1708529141684,
+    307.19060927147905
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -34.44145336905456,
+  "delta_vs_vllm_pct": 6.980817414787409
+ },
+ "Default set C1, T = 1, seed base 20261210 (tok/s)": {
+  "kind": "r",
+  "hyperflare": {
+   "mean": 348.70895294289625,
+   "runs": [
+    348.70895294289625,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 227.3028818915064,
+   "runs": [
+    227.27155817004032,
+    227.33420561297245
+   ]
+  },
+  "vllm": {
+   "mean": 244.71124597945854,
+   "runs": [
+    252.67714337614697,
+    236.7453485827701
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": 53.41158459633522,
+  "delta_vs_vllm_pct": 42.4981314394384
+ },
+ "Agent turns: tool turns, median TTFT (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.09455,
+   "runs": [
+    0.09455,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.14415,
+   "runs": [
+    0.1391,
+    0.1492
+   ]
+  },
+  "vllm": {
+   "mean": 0.177575,
+   "runs": [
+    0.1749,
+    0.18025000000000002
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -34.40860215053764,
+  "delta_vs_vllm_pct": -46.75489229902858
+ },
+ "Agent turns: user turns, median TTFT (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.11380000000000001,
+   "runs": [
+    0.11380000000000001,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.193325,
+   "runs": [
+    0.19369999999999998,
+    0.19295
+   ]
+  },
+  "vllm": {
+   "mean": 0.24885000000000002,
+   "runs": [
+    0.2485,
+    0.2492
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -41.135393766972705,
+  "delta_vs_vllm_pct": -54.26964034558971
+ },
+ "Agent turns: all requests, median TTFT (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 0.08815,
+   "runs": [
+    0.08815,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 0.110825,
+   "runs": [
+    0.11085,
+    0.11080000000000001
+   ]
+  },
+  "vllm": {
+   "mean": 0.19175,
+   "runs": [
+    0.1867,
+    0.1968
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -20.460184976314007,
+  "delta_vs_vllm_pct": -54.02868318122556
+ },
+ "Boot to serving (s)": {
+  "kind": "t",
+  "hyperflare": {
+   "mean": 30.0,
+   "runs": [
+    30.0,
+    null
+   ]
+  },
+  "white_whale": {
+   "mean": 79.0,
+   "runs": [
+    79.0,
+    79.0
+   ]
+  },
+  "vllm": {
+   "mean": 323.5,
+   "runs": [
+    329.0,
+    318.0
+   ],
+   "basis": "V1/V2 mean"
+  },
+  "delta_vs_ww_pct": -62.0253164556962,
+  "delta_vs_vllm_pct": -90.72642967542504
+ }
+}
