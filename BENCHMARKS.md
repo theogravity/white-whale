@@ -558,7 +558,7 @@ prefill rows, else the V1 / V2 mean.
 | Short coding decode C4 (tok/s) | 514.1 | **830.8** | 576.4 | -38 % |
 | Short coding decode C6 (tok/s) | 655.3 | **878.0** | 658.1 | -25 % |
 | 400k essays decode, cold pass (tok/s) | **526.3** | 318.6 | 147.9 | +65 % |
-| 400k essays, restore six cached contexts (s) | 90.96 | **0.84** | 1.38 | +10739 % |
+| 400k essays, restore six cached contexts (s; Hyperflare had a 12 GB RAM prefix tier and no disk tier, re-test pending) | 90.96 | **0.84** | 1.38 | +10739 % |
 | Planning C1, T = 0 (tok/s; Hyperflare sampled at T = 1) | **279.2** | 196.7 | 198.9 | +42 % |
 | Planning C1, T = 1, seed base 1000 (tok/s) | **287.4** | 187.0 | 186.8 | +54 % |
 | Planning C3, T = 1, aggregate (tok/s) | **361.8** | 292.5 | 302.4 | +24 % |
@@ -661,8 +661,9 @@ decode tok/s, one run each ([full table](benchmarks/reports/hyperflare-compariso
 5. **Boot:** 79 against 30 s.
 
 White Whale leads Hyperflare on short-context decode at C4 / C6 (+62 / +34 %), the greedy default set (+55 %), the
-matrix at ~25k–32k from C2, and on prompts that extend a cached one (25.6k edits 0.26 against 7.32 s first tokens, six
-cached 400k contexts 0.84 against 91 s).
+matrix at ~25k–32k from C2, and on prompts that extend a cached one (25.6k edits 0.26 against 7.32 s first tokens).
+It also restored six cached 400k contexts in 0.84 against 91 s, but there Hyperflare ran with only a 12 GB RAM prefix
+tier and no disk tier, so that row reflects its configuration; a re-test with a disk tier is pending (2026-12-21).
 
 ## How the engine got here
 

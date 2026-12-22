@@ -49,12 +49,16 @@ mid-context decode with several sessions. Quality is about equal.
 | Decode matrix ~32k, C2–C6, aggregate (tok/s) | 467–640 | **634–811** | −21 to −27 % |
 | Short coding decode C4 / C6 (tok/s) | 514 / 655 | **831 / 878** | −38 / −25 % |
 | Extending a cached prompt: 25.6k edits, median first token (s) | 7.32 | **0.26** | +2,679 % |
-| Restoring six cached ~401k contexts (s) | 91 | **0.84** | +10,740 % |
+| Restoring six cached ~401k contexts, re-sent unchanged (s)¹ | 91 | **0.84** | +10,740 % |
 | Default (code) set C1, greedy (tok/s; Hyperflare cannot decode greedily) | 332 (T = 1) | **515** | −35 % |
 | Decode matrix ~128k / ~400k, C2–C6 | not measurable | 495–760 tok/s | – |
 
 - Hyperflare reuses its prefix cache only at message boundaries: a prompt that changes the end of the last message
   re-prefills it, which is what the edit and matrix rows hit.
+- ¹ The six essays are re-sent unchanged, so message boundaries do not apply here. Hyperflare ran with the model
+  card's 12 GB RAM prefix tier and no disk tier, which could not hold six ~401k contexts, so it re-prefilled them.
+  This row reflects that configuration rather than an engine limit; a re-test with a disk tier
+  ([persistent prefix cache](#persistent-prefix-cache-optional-not-tested-here)) is pending (2026-12-21).
 
 ## Quality
 

@@ -1,5 +1,7 @@
 # Hyperflare against White Whale and vLLM on DeepSeek V4.1 Flash 1214, session hyperflare-20261221 (2026-12-21)
 
+> **Correction 2026-12-21:** the essays pass-2 restore (91 s) is not a message-boundary limit: the six prompts are re-sent unchanged. Hyperflare ran with the model card's 12 GB RAM prefix tier and no disk tier, which could not hold six ~401k contexts. Treat the row as a configuration result; a re-test with a disk tier is pending. The "Key findings" grouping of that row with the 25.6k edits is superseded.
+
 One GPU session on the benchmark workstation, 2026-12-21 15:34 – 18:04 PST (host clock, probes from 15:10): NVIDIA's
 Hyperflare (the `flare` runtime) on the same base model, fixtures, GPUs and host as the White Whale / vLLM comparison,
 for a three-way comparison. For readers of [BENCHMARKS.md](../../BENCHMARKS.md) and the [ledger](../experiment-ledger.md).
