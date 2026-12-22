@@ -20,26 +20,29 @@ its own tuning, not stock vLLM), on the same two GPUs, with the same client scri
 | [Drafters](docs/glossary.md#drafter) | on for both engines, as served (White Whale: the released [DSpark](docs/glossary.md#dspark) head, solo width 6; vLLM: DSpark k = 5) |
 | Records | [session record](benchmarks/reports/final-native-vs-vllm-20261221.md) · [raw data](benchmarks/results/agents/session-cmp-20261221/) · [older numbers](docs/notes/benchmark-history.md) (the 2026-12-20 comparison and earlier) |
 
-**Summary.** White Whale is faster on every decode row, every cold-prefill row against vLLM's like-for-like run, warm
+**Summary.** White Whale is faster on every greedy decode row, every cold-prefill row against vLLM's like-for-like run, warm
 repeats, cached-context restores and agent-turn first tokens. vLLM still leads planning decode at seed 20261210 and on
-the default set at T = 1, the planning C3 aggregate by 3 %, and the first client of a six-prompt burst.
+the default set at T = 1, the planning C3 aggregate by 3 %, and the first client of a six-prompt burst. Which rows
+are greedy and why it matters: [Sampling](#sampling-greedy-and-t--1).
 
-- Decode: [C1](docs/glossary.md#c1-c6) 404k +10.4 %, C6 404k +37.1 %; 25.6k edits +57 % / +52 %; short coding decode
+- Decode, greedy (T = 0) on both: [C1](docs/glossary.md#c1-c6) 404k +10.4 %, C6 404k +37.1 %; 25.6k edits +57 % / +52 %; short coding decode
   +33 % to +67 %; 400k essays +53 % (second pass); the [decode matrix](#decode-by-concurrency-and-context) +25 to
   +118 % in all 30 cells.
 - Cold single prompts 60k / 196k / 505k against vLLM's run V1: 15.9k / 16.1k / 15.5k against 15.4k / 15.2k / 14.1k
   tok/s ([TTFT](docs/glossary.md#ttft) −3.1 / −5.8 / −8.6 %).
 - Six-client 404k [prime](docs/glossary.md#prime): last first token 155.7 against 195.1 s (V1); the essays' cold prime
   156.1 against 170.1 s.
-- Planning C3 aggregate 292.5 against 302.4 tok/s (−3.3 %; −19.1 % on 2026-12-20): decode-KV reuse.
+- Planning C3 aggregate (T = 1) 292.5 against 302.4 tok/s (−3.3 %; −19.1 % on 2026-12-20): decode-KV reuse.
 - Exact repeats 66–69 % faster; restoring six cached ~401k contexts 0.84 against 1.38 s; agent turns: tool 0.144
   against 0.178 s, user 0.193 against 0.249 s (medians).
-- Quality equal within two items of 364 (GSM8K-200 99.0 against 98.5 %, HumanEval-164 98.2 against 97.6 %); image
+- Quality (greedy) equal within two items of 364 (GSM8K-200 99.0 against 98.5 %, HumanEval-164 98.2 against 97.6 %); image
   input 4/4 on both.
 
-Against **Hyperflare** (2.65-bit against 3-bit weights; not like-for-like): Hyperflare leads prefill (+27 to
-+40 %), 404k decode (+48 / +23 %), T = 1 decode and agent-turn first tokens; White Whale leads short-context decode at
-C4–C6 and prompts that extend a cached one ([White Whale vs Hyperflare](#white-whale-vs-hyperflare); choosing: [HYPERFLARE.md](HYPERFLARE.md)).
+Against **Hyperflare** (2.65-bit against 3-bit weights; not like-for-like; Hyperflare always samples at T = 1):
+Hyperflare leads the community benchmark (all at T = 1) by 52–66 %, prefill by 30–42 %, 404k decode by 40 / 23 % and
+agent-turn first tokens; White Whale leads prompts that change inside the last message, and greedy decode at
+~25k–32k from C2 and at short context C4–C6 ([White Whale vs Hyperflare](#white-whale-vs-hyperflare); choosing:
+[HYPERFLARE.md](HYPERFLARE.md)).
 
 vLLM leads on these ([details](#where-vllm-still-wins)):
 
@@ -54,6 +57,32 @@ across its runs and to 2026-12-20's on every hashed fixture. Neither engine faul
 before and after. Earlier changes and their own brackets are in the session reports linked from the
 [CHANGELOG](CHANGELOG.md) and [How the engine got here](#how-the-engine-got-here).
 
+## Sampling: greedy and T = 1
+
+Every row states its sampling. The fixtures set it in their requests:
+
+| Fixture | White Whale, vLLM | Hyperflare |
+|---|---|---|
+| Decode matrix, 25.6k edits, short coding decode (`tools/edit_scaling.py`) | greedy (T = 0) | T = 1 (fixed by its core) |
+| C1 / C6 404k decode and the six-client prime (`tools/long_decode.py`, `tools/six_streams.py`), 400k essays (`tools/long_ctx_decode.py`), needles (`tools/needle_hash.py`) | greedy (T = 0) | T = 1 |
+| Agent turns, planning and default sets at "T = 0" (`tools/app_build.py`) | greedy (T = 0) | T = 1 |
+| Planning and default sets at T = 1 (`app_build.py --temperature 1`) | T = 1 | T = 1 |
+| Quality probe (GSM8K, HumanEval) | greedy (T = 0) | T = 1 |
+| llm-inference-bench decode (no temperature sent) | T = 1 (server defaults: White Whale [API.md](API.md); vLLM's own, the pack has no `generation_config.json`) | T = 1 |
+| llm-inference-bench GSM8K | greedy (T = 0 requested) | T = 1 |
+| Cold prefill, TTFT, exact repeats (`tools/cold_prefill.py`, T = 0 requested) | prompt rows: sampling picks only the first token after the prefill, so it does not change them | same |
+
+Why it matters:
+
+- **Greedy favours White Whale's lookup drafter:** 11.6 accepted draft tokens per step on the default set at T = 0,
+  1.8–2.0 on planning at T = 1 ([planning set](#planning-set-white-whale-vs-vllm-same-drafter)). The default set is
+  +63 % against vLLM greedy and −7 % at T = 1.
+- **Agent harnesses sample:** Claude Code, omp, Codex and opencode send temperature 1
+  ([spec-sampling note](docs/notes/spec-sampling-2026-12-10.md)). The greedy decode rows are White Whale's best case,
+  not what those clients see.
+- Multi-turn prompt rows (agent turns, the essays' second pass) re-send the engine's own earlier answers, which were
+  greedy here.
+
 ## Decode by concurrency and context
 
 Aggregate and per-client decode throughput at C1–C6 and five context sizes. White Whale measured 2026-12-21 in session
@@ -66,13 +95,13 @@ cmp-20261221 (runs M1, M2); vLLM 2026-12-16 in session decode-matrix (runs V1b, 
 | White Whale | `white-whale:c346924`, production's own flags |
 | vLLM stack | the repository above at `03ce658b`, compose file unchanged, a fresh LMCache directory per run |
 | Host | CPU socket cap 225 W; both RTX PRO 6000 at stock: no clock offset, no V-F curve (LACT), 600 W power limit; recorded at the start, before every run and at the end, unchanged (both sessions) |
-| Fixture | the 25.6k code-edit task (`tools/edit_scaling.py`) with the module sized per context, every client its own module (no shared prefix), greedy, the server's default thinking, 1,500 output tokens per request (every request stops on length) |
+| Fixture | the 25.6k code-edit task (`tools/edit_scaling.py`) with the module sized per context, every client its own module (no shared prefix), greedy (T = 0) on both engines, the server's default thinking, 1,500 output tokens per request (every request stops on length) |
 | Contexts | prompt tokens per client, as both engines reported them: 4,095 / 25,629 / 32,807 / 131,129 / 399,929 |
 | Window | prompts prefilled first (one untimed wave per context), then per client count one warm-up and two measured waves; the window runs from the first client's first token to the last client's last byte |
 | Aggregate tok/s | (generated tokens − one first token per client) ÷ window; per-client tok/s = (1,500 − 1) ÷ that client's first token → last byte |
 | Statistic | mean of the two measured waves per run; run 1 / run 2 and their mean; Δ % = (White Whale − vLLM) ÷ vLLM on the means |
 
-**Summary.** White Whale is faster in all 30 cells: aggregate +25 to +118 %, C1 +52 to +118 %, C6 +25 to +36 %.
+**Summary.** White Whale is faster in all 30 cells (both greedy): aggregate +25 to +118 %, C1 +52 to +118 %, C6 +25 to +36 %.
 
 - White Whale's cells are within −0.8 to +1.2 % of 2026-12-16 (`413f851`), with identical outputs (345 of 345 rows per
   run): no decode change since.
@@ -200,12 +229,13 @@ Mean over the clients of a cell and its two measured waves. The slowest client o
 ## Results
 
 White Whale from session cmp-20261221 (2026-12-21), vLLM from session cmp-20261220 (2026-12-20), as in the header
-table. Rates are aggregate tokens/s.
+table. Rates are aggregate tokens/s. Sampling per fixture: [Sampling](#sampling-greedy-and-t--1).
 
 ### Prefill
 
 Bold marks the leader against vLLM's run V1, the like-for-like run ([page cache](#vllm-prefill-and-the-page-cache));
-the means include V2.
+the means include V2. Prompt rows: the clients request T = 0, and sampling picks only the first token after the
+prefill, so it does not change these rows.
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % (means) | Δ % against V1 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -228,6 +258,9 @@ the means include V2.
   [benchmark history](docs/notes/benchmark-history.md#benchmarksmd-2026-12-20-comparison-session-cmp-20261220-1214-pack-two-runs-per-engine).
 
 ### Time to first token
+
+Prompt rows, requested T = 0 (greedy). Sampling picks only the first token; the agent-turn and essay pass-2 prompts
+re-send the engine's own greedy answers.
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|
@@ -276,6 +309,8 @@ faster (155.7 against vLLM V1's 195.1 s).
 
 ### Decode
 
+Every row greedy (T = 0) on both engines.
+
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
 |---|---:|---:|---:|---:|---:|
 | C1 404k coding decode, mean of waves 1-2 (tok/s) | 317.5 / 317.5 | **317.5** | 291.5 / 283.9 | 287.7 | +10.4 % |
@@ -302,7 +337,7 @@ faster (155.7 against vLLM V1's 195.1 s).
 ### Throughput by content class
 
 Speculative decoding makes tokens per step, and so tok/s, depend on what the model writes. The headline C1 and C6
-rows above decode **code**: a fresh coding ask on top of frozen 404k histories (`tools/long_decode.py`; the C1 prompt
+rows above decode **code**, greedy: a fresh coding ask on top of frozen 404k histories (`tools/long_decode.py`; the C1 prompt
 shares nothing with the reply, so the learned drafter does all the drafting). Reasoning and prose draft far worse.
 
 | Content | Proposed / accepted drafts per step | Source |
@@ -327,7 +362,8 @@ shares nothing with the reply, so the learned drafter does all the drafting). Re
 
 ### Planning set: White Whale vs vLLM (same drafter)
 
-The app fixture (`tools/app_build.py`, ~40k history) on both engines, C1 unless noted. vLLM gets thinking and `high`
+The app fixture (`tools/app_build.py`, ~40k history) on both engines, C1 unless noted; "T = 0" rows are greedy, T = 1
+rows sampled on both. vLLM gets thinking and `high`
 through `chat_template_kwargs`.
 
 | Fixture | White Whale N1 / N2 | White Whale mean | vLLM V1 / V2 | vLLM mean | Δ % |
@@ -505,7 +541,7 @@ None.
 
 ## White Whale vs Hyperflare
 
-Choosing between the two engines, including agentic coding: [HYPERFLARE.md](HYPERFLARE.md).
+Choosing between the two engines by workload, with a feature matrix: [HYPERFLARE.md](HYPERFLARE.md).
 
 **Not a like-for-like weight comparison.** Hyperflare runs Local Inference Lab's **2.65-bit TrellisMX** core; White
 Whale and vLLM run the **3-bit EXL3** pack of the same DeepSeek V4.1 Flash 1214 weights. Fewer bits mean less memory
@@ -515,155 +551,172 @@ less affected. The [quality rows](#quality-against-hyperflare) show what the low
 - Routed experts: 2.654 against 3.0 bits per weight (11.5 % fewer). The ~7.6 GiB of non-routed weights read per step
   are 8-bit in both, so a decode step reads ~3–9 % fewer weight bytes on Hyperflare
   ([arithmetic](benchmarks/reports/hyperflare-comparison-20261221.md#what-the-bit-width-explains)). Model files: 386 GiB against 309 GiB (332 GB).
-- Hyperflare's core **fixes sampling at temperature 1**: its "T = 0" rows are sampled; White Whale's and vLLM's are
-  greedy.
+- **Sampling:** Hyperflare's core fixes temperature 1, top-p 1: its "T = 0" rows are sampled. White Whale's and vLLM's
+  harness rows are mostly greedy, which favours White Whale's lookup drafter
+  ([sampling](#sampling-greedy-and-t--1)). Every row states its temperature per engine
+  (T, HF / WW / vLLM: 1 = T = 1, G = greedy, – = prompt only).
 - Hyperflare was measured with this repository's harness over its OpenAI API; **White Whale and vLLM were not re-run**
   (the columns above: 2026-12-21, 2026-12-20, 2026-12-16).
 
 | | |
 |---|---|
-| Hyperflare measured | 2026-12-21 15:34 – 18:04 PST (session hyperflare-20261221): the suite (runs H1, H2) and the decode matrix (HM1, HM2), four fresh boots |
+| Hyperflare measured | 2026-12-21 20:48 – 23:27 PST (session hyperflare-tiers-20261221): the suite (runs H1, H2), the decode matrix (HM1, HM2), llm-inference-bench (H1's boot), four fresh boots |
 | Runtime | `ghcr.io/local-inference-lab/flare:0.7.5-lil-dcp` (`sha256:ee4857382a78`, the model card's image; NVIDIA hyperflare-inference revision `8fee68f4`) |
 | Core | [`local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE`](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE) branch `gb202`, commit `be569936ac21`, core `gb202-tp1+tp2-202612181442` |
-| Launch | the card's 2× 96 GB recommendation: `--deployment gb202-tp2-pool --pool-vram 76G --pool-ram 24G --embedding-table-storage disk --embedding-table-cache-size 16G --prefix-cache-memory 12G --mtp-draft-tokens 7` (adaptive verification, budget 64) `--max-concurrency 16 --scheduler-policy balanced`, plus `--bypass-performance-check` ([full command](benchmarks/reports/hyperflare-comparison-20261221.md#setup)) |
-| Host | the same workstation, GPUs and settings (225 W CPU cap, stock GPU clocks); without the NVIDIA driver options flare's PCIe preflight asks for (`--bypass-performance-check`; Hyperflare may be faster with them, untested) |
-| Records | [session record](benchmarks/reports/hyperflare-comparison-20261221.md) · [raw data](benchmarks/results/agents/hyperflare-20261221/) · [per-row JSON](benchmarks/results/agents/hyperflare-20261221/headline.json) |
+| Launch | the card's 2× 96 GB recommendation (`--deployment gb202-tp2-pool --pool-vram 76G --pool-ram 24G`, Engram from disk with a 16G cache, MTP 7 adaptive, `--max-concurrency 16`) with KV cache tiers sized like White Whale's: `--prefix-cache-memory 54G --prefix-cache-disk /prefix --prefix-cache-disk-limit 192G`, `--kv-cache-extend` not passed; plus `--bypass-performance-check` ([full command](HYPERFLARE.md#5-running-hyperflare-on-this-hardware), [tier choice](benchmarks/reports/hyperflare-tiers-comparison-20261221.md#tier-choice)) |
+| Host | the same workstation, GPUs and settings (225 W CPU cap, stock GPU clocks); without the NVIDIA driver options flare's PCIe preflight asks for (Hyperflare may be faster with them, untested) |
+| Before | the model card's tiers (`--prefix-cache-memory 12G`, no disk tier), session hyperflare-20261221: only the six cached essays changed (91 → 0.70 s); every other row within −9 to +14 % ([old against new](benchmarks/reports/hyperflare-tiers-comparison-20261221.md#all-suite-rows)) |
+| Records | [session record](benchmarks/reports/hyperflare-tiers-comparison-20261221.md) · [raw data](benchmarks/results/agents/hyperflare-tiers-20261221/) · [per-row JSON](benchmarks/results/agents/hyperflare-tiers-20261221/headline.json) · [card-tier session](benchmarks/reports/hyperflare-comparison-20261221.md) |
 
-**Summary.** Hyperflare leads prefill, long-context decode, T = 1 decode, agent-turn first tokens and boot time. White
-Whale leads short-context decode at C4–C6, the greedy default set, the decode matrix at ~25k–32k from C2 on, and every
-first token where a new prompt extends a cached one inside the same message. Several of Hyperflare's leads are far
-larger than the bit width explains.
+**Summary.** Hyperflare leads the community benchmark (all at T = 1) in every cell, prefill, long-context decode, T = 1
+decode, exact repeats and restores, agent-turn first tokens and boot. White Whale leads every first token where a new
+prompt changes inside the last message, and decode at ~25k–32k from C2 on and at short context C4–C6, but those decode
+rows are greedy on White Whale against T = 1 on Hyperflare. Several of Hyperflare's leads are far larger than the bit
+width explains.
+
+### llm-inference-bench
+
+[local-inference-lab/llm-inference-bench](https://github.com/local-inference-lab/llm-inference-bench) 0.9.2, the
+`lil-bench` profile (C1, C2, C4, C6 × contexts 0, 64k, 128k; reasoning prose, 99 % thinking, cut at 2,048 tokens), the
+same command for all three, one run each.
+
+- **The like-for-like sampling comparison:** the decode requests send no temperature, so every engine samples at its
+  default T = 1 (Hyperflare: fixed; White Whale: [API.md](API.md); vLLM: its own default, the pack has no
+  `generation_config.json`).
+- Its GSM8K mode requests T = 0: White Whale and vLLM decode greedily there, Hyperflare still samples.
+
+| Engine | Run |
+|---|---|
+| Hyperflare | Run H1's boot, after the suite ([session hyperflare-tiers-20261221](benchmarks/reports/hyperflare-tiers-comparison-20261221.md#llm-inference-bench)) |
+| White Whale | Production as it serves (`white-whale:9aa9b52`, production settings), 2026-12-21 19:23 PST ([report](benchmarks/reports/llm-inference-bench-prod-20261221.md)): the tool's own aggregate, within 0.1 % of its server-side (Prometheus) validation in every cell |
+| vLLM | [Session llm-inference-bench-20261221](benchmarks/reports/llm-inference-bench-20261221.md) |
+
+Aggregate decode tok/s (T = 1 on all three):
+
+| Context | Hyperflare (2.65 bpw) C1 / C2 / C4 / C6 | White Whale (3 bpw) C1 / C2 / C4 / C6 | vLLM (3 bpw) C1 / C2 / C4 / C6 |
+|---|---:|---:|---:|
+| 0 | **230 / 355 / 530 / 650** | 151 / 233 / 339 / 402 | 89 / 135 / 169 / 191 |
+| 64k | **236 / 361 / 525 / 633** | 143 / 223 / 320 / 388 | 100 / 137 / 174 / 197 |
+| 128k | **230 / 356 / 522 / 647** | 146 / 225 / 328 / 390 | 101 / 131 / 164 / 202 |
+| Cold prefill 32k / 128k (tok/s) | **22,128 / 23,112** | 14,518 / 16,163 | 13,166 / 13,717 |
+| GSM8K-200, C6 (T, HF / WW / vLLM: 1 / G / G) | 96.5 % | 96.0 % | 95.5 % |
+
+- Hyperflare leads all 12 decode cells by 52–66 % over White Whale: much more than the 3–9 % the bit width covers.
+  Prefill: +52 / +43 %.
+- White Whale leads vLLM in all 12 cells by 43–111 %, prefill by 10 / 18 %.
+- GSM8K-200: White Whale from session llm-inference-bench-20261221 (v1.5.0); the production run's GSM8K did not fit its
+  time budget. Level within the interval.
+- Earlier White Whale columns (before its usage fix, and a run with harness test pins) are recorded in
+  [session bench-compat](benchmarks/reports/bench-compat-20261221.md#earlier-white-whale-numbers-from-the-tool) and
+  [llm-inference-bench-prod](benchmarks/reports/llm-inference-bench-prod-20261221.md#against-the-pinned-run).
 
 ### Headline against Hyperflare
 
-Means of two runs per engine; Δ = (Hyperflare − White Whale) ÷ White Whale (time rows: negative = Hyperflare faster;
-rate rows: positive = Hyperflare faster); bold marks the leader of the three, nothing within 2 %. vLLM: V1 for
-prefill rows, else the V1 / V2 mean.
+This repository's harness. Means of two runs per engine; Δ = (Hyperflare − White Whale) ÷ White Whale (time rows:
+negative = Hyperflare faster; rate rows: positive = Hyperflare faster); bold marks the leader of the three, nothing
+within 2 %. vLLM: V1 for prefill rows, else the V1 / V2 mean.
 
-| Measure | Hyperflare (2.65 bpw) | White Whale (3 bpw) | vLLM (3 bpw) | Δ Hyperflare vs White Whale |
-|---|---:|---:|---:|---:|
-| Cold prefill 60k (tok/s) | **20,238** | 15,938 | 15,446 (V1) | +27 % |
-| Cold prefill 196k (tok/s) | **21,925** | 16,131 | 15,202 (V1) | +36 % |
-| Cold prefill 505k (tok/s) | **21,572** | 15,454 | 14,130 (V1) | +40 % |
-| Cold TTFT 60k (s) | **2.97** | 3.77 | 3.89 (V1) | -21 % |
-| Cold TTFT 196k (s) | **8.93** | 12.13 | 12.87 (V1) | -26 % |
-| Cold TTFT 505k (s) | **23.43** | 32.69 | 35.75 (V1) | -28 % |
-| Warm exact-repeat TTFT 505k (s) | **0.112** | 0.123 | 0.399 | -9 % |
-| Six-client 404k prime, last first token (s) | **117.8** | 155.7 | 195.1 (V1) | -24 % |
-| C1 404k decode (tok/s) | **469.1** | 317.5 | 287.7 | +48 % |
-| C6 404k decode (tok/s) | **724.7** | 589.3 | 429.7 | +23 % |
-| 25.6k edits C1 (tok/s) | **467.3** | 454.7 | 290.6 | +3 % |
-| 25.6k edits C6 (tok/s) | 844.1 | **877.9** | 578.0 | -4 % |
-| 25.6k edits C6, median first token (s) | 7.32 | **0.26** | 0.59 | +2679 % |
-| Short coding decode C4 (tok/s) | 514.1 | **830.8** | 576.4 | -38 % |
-| Short coding decode C6 (tok/s) | 655.3 | **878.0** | 658.1 | -25 % |
-| 400k essays decode, cold pass (tok/s) | **526.3** | 318.6 | 147.9 | +65 % |
-| 400k essays, restore six cached contexts (s; Hyperflare had a 12 GB RAM prefix tier and no disk tier, re-test pending) | 90.96 | **0.84** | 1.38 | +10739 % |
-| Planning C1, T = 0 (tok/s; Hyperflare sampled at T = 1) | **279.2** | 196.7 | 198.9 | +42 % |
-| Planning C1, T = 1, seed base 1000 (tok/s) | **287.4** | 187.0 | 186.8 | +54 % |
-| Planning C3, T = 1, aggregate (tok/s) | **361.8** | 292.5 | 302.4 | +24 % |
-| Default set C1, T = 0 (tok/s; Hyperflare sampled at T = 1) | 332.3 | **515.1** | 315.7 | -35 % |
-| Default set C1, T = 1 (tok/s) | **344.0** | 227.3 | 244.7 | +51 % |
-| Agent turns, tool, median TTFT (s) | **0.090** | 0.144 | 0.178 | -37 % |
-| Agent turns, user, median TTFT (s) | **0.113** | 0.193 | 0.249 | -42 % |
-| 400k needles (hits of 5) | 5 | 5 | 5 | +0 % |
-| Boot to serving (s) | **30** | 79 | 324 | -61 % |
+| Measure | T, HF / WW / vLLM | Hyperflare (2.65 bpw) | White Whale (3 bpw) | vLLM (3 bpw) | Δ Hyperflare vs White Whale |
+|---|---|---:|---:|---:|---:|
+| Cold prefill 60k (tok/s) | – | **20,752** | 15,938 | 15,446 (V1) | +30 % |
+| Cold prefill 196k (tok/s) | – | **22,114** | 16,131 | 15,202 (V1) | +37 % |
+| Cold prefill 505k (tok/s) | – | **21,989** | 15,454 | 14,130 (V1) | +42 % |
+| Cold TTFT 60k (s) | – | **2.90** | 3.77 | 3.89 (V1) | -23 % |
+| Cold TTFT 196k (s) | – | **8.85** | 12.13 | 12.87 (V1) | -27 % |
+| Cold TTFT 505k (s) | – | **22.97** | 32.69 | 35.75 (V1) | -30 % |
+| Warm exact-repeat TTFT 505k (s) | – | **0.093** | 0.123 | 0.399 | -24 % |
+| Six-client 404k prime, last first token (s) | – | **115.9** | 155.7 | 195.1 (V1) | -26 % |
+| C1 404k decode (tok/s) | 1 / G / G | **444.4** | 317.5 | 287.7 | +40 % |
+| C6 404k decode (tok/s) | 1 / G / G | **725.0** | 589.3 | 429.7 | +23 % |
+| 25.6k edits C1 (tok/s) | 1 / G / G | 425.0 | **454.7** | 290.6 | -7 % |
+| 25.6k edits C6 (tok/s) | 1 / G / G | 833.4 | **877.9** | 578.0 | -5 % |
+| 25.6k edits C6, median first token (s) | 1 / G / G | 7.13 | **0.26** | 0.59 | 27× longer |
+| Short coding decode C4 (tok/s) | 1 / G / G | 584.8 | **830.8** | 576.4 | -30 % |
+| Short coding decode C6 (tok/s) | 1 / G / G | 710.2 | **878.0** | 658.1 | -19 % |
+| 400k essays decode, cold pass (tok/s) | 1 / G / G | **521.3** | 318.6 | 147.9 | +64 % |
+| 400k essays, restore six cached contexts (s) | – | **0.70** | 0.84 | 1.38 | -16 % |
+| Planning C1, requested T = 0 (tok/s) | 1 / G / G | **297.0** | 196.7 | 198.9 | +51 % |
+| Planning C1, T = 1, seed base 1000 (tok/s) | 1 / 1 / 1 | **277.6** | 187.0 | 186.8 | +48 % |
+| Planning C3, T = 1, aggregate (tok/s) | 1 / 1 / 1 | **372.2** | 292.5 | 302.4 | +27 % |
+| Default set C1, requested T = 0 (tok/s) | 1 / G / G | 345.2 | **515.1** | 315.7 | -33 % |
+| Default set C1, T = 1 (tok/s) | 1 / 1 / 1 | **344.3** | 227.3 | 244.7 | +51 % |
+| Agent turns, tool, median TTFT (s) | 1 / G / G | **0.082** | 0.144 | 0.178 | -43 % |
+| Agent turns, user, median TTFT (s) | 1 / G / G | **0.110** | 0.193 | 0.249 | -43 % |
+| 400k needles (hits of 5) | 1 / G / G | 5 | 5 | 5 | +0 % |
+| Boot to serving (s) | – | **35** | 79 | 324 | -56 % |
 
-- Planning, default-set and agent-turn arms lost 1–4 tasks in some runs: Hyperflare rejects a history with a truncated tool
-  call (HTTP 400) that the other two accept ([details](benchmarks/reports/hyperflare-comparison-20261221.md#api-differences)).
+- **Before (card tiers):** the six cached essays took 90.96 s to restore (a White Whale win then); the RAM tier
+  (12G) could not hold six ~401k contexts.
+- **Lost tasks:** Hyperflare rejects a history with a truncated tool call (HTTP 400) that the other two accept: 3 and 4
+  client failures in H1 / H2; default set T = 0 lost 1 / 2 of 5 tasks, C3 11 / 10 of 12 measured, planning T = 1 seed
+  20261210 H2 none ([details](benchmarks/reports/hyperflare-tiers-comparison-20261221.md#all-suite-rows)).
+
+### Greedy against T = 1 (Hyperflare)
+
+Which rows are greedy and why it matters: [Sampling](#sampling-greedy-and-t--1). Against Hyperflare:
+
+- **Every decode row White Whale leads is greedy on White Whale against T = 1 on Hyperflare.** On every row where all
+  engines sampled at T = 1 (planning, default set T = 1, llm-inference-bench) Hyperflare leads.
+- A T = 1 re-run of the matrix and edit rows is pending.
 
 ### Quality against Hyperflare
 
 | Check | Hyperflare (2.65 bpw, T = 1) | White Whale (3 bpw, greedy) | vLLM (3 bpw, greedy) |
 |---|---:|---:|---:|
-| GSM8K first 200 (thinking off) | 98.0 % | 99.0 % | 98.5 % |
-| HumanEval 164 (thinking off) | 96.3 % | 98.2 % | 97.6 % |
-| GSM8K-200, llm-inference-bench (all three at T = 1) | 96.5 % | 96.0 % | 95.5 % |
+| GSM8K first 200 (thinking off) | 98.5 % | **99.0 %** | 98.5 % |
+| HumanEval 164 (thinking off) | 94.5 % | **98.2 %** | 97.6 % |
+| GSM8K-200, llm-inference-bench (requests T = 0) | 96.5 % | 96.0 % | 95.5 % |
 | Needles 400k (hits of 5) | 5 | 5 | 5 |
 | Short-context sweep, tool calls, image input | 11 / 11, OK, 4 / 4 | 11 / 11, OK, 4 / 4 | 11 / 11, OK, 4 / 4 |
 
-- Differences of 1–5 items, inside the interval of 200 / 164 items; the probe mixes T = 1 sampling with the lower bit
-  width, and with all three sampled (llm-inference-bench) they are level.
-- *Correction (2026-12-21, [report](benchmarks/reports/llm-inference-bench-prod-20261221.md#gsm8k)):* the tool's
-  GSM8K mode requests temperature 0, so White Whale and vLLM decoded greedily in that row; only Hyperflare sampled.
+- Hyperflare's probe ran after H2 (197 / 200, 155 / 164). HumanEval 155 against 161 is 6 items; the Wilson 95 %
+  intervals overlap (89.9–97.1 % against 94.8–99.4 %). T = 1 sampling and the lower bit width are confounded.
+- The two Hyperflare sessions differed by +1 / −3 items with the same weights and sampler (T = 1 spread).
 
 ### Decode matrix against Hyperflare
 
-Aggregate decode tok/s (the [matrix fixture](#decode-by-concurrency-and-context); White Whale 2026-12-21, greedy;
-Hyperflare sampled at T = 1):
+Aggregate decode tok/s (the [matrix fixture](#decode-by-concurrency-and-context); T, HF / WW: 1 / G):
 
 | Context | | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---|---:|---:|---:|---:|---:|---:|
-| ~4k | Hyperflare (2.65 bpw) | **451** | **613** | 716 | 805 | 842 | 889 |
-|  | White Whale (3 bpw) | 423 | 598 | 717 | 796 | 856 | 902 |
-|  | Δ | +7 % | +3 % | -0 % | +1 % | -2 % | -2 % |
-| ~25k | Hyperflare (2.65 bpw) | 443 | 471 | 535 | 586 | 630 | 719 |
+| ~4k | Hyperflare (2.65 bpw) | **451** | **650** | 684 | 797 | 858 | 899 |
+|  | White Whale (3 bpw) | 423 | 598 | **717** | 796 | 856 | 902 |
+|  | Δ | +7 % | +9 % | -5 % | +0 % | +0 % | -0 % |
+| ~25k | Hyperflare (2.65 bpw) | 446 | 476 | 548 | 582 | 720 | 694 |
 |  | White Whale (3 bpw) | 450 | **615** | **732** | **814** | **875** | **869** |
-|  | Δ | -2 % | -23 % | -27 % | -28 % | -28 % | -17 % |
-| ~32k | Hyperflare (2.65 bpw) | 424 | 467 | 497 | 567 | 634 | 640 |
+|  | Δ | -1 % | -23 % | -25 % | -28 % | -18 % | -20 % |
+| ~32k | Hyperflare (2.65 bpw) | 418 | 429 | 502 | 558 | 614 | 669 |
 |  | White Whale (3 bpw) | **603** | **634** | **683** | **749** | **800** | **811** |
-|  | Δ | -30 % | -26 % | -27 % | -24 % | -21 % | -21 % |
-| ~128k | Hyperflare (2.65 bpw) | 411 | n/a | n/a | n/a | n/a | n/a |
+|  | Δ | -31 % | -32 % | -27 % | -25 % | -23 % | -18 % |
+| ~128k | Hyperflare (2.65 bpw) | 409 | n/a | n/a | n/a | n/a | n/a |
 |  | White Whale (3 bpw) | **456** | 524 | 632 | 706 | 760 | 728 |
 |  | Δ | -10 % | - | - | - | - | - |
-| ~400k | Hyperflare (2.65 bpw) | **441** | n/a | n/a | n/a | 427 | n/a |
-|  | White Whale (3 bpw) | 423 | 495 | 594 | 663 | **687** | 687 |
-|  | Δ | +4 % | - | - | - | -38 % | - |
+| ~400k | Hyperflare (2.65 bpw) | 422 | n/a | n/a | n/a | n/a | n/a |
+|  | White Whale (3 bpw) | 423 | 495 | 594 | 663 | 687 | 687 |
+|  | Δ | -0 % | - | - | - | - | - |
 
-- **n/a:** no measured wave passed the fixture's overlap rule. Each wave changes the request at the end of the same
-  user message, so Hyperflare re-prefills each client's whole context (its prefix cache reuses message checkpoints
-  only), and at ~128k / ~400k the clients' decodes no longer overlap.
-- At ~25k–32k the same re-prefill spreads first tokens by 1.8–8.4 s inside the aggregate window; per client (from each
-  client's own first token) Hyperflare is 5–22 % behind there.
-
-### llm-inference-bench
-
-[local-inference-lab/llm-inference-bench](https://github.com/local-inference-lab/llm-inference-bench) 0.9.2, the same
-command for all three; every engine at its default T = 1, so this is the like-for-like sampling comparison. Aggregate
-decode tok/s, one run each ([full table](benchmarks/reports/hyperflare-comparison-20261221.md#llm-inference-bench)):
-
-| Engine | Run |
-|---|---|
-| Hyperflare | Run H1's boot ([session hyperflare-20261221](benchmarks/reports/hyperflare-comparison-20261221.md)) |
-| White Whale | Production as it serves (`white-whale:9aa9b52`, production settings, one run), 2026-12-21 19:23 PST ([report](benchmarks/reports/llm-inference-bench-prod-20261221.md)): the tool's own aggregate, within 0.1 % of its server-side (Prometheus) validation in every cell |
-| vLLM | [Session llm-inference-bench-20261221](benchmarks/reports/llm-inference-bench-20261221.md) |
-
-| Context | Hyperflare (2.65 bpw) C1 / C6 | White Whale (3 bpw) C1 / C6 | vLLM (3 bpw) C1 / C6 |
-|---|---:|---:|---:|
-| 0 | **231** / **655** | 151 / 402 | 89 / 191 |
-| 64k | **234** / **638** | 143 / 388 | 100 / 197 |
-| 128k | **231** / **653** | 146 / 390 | 101 / 202 |
-| Cold prefill 32k / 128k (tok/s) | **22,115** / **23,086** | 14,518 / 16,163 | 13,166 / 13,717 |
-
-- Hyperflare leads all 12 decode cells by 53–67 % over White Whale: much more than the 3–9 % the bit width covers.
-  Prefill: +52 / +43 %.
-- White Whale leads vLLM in all 12 cells by 43–111 %, prefill by 10 / 18 %.
-- **Correction (2026-12-21, [session bench-compat](benchmarks/reports/bench-compat-20261221.md#earlier-white-whale-numbers-from-the-tool)):**
-  the first version of this table had White Whale's pre-fix numbers (session llm-inference-bench-20261221, v1.5.0):
-  the tool's own aggregate from before White Whale sent continuous usage, which credited whole requests at their end,
-  −9 to +28 % off the engine's counts (C1 / C6 187 / 447, 161 / 413, 161 / 370; Hyperflare's lead read 23–76 %).
-  The White Whale column then held the post-fix re-run.
-- **Correction (2026-12-21, later, [production run](benchmarks/reports/llm-inference-bench-prod-20261221.md)):** that
-  re-run used the harness test pins (decode-KV reuse and own-output replay off), not production: C1 / C6 133 / 394,
-  141 / 379, 139 / 385; prefill 14,623 / 16,209; Hyperflare's lead read +58 to +74 %. The column now holds production
-  measured as it serves; it is 0.2–14 % higher per cell ([why](benchmarks/reports/llm-inference-bench-prod-20261221.md#against-the-pinned-run)).
+- **n/a:** no measured wave passed the fixture's overlap rule. In every wave one client's prompt changes inside its
+  last user message; Hyperflare reuses message checkpoints only, so that client re-prefills its whole context
+  (`cached_tokens` 1), and at ~128k / ~400k that outlasts the other streams' decode. Tier size does not change it.
+- At ~25k–32k the same re-prefill spreads first tokens by 1.8–8.1 s inside the aggregate window; per client (from
+  each client's own first token) Hyperflare is 7–26 % behind there.
 
 ### Where White Whale trails Hyperflare
 
-1. **Prefill:** 27–40 % slower on cold single prompts, 24 % on the six-client prime; the format (TrellisMX codes map
-   to FP4 / FP8 tensor-core formats, EXL3 codes must be decoded) may explain part of it; not measured separately.
-2. **Long-context decode:** C1 / C6 404k −32 / −19 % against Hyperflare (469 / 725 against 318 / 589 tok/s); the 400k
-   essays 319 against 526 tok/s.
-3. **Sampled decode (T = 1):** planning C1 −35 % (187 against 287 tok/s), default set −34 %, C3 −19 %; llm-inference-bench
-   every cell.
-4. **First tokens on exact prefixes and agent turns:** tool / user turns 0.144 / 0.193 against 0.090 / 0.113 s; C1
-   404k 0.13 against 0.05 s.
-5. **Boot:** 79 against 30 s.
+1. **Prefill:** cold single prompts 23–30 % longer TTFT, the six-client prime 26 %; the format (TrellisMX codes map to
+   FP4 / FP8 tensor-core formats, EXL3 codes must be decoded) may explain part of it; not measured separately.
+2. **T = 1 decode:** llm-inference-bench every cell (−34 to −40 % of Hyperflare's rate); planning C1 187 against 278
+   tok/s, C3 292 against 372, default set 227 against 344.
+3. **Long-context decode, even greedy:** C1 / C6 404k 318 / 589 against 444 / 725 tok/s; the 400k essays 319
+   against 521 tok/s.
+4. **First tokens on exact prefixes and agent turns:** tool / user turns 0.144 / 0.193 against 0.082 / 0.110 s;
+   restoring six cached ~401k contexts 0.84 against 0.70 s.
+5. **Boot:** 79 against 35 s.
 
-White Whale leads Hyperflare on short-context decode at C4 / C6 (+62 / +34 %), the greedy default set (+55 %), the
-matrix at ~25k–32k from C2, and on prompts that extend a cached one (25.6k edits 0.26 against 7.32 s first tokens).
-It also restored six cached 400k contexts in 0.84 against 91 s, but there Hyperflare ran with only a 12 GB RAM prefix
-tier and no disk tier, so that row reflects its configuration; a re-test with a disk tier is pending (2026-12-21).
+White Whale leads Hyperflare on prompts that change inside the last message (25.6k edits 0.26 against 7.13 s first
+tokens; ~128k / ~400k concurrent cells not measurable on Hyperflare), on sampling control (greedy, any temperature),
+on histories with truncated tool calls, and on the Anthropic API. Its decode leads (matrix ~25k–32k from C2, short
+decode C4 / C6, the default set at T = 0) are greedy against T = 1.
 
 ## How the engine got here
 
