@@ -1498,6 +1498,17 @@ and its planning set:
 - after PDL the planning step was 15.77 ms at seed 1000 (session U); the normaliser prefetch, hop fusion and the cold
   plan brought it to 15.10 ms (session AC, a different boot) (I1, I5).
 
+### Against Hyperflare (2026-12-21)
+
+**Not like-for-like: Hyperflare ran Local Inference Lab's 2.65-bit TrellisMX core, White Whale its 3-bit EXL3 pack**
+(~3–9 % fewer weight bytes per decode step for Hyperflare; its core also fixes sampling at T = 1). On the same fixtures
+and host ([BENCHMARKS.md](BENCHMARKS.md#white-whale-vs-hyperflare), [session record](benchmarks/reports/hyperflare-comparison-20261221.md)),
+Hyperflare leads prefill by 27–40 %, 404k decode by 48 / 23 % (C1 / C6), sampled decode by 42–55 % and agent-turn first
+tokens; White Whale leads short-context decode at C4–C6 (+34 to +62 %), the greedy default set and every prompt that
+extends a cached one inside the same message (Hyperflare reuses message checkpoints only). Most of Hyperflare's decode
+and prefill margin is larger than the bit width explains: the next White Whale targets are its prompt path and its
+decode at T = 1 and at long context, not the weights.
+
 ## 7. Lessons
 
 - **Only critical-path idle converts to speed.** Each GPU idled ~40 ms of an 80 ms C6 step, but only 29.9 ms of it

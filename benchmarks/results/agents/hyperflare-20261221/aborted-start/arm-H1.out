@@ -1,0 +1,23 @@
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 72: install_restore_trap: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 73: harness_at_exit: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 96: load_key: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 97: auth_header_file: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 131: xid_count: command not found
+docker: 'docker image inspect' requires at least 1 argument
+
+Usage:  docker image inspect [OPTIONS] IMAGE [IMAGE...]
+
+See 'docker image inspect --help' for more information
+docker: 'docker image inspect' requires at least 1 argument
+
+Usage:  docker image inspect [OPTIONS] IMAGE [IMAGE...]
+
+See 'docker image inspect --help' for more information
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 141: harness_bg: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 143: hf_evict_engram: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 143: hf_resident: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 147: hf_up: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 88: hf_resident: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 228: hf_down: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 231: scrub_key: command not found
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/final.sh: line 233: xid_count: command not found

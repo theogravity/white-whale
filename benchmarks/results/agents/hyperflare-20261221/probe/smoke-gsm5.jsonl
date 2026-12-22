@@ -1,0 +1,5 @@
+{"task": "gsm8k", "ok": true, "pred": "18", "ref": "18", "finish": "stop", "out_tokens": 155}
+{"task": "gsm8k", "ok": true, "pred": "3", "ref": "3", "finish": "stop", "out_tokens": 78}
+{"task": "gsm8k", "ok": true, "pred": "70000", "ref": "70000", "finish": "stop", "out_tokens": 275}
+{"task": "gsm8k", "ok": true, "pred": "540", "ref": "540", "finish": "stop", "out_tokens": 154}
+{"task": "gsm8k", "ok": true, "pred": "20", "ref": "20", "finish": "stop", "out_tokens": 172}

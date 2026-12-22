@@ -1,0 +1,4 @@
+2026-12-21T16:48:13-08:00 matrix.sh 3941312: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T16:48:13-08:00 matrix.sh 3941312: post-check production: DOWN
+2026-12-21T18:03:31-08:00 matrix.sh 394695: end of run: production DOWN, not restored: NO_RESTORE=1
+2026-12-21T18:03:32-08:00 matrix.sh 394695: post-check production: DOWN

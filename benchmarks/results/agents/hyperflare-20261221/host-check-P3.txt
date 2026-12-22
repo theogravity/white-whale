@@ -1,0 +1,11 @@
+# host check before P3 (2026-12-21T15:32:14-08:00)
+nr_dirty 754
+nr_writeback 37
+--- /proc/pressure/io
+some avg10=0.00 avg60=1.76 avg300=6.19 total=14440354595
+full avg10=0.00 avg60=1.69 avg300=6.01 total=13653534300
+hyperflare_engram_resident=0.0%
+builds now: may run builds: none 
+ 15:32:14 up 3 days,  3:36,  1 user,  load average: 2.59, 5.19, 6.92
+               total        used        free      shared  buff/cache   available
+Mem:             246          13         104           1         120         232

@@ -1,0 +1,512 @@
+{
+ "4k:C1": {
+  "hyperflare": 450.9807136442565,
+  "white_whale": 422.59965136133985,
+  "vllm": 277.68746744254247,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 450.9807136442565,
+   "white_whale": 422.59965136133985,
+   "vllm": 277.68746744254247
+  },
+  "hyperflare_first_spread_s": 0.0,
+  "delta_vs_ww_pct": 6.715827188094321,
+  "delta_vs_vllm_pct": 62.40585785081242
+ },
+ "4k:C2": {
+  "hyperflare": 612.8536449374246,
+  "white_whale": 597.7795864724075,
+  "vllm": 418.59197091332305,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 329.5386460323623,
+   "white_whale": 342.71589119326677,
+   "vllm": 216.05619687933898
+  },
+  "hyperflare_first_spread_s": 0.24562452975078486,
+  "delta_vs_ww_pct": 2.5216750130213703,
+  "delta_vs_vllm_pct": 46.408361249797345
+ },
+ "4k:C3": {
+  "hyperflare": 716.0361195439725,
+  "white_whale": 717.4508628580273,
+  "vllm": 531.3150675266828,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 267.9955661814901,
+   "white_whale": 328.39488754977856,
+   "vllm": 182.59944354624372
+  },
+  "hyperflare_first_spread_s": 0.34650426151347347,
+  "delta_vs_ww_pct": -0.19719027285284257,
+  "delta_vs_vllm_pct": 34.766763321277914
+ },
+ "4k:C4": {
+  "hyperflare": 804.6165823701191,
+  "white_whale": 795.6351770116685,
+  "vllm": 606.0287431387534,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 218.91854129305585,
+   "white_whale": 276.42926079385484,
+   "vllm": 156.5552268931168
+  },
+  "hyperflare_first_spread_s": 0.2905836112477118,
+  "delta_vs_ww_pct": 1.1288346239521405,
+  "delta_vs_vllm_pct": 32.76871624979972
+ },
+ "4k:C5": {
+  "hyperflare": 842.1909822949326,
+  "white_whale": 855.8473601877186,
+  "vllm": 425.78679791591696,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 192.30299410805742,
+   "white_whale": 240.45260562314368,
+   "vllm": 86.73806497492183
+  },
+  "hyperflare_first_spread_s": 0.8200826302636415,
+  "delta_vs_ww_pct": -1.5956557825674191,
+  "delta_vs_vllm_pct": 97.79640571693955
+ },
+ "4k:C6": {
+  "hyperflare": 888.775686279979,
+  "white_whale": 902.466514469957,
+  "vllm": 702.447017354546,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 169.57976514040513,
+   "white_whale": 208.51552570004887,
+   "vllm": 120.46105161832287
+  },
+  "hyperflare_first_spread_s": 0.955939302497427,
+  "delta_vs_ww_pct": -1.5170455601911155,
+  "delta_vs_vllm_pct": 26.525654508030655
+ },
+ "25k:C1": {
+  "hyperflare": 443.1481624580822,
+  "white_whale": 449.9671314052273,
+  "vllm": 275.9697297417954,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 443.1481624580822,
+   "white_whale": 449.9671314052273,
+   "vllm": 275.9697297417954
+  },
+  "hyperflare_first_spread_s": 0.0,
+  "delta_vs_ww_pct": -1.5154371222292966,
+  "delta_vs_vllm_pct": 60.57853985388303
+ },
+ "25k:C2": {
+  "hyperflare": 471.1883719221701,
+  "white_whale": 615.121934238728,
+  "vllm": 421.6043670649419,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 299.3995210432796,
+   "white_whale": 368.72596735434627,
+   "vllm": 216.82927846425662
+  },
+  "hyperflare_first_spread_s": 1.7970997057418572,
+  "delta_vs_ww_pct": -23.399191982105048,
+  "delta_vs_vllm_pct": 11.76079014608274
+ },
+ "25k:C3": {
+  "hyperflare": 535.3260309246186,
+  "white_whale": 732.4701703367853,
+  "vllm": 506.24858351690864,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 251.83227328678095,
+   "white_whale": 296.14029042773393,
+   "vllm": 178.1658818335111
+  },
+  "hyperflare_first_spread_s": 2.7602642797719454,
+  "delta_vs_ww_pct": -26.914971748476933,
+  "delta_vs_vllm_pct": 5.7437093859520525
+ },
+ "25k:C4": {
+  "hyperflare": 586.3219352506787,
+  "white_whale": 814.2240490541825,
+  "vllm": 578.0248750264554,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 217.37799534733344,
+   "white_whale": 250.9295696464648,
+   "vllm": 150.41063957272166
+  },
+  "hyperflare_first_spread_s": 4.577043206489179,
+  "delta_vs_ww_pct": -27.990098556808658,
+  "delta_vs_vllm_pct": 1.4354157723477803
+ },
+ "25k:C5": {
+  "hyperflare": 630.0235519068841,
+  "white_whale": 875.232695255669,
+  "vllm": 405.324815377268,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 184.91505099921085,
+   "white_whale": 218.45372823480542,
+   "vllm": 84.68878941268039
+  },
+  "hyperflare_first_spread_s": 5.557174415502232,
+  "delta_vs_ww_pct": -28.016451473759847,
+  "delta_vs_vllm_pct": 55.43670853719409
+ },
+ "25k:C6": {
+  "hyperflare": 719.0826100877666,
+  "white_whale": 869.2931163514485,
+  "vllm": 641.6392962322844,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 175.4840252746635,
+   "white_whale": 184.12676421742702,
+   "vllm": 113.40984425238528
+  },
+  "hyperflare_first_spread_s": 6.213041048729792,
+  "delta_vs_ww_pct": -17.279615291806007,
+  "delta_vs_vllm_pct": 12.069602705169476
+ },
+ "32k:C1": {
+  "hyperflare": 423.94686998062895,
+  "white_whale": 603.0219471875588,
+  "vllm": 275.9924802464242,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 423.94686998062895,
+   "white_whale": 603.0219471875588,
+   "vllm": 275.9924802464242
+  },
+  "hyperflare_first_spread_s": 0.0,
+  "delta_vs_ww_pct": -29.69627855870258,
+  "delta_vs_vllm_pct": 53.60812352644586
+ },
+ "32k:C2": {
+  "hyperflare": 466.90301948411866,
+  "white_whale": 634.4196979379801,
+  "vllm": 411.9832244884071,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 311.55096582606285,
+   "white_whale": 400.31503795650724,
+   "vllm": 213.91348607267219
+  },
+  "hyperflare_first_spread_s": 1.9429989500204101,
+  "delta_vs_ww_pct": -26.40470953192844,
+  "delta_vs_vllm_pct": 13.330590114175145
+ },
+ "32k:C3": {
+  "hyperflare": 496.69420945237863,
+  "white_whale": 682.8533215715324,
+  "vllm": 477.76210093893553,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 251.21570289218806,
+   "white_whale": 313.8679135197567,
+   "vllm": 169.83168435812428
+  },
+  "hyperflare_first_spread_s": 3.8012407392525347,
+  "delta_vs_ww_pct": -27.261947220337667,
+  "delta_vs_vllm_pct": 3.9626643629195857
+ },
+ "32k:C4": {
+  "hyperflare": 567.3796597922221,
+  "white_whale": 748.6486171617291,
+  "vllm": 556.5697172275161,
+  "hyperflare_valid_waves": [
+   1,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 229.22549314368592,
+   "white_whale": 260.13900396989663,
+   "vllm": 146.78929044529366
+  },
+  "hyperflare_first_spread_s": 5.8077336032438325,
+  "delta_vs_ww_pct": -24.21282203882677,
+  "delta_vs_vllm_pct": 1.9422441124814407
+ },
+ "32k:C5": {
+  "hyperflare": 634.1045048285755,
+  "white_whale": 800.0599908253259,
+  "vllm": 391.5431205406326,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 195.55739873218272,
+   "white_whale": 223.79138364605896,
+   "vllm": 81.20151536847885
+  },
+  "hyperflare_first_spread_s": 6.225524603520171,
+  "delta_vs_ww_pct": -20.742880271459903,
+  "delta_vs_vllm_pct": 61.95010755214406
+ },
+ "32k:C6": {
+  "hyperflare": 640.014928840874,
+  "white_whale": 811.2178821085494,
+  "vllm": 647.5551221422567,
+  "hyperflare_valid_waves": [
+   1,
+   0
+  ],
+  "per_client": {
+   "hyperflare": 168.2388767331291,
+   "white_whale": 190.03688183412004,
+   "vllm": 113.28661708347761
+  },
+  "hyperflare_first_spread_s": 8.409519729029853,
+  "delta_vs_ww_pct": -21.104435324166914,
+  "delta_vs_vllm_pct": -1.1644094909539244
+ },
+ "128k:C1": {
+  "hyperflare": 411.32795980034194,
+  "white_whale": 456.31086567627597,
+  "vllm": 260.9214715215606,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 411.32795980034194,
+   "white_whale": 456.31086567627597,
+   "vllm": 260.9214715215606
+  },
+  "hyperflare_first_spread_s": 0.0,
+  "delta_vs_ww_pct": -9.857951948890602,
+  "delta_vs_vllm_pct": 57.64435077024809
+ },
+ "128k:C2": {
+  "hyperflare": null,
+  "white_whale": 523.8764725589184,
+  "vllm": 379.90511433134645,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 325.0061670948835,
+   "vllm": 197.6974863127001
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "128k:C3": {
+  "hyperflare": null,
+  "white_whale": 632.2616335423834,
+  "vllm": 466.20428215064726,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 264.15247831452274,
+   "vllm": 168.38508462112384
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "128k:C4": {
+  "hyperflare": null,
+  "white_whale": 705.5977712508756,
+  "vllm": 518.796778776597,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 219.3163178550662,
+   "vllm": 139.8203253033717
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "128k:C5": {
+  "hyperflare": null,
+  "white_whale": 759.9423098615614,
+  "vllm": 370.4771947980079,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 190.30942180094146,
+   "vllm": 78.48732041886538
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "128k:C6": {
+  "hyperflare": null,
+  "white_whale": 727.7630939062266,
+  "vllm": 572.1594887312185,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 164.27420383635416,
+   "vllm": 104.52765422499536
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "400k:C1": {
+  "hyperflare": 441.22181253454096,
+  "white_whale": 423.3542126427216,
+  "vllm": 265.2886701578735,
+  "hyperflare_valid_waves": [
+   2,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 441.22181253454096,
+   "white_whale": 423.3542126427216,
+   "vllm": 265.2886701578735
+  },
+  "hyperflare_first_spread_s": 0.0,
+  "delta_vs_ww_pct": 4.2204847284461104,
+  "delta_vs_vllm_pct": 66.31762384423332
+ },
+ "400k:C2": {
+  "hyperflare": null,
+  "white_whale": 495.49522848248614,
+  "vllm": 340.87897088204164,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 286.8270997928203,
+   "vllm": 183.70460350132885
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "400k:C3": {
+  "hyperflare": null,
+  "white_whale": 593.8293313291624,
+  "vllm": 437.1384758809257,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 243.72247523907123,
+   "vllm": 156.40045191271483
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "400k:C4": {
+  "hyperflare": null,
+  "white_whale": 663.3907091684869,
+  "vllm": 460.16699226991165,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 209.40305473908631,
+   "vllm": 124.22632542349885
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ },
+ "400k:C5": {
+  "hyperflare": 427.47600971756424,
+  "white_whale": 687.4527843386566,
+  "vllm": 331.3821348732929,
+  "hyperflare_valid_waves": [
+   0,
+   2
+  ],
+  "per_client": {
+   "hyperflare": 127.65546994735963,
+   "white_whale": 178.5880023740034,
+   "vllm": 72.67711154545486
+  },
+  "hyperflare_first_spread_s": 12.906249537976691,
+  "delta_vs_ww_pct": -37.81740077919609,
+  "delta_vs_vllm_pct": 28.99790445281963
+ },
+ "400k:C6": {
+  "hyperflare": null,
+  "white_whale": 687.0373067285461,
+  "vllm": 506.80382122513276,
+  "hyperflare_valid_waves": [
+   0,
+   0
+  ],
+  "per_client": {
+   "hyperflare": null,
+   "white_whale": 155.28436939713907,
+   "vllm": 91.66782256336492
+  },
+  "hyperflare_first_spread_s": null,
+  "delta_vs_ww_pct": null,
+  "delta_vs_vllm_pct": null
+ }
+}

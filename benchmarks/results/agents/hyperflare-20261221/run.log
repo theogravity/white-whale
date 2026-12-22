@@ -1,0 +1,120 @@
+2026-12-21T15:10:06-08:00 session start (pid 3227793); Xid 0; cpu cap 225000000 uW; /home free 901G; harness 857e498f; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs P0
+2026-12-21T15:10:36-08:00 production idle
+2026-12-21T15:10:36-08:00 model-cli llm stop
+2026-12-21T15:10:45-08:00 model-cli stop rc=0
+2026-12-21T15:10:46-08:00 host check P0: nr_dirty=588 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:10:46-08:00 probe P0
+2026-12-21T15:10:52-08:00 run P0 rc=1
+2026-12-21T15:10:52-08:00 ATTENTION: run P0 rc=1: stop
+2026-12-21T15:10:52-08:00 session loop done
+2026-12-21T15:10:52-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:10:52-08:00 model-cli switch rc=0
+2026-12-21T15:12:12-08:00 production health 200; white-whale white-whale:latest Up About a minute (healthy)
+2026-12-21T15:12:13-08:00 end: Xid 0 (X0 0); /home free 901G; host settings unchanged
+2026-12-21T15:12:13-08:00 session start (pid 3247984); Xid 0; cpu cap 225000000 uW; /home free 901G; harness 857e498f; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs P0
+2026-12-21T15:12:13-08:00 production idle
+2026-12-21T15:12:13-08:00 model-cli llm stop
+2026-12-21T15:12:20-08:00 model-cli stop rc=0
+2026-12-21T15:12:21-08:00 host busy before P0: nr_dirty=518 io_some_avg10=1.38; waiting
+2026-12-21T15:12:51-08:00 host check P0: nr_dirty=1747 io_some_avg10=0.06 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:12:51-08:00 probe P0
+2026-12-21T15:13:27-08:00 run P0 rc=0
+2026-12-21T15:13:27-08:00 session loop done
+2026-12-21T15:13:27-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:13:27-08:00 model-cli switch rc=0
+2026-12-21T15:14:42-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T15:14:43-08:00 end: Xid 0 (X0 0); /home free 901G; host settings unchanged
+2026-12-21T15:14:59-08:00 session start (pid 3270019); Xid 0; cpu cap 225000000 uW; /home free 901G; harness 857e498f; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs P1
+2026-12-21T15:14:59-08:00 production idle
+2026-12-21T15:14:59-08:00 model-cli llm stop
+2026-12-21T15:15:06-08:00 model-cli stop rc=0
+2026-12-21T15:15:07-08:00 host check P1: nr_dirty=1902 io_some_avg10=0.47 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:15:07-08:00 probe P1
+2026-12-21T15:15:43-08:00 run P1 rc=0
+2026-12-21T15:15:43-08:00 session loop done
+2026-12-21T15:15:43-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:15:44-08:00 model-cli switch rc=0
+2026-12-21T15:17:04-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T15:17:04-08:00 end: Xid 0 (X0 0); /home free 901G; host settings unchanged
+2026-12-21T15:18:48-08:00 session start (pid 3299990); Xid 0; cpu cap 225000000 uW; /home free 900G; harness 39bced6b; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs H1 HM1 H2 HM2
+2026-12-21T15:18:48-08:00 production idle
+2026-12-21T15:18:48-08:00 model-cli llm stop
+2026-12-21T15:18:57-08:00 model-cli stop rc=0
+2026-12-21T15:18:58-08:00 host check H1: nr_dirty=1308 io_some_avg10=0.01 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:18:58-08:00 arm H1 hyperflare LLMBENCH=1
+2026-12-21T15:18:58-08:00 begin H1 hyperflare [LLMBENCH=1]; gpu1/2 apps: [] home_free=900G xid=0
+2026-12-21T15:19:01-08:00 end H1 rc=1 fault=1 engram_resident_before_boot= boot_to_serving_s=0 engram_resident_serving= fatal_lines=5 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=0 xid_after=  home_free=900G
+2026-12-21T15:19:01-08:00 run H1 rc=5
+2026-12-21T15:19:01-08:00 ATTENTION: run H1 rc=5: stop
+2026-12-21T15:19:01-08:00 session loop done
+2026-12-21T15:19:01-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:19:02-08:00 model-cli switch rc=0
+2026-12-21T15:20:22-08:00 production health 200; white-whale white-whale:latest Up About a minute (healthy)
+2026-12-21T15:20:22-08:00 end: Xid 0 (X0 0); /home free 900G; host settings unchanged
+2026-12-21T15:23:13-08:00 session start (pid 3333323); Xid 0; cpu cap 225000000 uW; /home free 900G; harness 829ad96d; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs H1 HM1 H2 HM2
+2026-12-21T15:23:13-08:00 production idle
+2026-12-21T15:23:13-08:00 model-cli llm stop
+2026-12-21T15:23:23-08:00 model-cli stop rc=0
+2026-12-21T15:23:23-08:00 host check H1: nr_dirty=732 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:23:23-08:00 arm H1 hyperflare LLMBENCH=1
+2026-12-21T15:23:23-08:00 begin H1 hyperflare [LLMBENCH=1]; gpu1/2 apps: [] home_free=900G xid=0
+2026-12-21T15:25:47-08:00 end H1 rc=0 fault=1 engram_resident_before_boot=0.0% boot_to_serving_s=31 engram_resident_serving=0.0% prime_wall_s=.146917985 engram_resident_prime=0.0% engram_resident_prompts=0.0% engram_resident_essays=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=10 xid_after=0  home_free=900G
+2026-12-21T15:25:47-08:00 run H1 rc=5
+2026-12-21T15:25:47-08:00 ATTENTION: run H1 rc=5: stop
+2026-12-21T15:25:47-08:00 session loop done
+2026-12-21T15:25:47-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:25:48-08:00 model-cli switch rc=0
+2026-12-21T15:27:03-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T15:27:03-08:00 end: Xid 0 (X0 0); /home free 903G; host settings unchanged
+2026-12-21T15:27:33-08:00 session start (pid 3376234); Xid 0; cpu cap 225000000 uW; /home free 903G; harness 829ad96d; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs P2
+2026-12-21T15:27:33-08:00 production idle
+2026-12-21T15:27:33-08:00 model-cli llm stop
+2026-12-21T15:27:42-08:00 model-cli stop rc=0
+2026-12-21T15:27:43-08:00 host check P2: nr_dirty=58112 io_some_avg10=0.07 hyperflare_engram_resident=0.0% builds now: may run 
+2026-12-21T15:27:43-08:00 probe P2
+2026-12-21T15:29:23-08:00 run P2 rc=0
+2026-12-21T15:29:23-08:00 session loop done
+2026-12-21T15:29:23-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:29:23-08:00 model-cli switch rc=0
+2026-12-21T15:30:43-08:00 production health 200; white-whale white-whale:latest Up About a minute (healthy)
+2026-12-21T15:30:43-08:00 end: Xid 0 (X0 0); /home free 902G; host settings unchanged
+2026-12-21T15:32:04-08:00 session start (pid 3415182); Xid 0; cpu cap 225000000 uW; /home free 902G; harness 829ad96d; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs P3
+2026-12-21T15:32:04-08:00 production idle
+2026-12-21T15:32:04-08:00 model-cli llm stop
+2026-12-21T15:32:13-08:00 model-cli stop rc=0
+2026-12-21T15:32:14-08:00 host check P3: nr_dirty=764 io_some_avg10=0.00 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:32:14-08:00 probe P3
+2026-12-21T15:33:04-08:00 run P3 rc=0
+2026-12-21T15:33:04-08:00 session loop done
+2026-12-21T15:33:05-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T15:33:05-08:00 model-cli switch rc=0
+2026-12-21T15:34:25-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T15:34:25-08:00 end: Xid 0 (X0 0); /home free 902G; host settings unchanged
+2026-12-21T15:34:38-08:00 session start (pid 3439816); Xid 0; cpu cap 225000000 uW; /home free 902G; harness 11562a84; image ghcr.io/local-inference-lab/flare@sha256:ee4857382a787d81b6e8e21f258553b0a5de4b5c2bd52552bfaf0aac5bda21eb; runs H1 HM1 H2 HM2
+2026-12-21T15:34:38-08:00 production idle
+2026-12-21T15:34:38-08:00 model-cli llm stop
+2026-12-21T15:34:46-08:00 model-cli stop rc=0
+2026-12-21T15:34:47-08:00 host check H1: nr_dirty=624 io_some_avg10=0.29 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T15:34:47-08:00 arm H1 hyperflare LLMBENCH=1
+2026-12-21T15:34:47-08:00 begin H1 hyperflare [LLMBENCH=1]; gpu1/2 apps: [] home_free=902G xid=0
+2026-12-21T16:30:51-08:00 end H1 rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=30 engram_resident_serving=0.0% prime_wall_s=127.335677291 engram_resident_prime=0.0% engram_resident_prompts=0.0% engram_resident_essays=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=4 xid_after=0  home_free=902G
+2026-12-21T16:30:51-08:00 run H1 rc=0
+2026-12-21T16:30:51-08:00 host check HM1: nr_dirty=536 io_some_avg10=0.23 hyperflare_engram_resident=0.0% builds now: may run 
+2026-12-21T16:30:51-08:00 matrix HM1 hyperflare
+2026-12-21T16:48:13-08:00 matrix HM1 end rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=31 engram_resident_serving=0.0% ctx_4k_rc=0 functions=112 2026-12-21T16:33:42-08:00 engram_resident_ctx-4k=0.0% ctx_25k_rc=0 functions=700 2026-12-21T16:36:31-08:00 engram_resident_ctx-25k=0.0% ctx_32k_rc=0 functions=894 2026-12-21T16:39:29-08:00 ctx_32k_c4_incomplete ctx_32k_c6_incomplete engram_resident_ctx-32k=0.0% ctx_128k_rc=0 functions=3360 2026-12-21T16:42:41-08:00 ctx_128k_c2_incomplete ctx_128k_c3_incomplete ctx_128k_c4_incomplete ctx_128k_c5_incomplete ctx_128k_c6_incomplete engram_resident_ctx-128k=0.0% ctx_400k_rc=0 functions=10080 2026-12-21T16:48:03-08:00 ctx_400k_c2_incomplete ctx_400k_c3_incomplete ctx_400k_c4_incomplete ctx_400k_c5_incomplete ctx_400k_c6_incomplete engram_resident_ctx-400k=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 client_failures=12 xid_after=0 
+2026-12-21T16:48:13-08:00 run HM1 rc=0
+2026-12-21T16:48:13-08:00 host check H2: nr_dirty=1276 io_some_avg10=0.05 hyperflare_engram_resident=0.0% builds now: may run 
+2026-12-21T16:48:13-08:00 arm H2 hyperflare QUALITY=1
+2026-12-21T16:48:13-08:00 begin H2 hyperflare [QUALITY=1]; gpu1/2 apps: [] home_free=902G xid=0
+2026-12-21T17:43:53-08:00 end H2 rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=31 engram_resident_serving=0.0% prime_wall_s=125.489499703 engram_resident_prime=0.0% engram_resident_prompts=0.0% engram_resident_essays=0.0% engram_resident_final=0.0% quality_rc=0 --- GSM8K-200 + HumanEval-164 (greedy, thinking off, sandboxed): DeepSeek V4.1 Flash GSM8K first 200: 196/200 = 98.0%  (truncated 0, errors 0, 64s) DeepSeek V4.1 Flash HumanEval 164: 158/164 = 96.3%  (truncated 0, errors 0, 49s)  qneedles_100k={"kind": "summary", "words": 32000, "hits": 4, "of": 5, "think_style": "none"}  qneedles_400k={"kind": "summary", "words": 127000, "hits": 5, "of": 5, "think_style": "none"}  qneedles_100k-2k={"kind": "summary", "words": 32000, "hits": 5, "of": 5, "think_style": "none"}  fatal_lines=0 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=2 xid_after=0  home_free=900G
+2026-12-21T17:43:53-08:00 run H2 rc=0
+2026-12-21T17:43:53-08:00 host busy before HM2: nr_dirty=251 io_some_avg10=3.24; waiting
+2026-12-21T17:44:23-08:00 host check HM2: nr_dirty=1727 io_some_avg10=0.16 hyperflare_engram_resident=0.0% builds now: may run builds: none 
+2026-12-21T17:44:23-08:00 matrix HM2 hyperflare
+2026-12-21T18:03:32-08:00 matrix HM2 end rc=0 fault=0 engram_resident_before_boot=0.0% boot_to_serving_s=31 engram_resident_serving=0.0% ctx_4k_rc=0 functions=112 2026-12-21T17:47:12-08:00 engram_resident_ctx-4k=0.0% ctx_25k_rc=0 functions=700 2026-12-21T17:50:05-08:00 engram_resident_ctx-25k=0.0% ctx_32k_rc=0 functions=894 2026-12-21T17:52:50-08:00 ctx_32k_c6_incomplete engram_resident_ctx-32k=0.0% ctx_128k_rc=0 functions=3360 2026-12-21T17:55:59-08:00 ctx_128k_c2_incomplete ctx_128k_c3_incomplete ctx_128k_c4_incomplete ctx_128k_c5_incomplete ctx_128k_c6_incomplete engram_resident_ctx-128k=0.0% ctx_400k_rc=0 functions=10080 2026-12-21T18:03:22-08:00 ctx_400k_c2_incomplete ctx_400k_c3_incomplete ctx_400k_c4_incomplete ctx_400k_c6_incomplete engram_resident_ctx-400k=0.0% engram_resident_final=0.0% fatal_lines=0 warn_lines=0 error_lines=0 client_failures=10 xid_after=0 
+2026-12-21T18:03:32-08:00 run HM2 rc=0
+2026-12-21T18:03:32-08:00 session loop done
+2026-12-21T18:03:32-08:00 production not up: model-cli llm switch white-whale
+2026-12-21T18:03:32-08:00 model-cli switch rc=0
+2026-12-21T18:04:47-08:00 production health 200; white-whale white-whale:latest Up About a minute (health: starting)
+2026-12-21T18:04:48-08:00 end: Xid 0 (X0 0); /home free 900G; host settings unchanged

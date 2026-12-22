@@ -191,10 +191,14 @@ def _sum_delta(delta, name):
     return sum(found) if found else None
 
 
-def tokenize_ids(base, key, messages):
-    """Server-side chat tokenization (vLLM /tokenize) with thinking disabled."""
+TOKENIZE_KWARGS = {"thinking": False}  # vLLM's DeepSeek encoder; --tokenize-kwargs for other servers
+
+
+def tokenize_ids(base, key, messages, kwargs=None):
+    """Server-side chat tokenization (vLLM /tokenize) with thinking disabled (`kwargs`: chat_template_kwargs that
+    disable it on this server, default TOKENIZE_KWARGS)."""
     body = {"model": MODEL, "messages": messages, "add_generation_prompt": True,
-            "chat_template_kwargs": {"thinking": False}}
+            "chat_template_kwargs": TOKENIZE_KWARGS if kwargs is None else kwargs}
     result = query(base, "/tokenize", key, body)
     tokens = result["tokens"]
     if result.get("count", len(tokens)) != len(tokens):
@@ -202,7 +206,7 @@ def tokenize_ids(base, key, messages):
     return tokens
 
 
-def prepare(frozen, workload, clients, generation, base, key, tokenizer, external=False):
+def prepare(frozen, workload, clients, generation, base, key, tokenizer, external=False, tokenize_kwargs=None):
     programs = list(PROMPTS.values())
     prompts, proofs = [], []
     sessions = frozen["sessions"]
@@ -231,7 +235,7 @@ def prepare(frozen, workload, clients, generation, base, key, tokenizer, externa
             receipts = history["receipts"]
         if external:
             ids = chat_ids(tokenizer, messages) if workload == "code" else original
-            served = tokenize_ids(base, key, messages)
+            served = tokenize_ids(base, key, messages, tokenize_kwargs)
             if id_digest(served) != id_digest(ids):
                 raise ValueError(f"server tokenization differs from the frozen prompt for agent {agent}: "
                                  f"{len(served)} vs {len(ids)} tokens, sha256 {id_digest(served)} != {id_digest(ids)}")
@@ -298,7 +302,19 @@ def main():
                              "the frozen prompt digests, an idle server before each wave, zero preemptions and exactly "
                              "one length stop per client from Prometheus /metrics; record per-source prefix reuse, "
                              "DSpark acceptance, usage prompt sizes and cross-wave output identity")
+    parser.add_argument("--external-metrics", choices=("vllm", "none"), default="vllm",
+                        help="with --external: `none` skips the vLLM Prometheus checks (idle server, preemptions, "
+                             "finish reasons, prefix reuse, DSpark) for servers without vLLM's metric names (e.g. "
+                             "Hyperflare); the /tokenize digest, output length, finish-reason and overlap checks stay")
+    parser.add_argument("--tokenize-kwargs", type=json.loads, default=None,
+                        help="with --external: chat_template_kwargs (JSON) that disable thinking in the /tokenize check "
+                             "(default {\"thinking\": false}, vLLM's DeepSeek encoder; Hyperflare rejects that key and "
+                             "takes {\"enable_thinking\": false})")
     args = parser.parse_args()
+    if args.tokenize_kwargs is not None and not args.external:
+        parser.error("--tokenize-kwargs needs --external")
+    if args.external_metrics != "vllm" and not args.external:
+        parser.error("--external-metrics needs --external")
     if args.external and args.sample_steady:
         parser.error("--sample-steady needs the native /metrics endpoint")
     if args.rounds < 1 or args.output < 2 or args.chunk_size < 1:
@@ -306,7 +322,7 @@ def main():
     key, _ = api_keys(False)
     frozen = json.loads(args.histories.read_text())
     prompts, proofs = prepare(frozen, args.workload, args.clients, args.output, args.base, key,
-                              load_tokenizer(args.tokenizer), args.external)
+                              load_tokenizer(args.tokenizer), args.external, args.tokenize_kwargs)
     expected_reuse = sum((size - 1) // args.chunk_size * args.chunk_size for _, _, size in prompts)
     stream_args = SimpleNamespace(base=args.base, output=args.output, litellm=None, save_histories=None)
     identities, rates, wall_rates = None, [], []
@@ -375,15 +391,21 @@ def main():
 def ext_wave(args, key, prompts, stream_args, gate, wave, identities, rates, wall_rates, expected_reuse):
     """One wave against a vLLM-style server: same clients, timing and output checks as the native path,
     plus Prometheus idle, preemption and finish-reason checks. Output identity is recorded, not required."""
-    before, error = prom_counters(args.base, key)
-    require_idle(before, error, wave)
+    vllm_metrics = getattr(args, "external_metrics", "vllm") == "vllm"
+    if vllm_metrics:
+        before, error = prom_counters(args.base, key)
+        require_idle(before, error, wave)
     start = monotonic()
     with ThreadPoolExecutor(args.clients) as pool:
         futures = [pool.submit(stream, stream_args, key, msg, receipts, gate, i)
                    for i, (msg, receipts, _) in enumerate(prompts)]
         rows = [future.result() for future in futures]
-    after, error = settle(args.base, key, before, args.clients)
-    metrics, errors = wave_checks(before, after, error, args.clients, expected_reuse)
+    if vllm_metrics:
+        after, error = settle(args.base, key, before, args.clients)
+        metrics, errors = wave_checks(before, after, error, args.clients, expected_reuse)
+    else:
+        metrics, errors = dict(metrics_error="not collected (--external-metrics none)", counters_delta=None,
+                               prefix=None, dspark=None), []
     valid = all(row["exact"] and row["output"] == args.output and row["finish"] == "length" for row in rows)
     overlap = min(r["last"] for r in rows) - max(r["first"] for r in rows)
     # A cold warm-up wave may prefill the prompts one after another (vLLM serialises 404k prefills), so

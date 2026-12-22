@@ -1,0 +1,26 @@
+# host state during HM1 (2026-12-21T16:31:22-08:00), serving
+ 16:31:22 up 3 days,  4:36,  1 user,  load average: 7.76, 7.52, 7.34
+               total        used        free      shared  buff/cache   available
+Mem:             246          83          48           1         117         163
+Swap:             39           9          30
+--- /proc/pressure/io
+some avg10=1.08 avg60=1.85 avg300=0.96 total=14589375581
+full avg10=1.02 avg60=1.75 avg300=0.92 total=13799958916
+--- /proc/pressure/memory
+some avg10=0.00 avg60=0.00 avg300=0.00 total=2383374931
+full avg10=0.00 avg60=0.00 avg300=0.00 total=2381353748
+--- nr_dirty / nr_writeback
+nr_dirty 54957
+nr_writeback 0
+--- page-cache residency of the core's Engram files (fincore -b)
+RES PAGES        SIZE FILE
+  0     0 49152761344 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-00/engram-0-weights.safetensors
+  0     0 49154113536 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-00/engram-1-weights.safetensors
+  0     0 49152825856 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-01/engram-0-weights.safetensors
+  0     0 49154165248 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-01/engram-1-weights.safetensors
+  0     0  1536027760 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-00/engram-0-scales.safetensors
+  0     0  1536070016 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-00/engram-1-scales.safetensors
+  0     0  1536029776 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-01/engram-0-scales.safetensors
+  0     0  1536071632 /mnt/models/dsv41-flash-1214-trellismx-2.65-flare/weights/shard-01/engram-1-scales.safetensors
+--- hyperflare container memory
+hyperflare 54.55GiB / 246.8GiB 1.70%

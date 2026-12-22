@@ -1,0 +1,40 @@
+Traceback (most recent call last):
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 438, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 366, in main
+    specs = [document(args, key, i) for i in range(STREAMS)]
+             ~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 178, in document
+    return fit_text(head, words, suffix, nwords, args.input, size, early_index+1), [early, receipt]
+           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 135, in fit_text
+    count = size(prefix + suffix)
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 175, in size
+    return query(args.base, "/v1/messages/count_tokens", key,
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 payload(text, args.output))["input_tokens"]
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 51, in query
+    with http(base, path, key, body) as resp:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/src/ww-hyperflare/tools/six_streams.py", line 45, in http
+    return urlopen(Request(base.rstrip("/") + path, data=data,
+                           headers={**ww_env.auth_headers(key),
+                                    "Content-Type": "application/json"}), timeout=21600)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 189, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 495, in open
+    response = meth(req, response)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 604, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 533, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/home/theo/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/urllib/request.py", line 613, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 400: Bad Request

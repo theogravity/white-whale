@@ -1,0 +1,129 @@
+
+  ███▄   ███╗  ███╗  ███▄   ▄███╗  ███╗  ███╗  █  █╗
+  █  █╗  █▄▄╝  █▄▄╝  █▄▄█╗  █▄▄▄╝  █▄▄╝  █▄▄╝  █▄█▀╝
+  █  █║  █▀▀   █▀▀   █▀▀▀╝    ▀█╗  █▀▀   █▀▀   █▀█▄
+  █▄▄█║  ███╗  ███╗  █║     ███▀╝  ███╗  ███╗  █  █╗
+  ╚═══╝  ╚══╝  ╚══╝  ╚╝     ╚══╝   ╚══╝  ╚══╝  ╚  ╚╝
+
+  █  █╗  █  █╗     ▄██╗     ███╗  █╗    ▄██▄   ▄███╗  █  █╗
+  █  █║  █▄▄█║      ██║     █▄▄╝  █║    █▀▀█╗  █▄▄▄╝  █▄▄█║
+  ▀▄▄▀╝  ▀▀▀█║      ██║     █▀▀   █║    █  █║    ▀█╗  █▀▀█║
+   ██╗      █║  ▄   ██║     █║    ███╗  █  █║  ███▀╝  █  █║
+   ╚═╝      ╚╝  ▀   ╚═╝     ╚╝    ╚══╝  ╚  ╚╝  ╚══╝   ╚  ╚╝
+
+╭─ Model ──────────────────────────────────────────────────────────────────────╮
+│   name                      DeepSeek-V4.1-Flash                              │
+│   publisher                 local-inference-lab (signatures verified)        │
+│   source                    https://huggingface.co/local-inference-lab/DeepS │
+│                             eek-V4.1-Flash-1214-TrellisMX-2.65bpw-FLARE      │
+│   signing key               937c0143f6856d3ee8ad164f62e3d804bd825d7a8750d0ac │
+│                             cb9a5849f703a8c1 · published key                 │
+│   license                   mit                                              │
+│   deployment                gb202-tp2-pool (2 available)                     │
+│   hardware                  gb202                                            │
+│   architecture              sm_120                                           │
+│   context                   1,048,576 tokens                                 │
+│   prefill chunk             8,192 tokens                                     │
+│   concurrency               16 requests · 2 ranks                            │
+│   default output limit      remaining context                                │
+│   vocabulary                129,280                                          │
+│   cache histories           continuation state, paged latent                 │
+│   speculation               widths 1, 2, 3, 4, 5, 6, 7, 8                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Sampling ───────────────────────────────────────────────────────────────────╮
+│   Parameter           Default  Request range                                 │
+│   temperature         1        fixed                                         │
+│   top p               1        fixed                                         │
+│   top k               -1       fixed                                         │
+│   min p               0        fixed                                         │
+│   repetition penalty  1        1 – 1.1                                       │
+│   presence penalty    0        fixed                                         │
+│   frequency penalty   0        fixed                                         │
+│   seed                0        request controlled                            │
+│   reproduction              ignition export carrier_1214_265bpw_v7_flare     │
+│                             --gpus 0-1 --max-concurrency 16                  │
+│                             --prefill-chunk-size 8192 --mtp-draft-tokens 7   │
+│                             --speculative-token-capacity 64                  │
+│                             --speculative-graph-budget 48                    │
+│                             --image-concurrency 1 --expert-scale-compression │
+│                             csf --enable-offload --offload-only              │
+│                             --offload-predictor none                         │
+│                             --offload-predictor-weights                      │
+│                             /data/trellismx_1214_235bpw/v3_models_1214/model │
+│                             _v3_full.safetensors --offload-extents-dir       │
+│                             /data/ds41_unified_481_dcp/exports/trellis_1214_ │
+│                             265bpw_qad_3deploy/staging/run_20261218_123330_3 │
+│                             194505/extents_tp2_pool                          │
+│                             --draft-head-quantization nvfp4                  │
+│                             --markov-head-quantization fp8                   │
+│                             --mla-compute-mode bf16                          │
+│                             --vocabulary-parallel-sampling --packed-prefill  │
+│                             --autotune-effort default                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Rank resources ─────────────────────────────────────────────────────────────╮
+│   Rank  Device     Mapped host  Peer views  Graphs                           │
+│   0     13.11 GiB  2.32 GiB     870.0 MiB   96                               │
+│   1     13.11 GiB  2.32 GiB     870.0 MiB   96                               │
+│   Fixed allocations; serving chooses cache backing at load time.             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Dynamic pools & transfers · rank 0 ─────────────────────────────────────────╮
+│   device pool               tiered_moe_device_pool · 2.0 MiB × 42,120 (up to │
+│                             82.27 GiB)                                       │
+│   async transfer            tiered_moe · pool tiered_moe_device_pool · ring  │
+│                             1,024 · slots 8,192 · host cap 82.27 GiB         │
+│   external extents          tiered_moe · 40 segments (82.27 GiB) · dir 360   │
+│                             KiB                                              │
+│   tuning graph              tiered_moe_init -> [tiered_moe_dir_meta] (status │
+│                             tiered_moe_init_status)                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Dynamic pools & transfers · rank 1 ─────────────────────────────────────────╮
+│   device pool               tiered_moe_device_pool · 2.0 MiB × 42,120 (up to │
+│                             82.27 GiB)                                       │
+│   async transfer            tiered_moe · pool tiered_moe_device_pool · ring  │
+│                             1,024 · slots 8,192 · host cap 82.27 GiB         │
+│   external extents          tiered_moe · 40 segments (82.27 GiB) · dir 360   │
+│                             KiB                                              │
+│   tuning graph              tiered_moe_init -> [tiered_moe_dir_meta] (status │
+│                             tiered_moe_init_status)                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ FRONTEND ───────────────────────────────────────────────────────────────────╮
+│   prompt encoder            DeepSeek V4.1 native encoder                     │
+│   template encoding         text                                             │
+│   eos tokens                1 · <｜end▁of▁sentence｜>                          │
+│   bos token                 <｜begin▁of▁sentence｜>                            │
+│   pad token                 <｜end▁of▁sentence｜>                              │
+│   special tokens            0 additional                                     │
+│   tool calls                dsml parser                                      │
+│   reasoning                 think tags parser · <think> … </think>           │
+│   assistant marker          <｜Assistant｜>                                    │
+│   message end markers       <｜User｜>, <｜end▁of▁sentence｜>                    │
+│   prefix boundary           system                                           │
+│   asset      size     sha256                                                 │
+│   tokenizer  6.1 MiB  c90dfa01249db1be                                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ VISION ─────────────────────────────────────────────────────────────────────╮
+│   image profile             deepseek_row_major                               │
+│   image tokens per prompt   1,048,576 (shared context)                       │
+│   images per prompt         1,048,576                                        │
+│   image feature window      4,096                                            │
+│   patches per token         9                                                │
+│   vision graph patches      576, 1,152, 2,304, 4,608, 9,216                  │
+│   feature slots             1                                                │
+│   min pixels                295,936                                          │
+│   max tokens                1,024                                            │
+│   placeholder token         129264                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ ENGRAM ─────────────────────────────────────────────────────────────────────╮
+│   compressed vocabulary     99,092                                           │
+│   token map                 129,280 entries                                  │
+│   layer  rows         width  encoding       weights    scales    shards      │
+│   1      384,006,168  256    fp8_e4m3_e8m0  91.55 GiB  2.86 GiB  2           │
+│   14     384,016,682  256    fp8_e4m3_e8m0  91.56 GiB  2.86 GiB  2           │
+╰──────────────────────────────────────────────────────────────────────────────╯

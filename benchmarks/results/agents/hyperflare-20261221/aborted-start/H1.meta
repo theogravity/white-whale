@@ -1,0 +1,15 @@
+start 2026-12-21T15:18:58-08:00 label=H1 engine=hyperflare
+image= image_id= version= harness=39bced6b
+core= args=
+xid_before=
+cpu_power_cap_uW=225000000
+engram_resident_before_boot=
+boot_start 2026-12-21T15:18:58-08:00 home_free=900G
+boot_to_serving_s=0
+serving 2026-12-21T15:18:58-08:00 home_free=900G
+engram_resident_serving=
+vram_after_boot 1, 97321, 20 2, 97321, 20 
+boot failed
+fatal_lines=5 warn_lines=0 error_lines=0 preempt_lines=0 client_failures=0
+xid_after=
+rc=1 end 2026-12-21T15:19:01-08:00 home_free=900G

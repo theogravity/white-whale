@@ -1,0 +1,2 @@
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/H2-c6-25k-c1.jsonl: waves [482] mean 482.0 tok/s; hashes ['ecd6aa05']
+/home/theo/src/ww-hyperflare/benchmarks/results/agents/hyperflare-20261221/cmp/H2-c6-25k-c6.jsonl: waves [828] mean 828.2 tok/s; hashes ['2568eb41', 'b9db2360', '115687ee', '47ab980f']

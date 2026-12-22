@@ -65,6 +65,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tools/ww_env.py, also under python3 -I
@@ -1826,6 +1827,11 @@ def main(argv=None):
                 one(task, c, session)
             except Exception as e:  # noqa: BLE001  (record it, stop this client, keep the others)
                 err = dict(error=f"{type(e).__name__}: {e}", client=c, failed_task=task["id"], project=task["project"])
+                if isinstance(e, HTTPError):  # the server's reason (e.g. a 400 from another engine's request checks)
+                    try:
+                        err["body"] = e.read().decode(errors="replace")[:1000]
+                    except Exception:  # noqa: BLE001
+                        pass
                 with lock:
                     errors.append(err)
                 emit(err)
